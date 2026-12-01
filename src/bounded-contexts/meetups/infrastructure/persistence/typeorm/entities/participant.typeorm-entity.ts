@@ -1,3 +1,4 @@
+import type { PreferenceConfirmationReceipt } from '../../../../application/ports/persistence/meetup-store.port';
 import { Check, Column, Entity, Index, PrimaryColumn } from 'typeorm';
 import { PARTICIPANT_STATUSES } from '../../../../domain/aggregates/meetup.aggregate';
 import type {
@@ -31,4 +32,9 @@ export class ParticipantEntity implements ParticipantState {
   leftAt: Date | null;
   @Column('integer', { name: 'budget_vnd', nullable: true })
   budgetVnd: number | null;
+  @Column('jsonb', { name: 'latest_preference_confirmation', nullable: true })
+  latestPreferenceConfirmation: Omit<
+    PreferenceConfirmationReceipt,
+    'actorId'
+  > | null;
 }

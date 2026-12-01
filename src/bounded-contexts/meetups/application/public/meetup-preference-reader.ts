@@ -30,3 +30,5 @@ export abstract class MeetupPreferenceReader {
     meetupId: string,
   ): Promise<ResolvedParticipantPreference[]>;
 }
+
+export { recommendationPreferenceFingerprint } from '../services/recommendation-preference-fingerprint';

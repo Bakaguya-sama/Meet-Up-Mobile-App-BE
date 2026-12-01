@@ -23,6 +23,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiResponse,
   ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -301,7 +302,16 @@ export class MeetupsController {
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary:
-      'Set caller temporary preferences for this meetup; overrides profile fallback',
+      'Set or update caller preferences in a collecting round, or replay the latest AI confirmation',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DRAFT_STALE or PREFERENCE_DRAFT_CONFLICT (busy, expired or different payload for the latest confirmation)',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Draft store temporarily unavailable before confirmation',
   })
   @ApiBody({ schema: setMeetupPreferencesBodySchema })
   @ApiOkResponse({ schema: meetupMemberPreferenceSchema })
@@ -326,6 +336,17 @@ export class MeetupsController {
   @ApiOperation({
     summary:
       'Draft meetup preferences from text or audio for member confirmation',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Preference request or audio capacity exceeded',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Draft admission temporarily unavailable',
+  })
+  @ApiConflictResponse({
+    description: 'PREFERENCE_COLLECTION_CLOSED or stale/conflicting draft',
   })
   @ApiBody({ schema: preferenceSuggestionRequestSchema })
   @ApiOkResponse({ schema: preferenceSuggestionResponseSchema })

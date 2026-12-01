@@ -1,3 +1,12 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { resolve } from 'node:path';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { PREFERENCE_SUGGESTION_PROVIDER } from '../src/bounded-contexts/meetups/application/ports/preference-suggestion.port';
+import {
+  PREFERENCE_DRAFT_STORE,
+  type PreferenceDraftStore,
+} from '../src/bounded-contexts/meetups/application/ports/preference-draft-store.port';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { Module, type INestApplication } from '@nestjs/common';
@@ -101,6 +110,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'scheduledUnknown'
     | 'multiple' = 'success';
   let routeRequestCount = 0;
+  let beforeRouteResponse: (() => Promise<void>) | undefined;
   const placeRequestBodies: Array<Record<string, unknown>> = [];
   const placeFieldMasks: string[] = [];
   const actorId = randomUUID();
@@ -120,7 +130,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       incoming.on('data', (chunk: Buffer) => {
         body += chunk.toString('utf8');
       });
-      incoming.on('end', () => {
+      incoming.on('end', async () => {
         const isRoute = incoming.url?.includes('computeRouteMatrix') ?? false;
         if (
           googleMode === 'failure' ||
@@ -134,6 +144,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         response.writeHead(200, { 'Content-Type': 'application/json' });
         if (isRoute) {
           routeRequestCount += 1;
+          await beforeRouteResponse?.();
           const routeInput = JSON.parse(body) as {
             origins: unknown[];
             destinations: unknown[];
@@ -227,9 +238,29 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       throw new Error('HTTP boundary');
     googleEndpoint = `http://127.0.0.1:${address.port}/v1/places:searchText`;
 
+    const previousEnabled = process.env.MEETUP_PREFERENCE_AI_ENABLED;
+    const previousExplanation = process.env.AI_EXPLANATION_ENABLED;
+    process.env.AI_EXPLANATION_ENABLED = 'false';
+    process.env.MEETUP_PREFERENCE_AI_ENABLED = 'true';
     const fixture = await Test.createTestingModule({
       imports: [RecommendationE2eModule],
     })
+      .overrideProvider(PREFERENCE_SUGGESTION_PROVIDER)
+      .useValue({
+        suggest: async () => ({
+          preferences: [
+            {
+              activityTagId: 5,
+              operation: 'set',
+              level: 'high',
+              evidence: 'cong vien',
+            },
+          ],
+          budget: { action: 'keep', amountVnd: null, evidence: '' },
+          clarification: 'none',
+          transcript: null,
+        }),
+      })
       .overrideProvider(PLACE_SEARCH)
       .useFactory({
         factory: () =>
@@ -250,6 +281,12 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           ),
       })
       .compile();
+    if (previousEnabled === undefined)
+      delete process.env.MEETUP_PREFERENCE_AI_ENABLED;
+    else process.env.MEETUP_PREFERENCE_AI_ENABLED = previousEnabled;
+    if (previousExplanation === undefined)
+      delete process.env.AI_EXPLANATION_ENABLED;
+    else process.env.AI_EXPLANATION_ENABLED = previousExplanation;
     app = fixture.createNestApplication();
     configureApp(app);
     await app.init();
@@ -395,6 +432,416 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       openingFilter: 'OPEN_AT_SCHEDULED_TIME',
       radiusMeters: 1000,
     },
+  });
+
+  beforeEach(async () => {
+    await db.query(
+      `UPDATE meetup_sessions SET preference_collection_status = 'COLLECTING',
+      active_recommendation_run_id = NULL, preference_round = preference_round + 1 WHERE id = $1`,
+      [meetupId],
+    );
+  });
+
+  it('confirms an AI draft via HTTP, retries a rolled-back write and replays the receipt without Redis', async () => {
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const run = () =>
+      request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body());
+    const draft = await request(app.getHttpServer())
+      .post(`${base}/preferences/suggest`)
+      .set('Authorization', authorization)
+      .send({ message: 'Muon di cong vien' })
+      .expect(200);
+    expect(draft.body.mode).toBe('proposal');
+    const payload = { ...draft.body.confirmation, budgetVnd: 0 };
+    const save = () =>
+      request(app.getHttpServer())
+        .put(`${base}/preferences`)
+        .set('Authorization', authorization)
+        .send(payload);
+    const trigger = `reject_preference_${randomUUID().replaceAll('-', '')}`;
+    await db.query(`CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'injected preference write failure'; END; $$;
+      CREATE TRIGGER ${trigger} BEFORE INSERT ON meetup_participant_preferences
+      FOR EACH ROW EXECUTE FUNCTION ${trigger}();`);
+    try {
+      await save().expect(500);
+      expect(
+        await db.query(
+          "SELECT 1 FROM meetup_participants WHERE latest_preference_confirmation->>'suggestionId' = $1",
+          [payload.aiSuggestionId],
+        ),
+      ).toEqual([]);
+    } finally {
+      await db.query(
+        `DROP TRIGGER ${trigger} ON meetup_participant_preferences; DROP FUNCTION ${trigger}();`,
+      );
+    }
+    const store = app.get<PreferenceDraftStore>(PREFERENCE_DRAFT_STORE);
+    const failedRenewal = jest
+      .spyOn(store, 'renew')
+      .mockRejectedValueOnce(new Error('Redis unavailable'));
+    try {
+      await save().expect(503);
+      expect(
+        await db.query(
+          "SELECT 1 FROM meetup_participants WHERE latest_preference_confirmation->>'suggestionId' = $1",
+          [payload.aiSuggestionId],
+        ),
+      ).toEqual([]);
+    } finally {
+      failedRenewal.mockRestore();
+    }
+    const [committed, replay] = await Promise.all([
+      save().expect(200),
+      save().expect(200),
+    ]);
+    expect(committed.body).toEqual(replay.body);
+    expect(committed.body).toMatchObject({
+      budgetVnd: 0,
+      tags: [{ tagCode: 'park', level: 'high' }],
+    });
+    await redis.del(`meetup-preference:v2:{${payload.aiSuggestionId}}`);
+    const offline = jest
+      .spyOn(store, 'acquire')
+      .mockRejectedValue(new Error('Redis unavailable'));
+    try {
+      await save().expect(200).expect(committed.body);
+      expect(offline).not.toHaveBeenCalled();
+    } finally {
+      offline.mockRestore();
+    }
+    const prior = await run().expect(200);
+    // A committed receipt is replayable after the round locks.
+    await save().expect(200).expect(committed.body);
+    await request(app.getHttpServer())
+      .put(`${base}/preferences`)
+      .set('Authorization', authorization)
+      .send({ preferences: [] })
+      .expect(409)
+      .expect(({ body: error }) =>
+        expect(error.code).toBe('PREFERENCE_COLLECTION_CLOSED'),
+      );
+    const reopen = () =>
+      request(app.getHttpServer())
+        .post(`${base}/preference-collection/reopen`)
+        .set('Authorization', authorization)
+        .send({ expectedRound: prior.body.preferenceRound });
+    const [opened, duplicate] = await Promise.all([
+      reopen().expect(200),
+      reopen().expect(200),
+    ]);
+    expect(opened.body).toEqual(duplicate.body);
+    expect(opened.body.preferenceRound).toBe(prior.body.preferenceRound + 1);
+    const stale = await request(app.getHttpServer())
+      .get(`${base}/recommendation-runs/${prior.body.id}`)
+      .set('Authorization', authorization)
+      .expect(200);
+    expect(stale.body.contextStatus).toBe('STALE_CONTEXT');
+    const [place] = await db.query(
+      'SELECT id FROM recommendation_places WHERE run_id = $1 ORDER BY rank LIMIT 1',
+      [prior.body.id],
+    );
+    const candidateId = place.id;
+    expect(stale.body).not.toHaveProperty('preferenceFingerprint');
+    await request(app.getHttpServer())
+      .put(`${base}/recommendation-runs/${prior.body.id}/vote`)
+      .set('Authorization', authorization)
+      .send({ recommendationPlaceId: candidateId })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post(`${base}/recommendation-runs/${prior.body.id}/finalize`)
+      .set('Authorization', authorization)
+      .send({ recommendationPlaceId: candidateId })
+      .expect(409);
+    const fresh = await run().expect(200);
+    expect(fresh.body.contextStatus).toBe('CURRENT_CONTEXT');
+    expect(fresh.body.results[0].viewerFeature.preferenceUtility).toBe(0.6);
+    await reopen()
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.preferenceCollectionStatus).toBe('LOCKED');
+        expect(body.activeRecommendationRunId).toBe(fresh.body.id);
+      });
+  });
+
+  it('replays only the latest AI confirmation and rejects locked edits to saved values', async () => {
+    googleMode = 'success';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const suggest = () =>
+      request(app.getHttpServer()).post(`${base}/preferences/suggest`)
+        .set('Authorization', authorization).send({ message: 'Muon di cong vien' }).expect(200);
+    const save = (payload: Record<string, unknown>) =>
+      request(app.getHttpServer()).put(`${base}/preferences`)
+        .set('Authorization', authorization).send(payload);
+    const first = { ...(await suggest()).body.confirmation, budgetVnd: 100000 };
+    await save(first).expect(200);
+    const latest = { ...(await suggest()).body.confirmation, budgetVnd: 200000 };
+    const confirmed = await save(latest).expect(200);
+    // The older draft still exists in Redis and must never write again.
+    await save(first).expect(409).expect(({ body }) =>
+      expect(body.code).toBe('PREFERENCE_DRAFT_STALE'));
+    await save({ preferences: latest.preferences, budgetVnd: 300000 }).expect(200);
+    await request(app.getHttpServer()).post(`${base}/recommendation-runs`)
+      .set('Authorization', authorization).set('Idempotency-Key', randomUUID()).send(body()).expect(200);
+    await save(latest).expect(200).expect(confirmed.body);
+    await save({ ...latest, budgetVnd: 500000 }).expect(409).expect(({ body }) =>
+      expect(body.code).toBe('PREFERENCE_DRAFT_CONFLICT'));
+    await save({ preferences: [], budgetVnd: null }).expect(409).expect(({ body }) =>
+      expect(body.code).toBe('PREFERENCE_COLLECTION_CLOSED'));
+    await request(app.getHttpServer()).get(`${base}/preferences`)
+      .set('Authorization', authorization).expect(200).expect(({ body }) =>
+        expect(body).toMatchObject({ budgetVnd: 300000, tags: [{ tagCode: 'park', level: 'high' }] }));
+    const [participant] = await db.query(
+      'SELECT latest_preference_confirmation FROM meetup_participants WHERE meetup_id = $1 AND user_id = $2',
+      [meetupId, actorId],
+    );
+    expect(participant.latest_preference_confirmation.suggestionId).toBe(latest.aiSuggestionId);
+  });
+
+  it('waits for a concurrent profile write and snapshots the committed fallback', async () => {
+    googleMode = 'success';
+    const profileId = randomUUID();
+    const authorization = `Bearer ${await token()}`;
+    const runner = db.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await runner.query(
+        'INSERT INTO user_preferences (id, user_id, updated_at) VALUES ($1, $2, NOW())',
+        [profileId, memberId],
+      );
+      await runner.query(
+        "INSERT INTO user_preference_tags (user_preference_id, activity_tag_id, level, created_at) VALUES ($1, 5, 'avoid', NOW())",
+        [profileId],
+      );
+      const [{ pid }] = await runner.query('SELECT pg_backend_pid() AS pid');
+      const start = request(app.getHttpServer())
+        .post(`/api/v1/meetups/${meetupId}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body())
+        .then((response) => response);
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+        const [{ blocked }] = await db.query(
+          `
+          SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+            WHERE $1::int = ANY(pg_blocking_pids(pid)) AND query LIKE 'LOCK TABLE activity_tags%') AS blocked`,
+          [pid],
+        );
+        waiting = blocked;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await runner.commitTransaction();
+      const result = await start;
+      expect(waiting).toBe(true);
+      expect(result.status).toBe(200);
+      const [{ round_preference_snapshot: snapshot }] = await db.query(
+        'SELECT round_preference_snapshot FROM recommendation_runs WHERE id = $1',
+        [result.body.id],
+      );
+      expect(snapshot.preferences).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            participantId: memberParticipantId,
+            tags: expect.arrayContaining([
+              expect.objectContaining({
+                level: 'avoid',
+                source: 'profile_fallback',
+              }),
+            ]),
+          }),
+        ]),
+      );
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+      await db.query('DELETE FROM user_preferences WHERE id = $1', [profileId]);
+    }
+  });
+
+  it('keeps a run current when profile fallback changes after its snapshot', async () => {
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const profileId = randomUUID();
+    beforeRouteResponse = async () => {
+      beforeRouteResponse = undefined;
+      await db.transaction(async (manager) => {
+        await manager.query(
+          'INSERT INTO user_preferences (id, user_id, updated_at) VALUES ($1, $2, NOW())',
+          [profileId, memberId],
+        );
+        await manager.query(
+          "INSERT INTO user_preference_tags (user_preference_id, activity_tag_id, level, created_at) VALUES ($1, 5, 'avoid', NOW())",
+          [profileId],
+        );
+      });
+    };
+    try {
+      const response = await request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body())
+        .expect(200);
+      expect(response.body.contextStatus).toBe('CURRENT_CONTEXT');
+    } finally {
+      beforeRouteResponse = undefined;
+      await db.query('DELETE FROM user_preferences WHERE id = $1', [profileId]);
+    }
+  });
+
+  it('keeps snapshot results as history when a member leaves and rejoins during provider work', async () => {
+    googleMode = 'success';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const [original] = await db.query(
+      'SELECT joined_at FROM meetup_participants WHERE id = $1',
+      [memberParticipantId],
+    );
+    beforeRouteResponse = async () => {
+      beforeRouteResponse = undefined;
+      // The same participant ID is reused when a person rejoins a meetup.
+      await db.transaction(async (manager) => {
+        await manager.query(
+          'SELECT id FROM meetup_sessions WHERE id = $1 FOR UPDATE',
+          [meetupId],
+        );
+        await manager.query(
+          "UPDATE meetup_participants SET status = 'left', left_at = NOW() WHERE id = $1",
+          [memberParticipantId],
+        );
+        await manager.query(
+          "UPDATE meetup_participants SET status = 'accepted', joined_at = NOW(), left_at = NULL WHERE id = $1",
+          [memberParticipantId],
+        );
+      });
+    };
+    try {
+      const run = await request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body())
+        .expect(200);
+      expect(run.body).toMatchObject({
+        status: 'COMPLETED',
+        contextStatus: 'STALE_CONTEXT',
+      });
+      await db.query(
+        'UPDATE recommendation_runs SET preference_round = NULL, round_preference_snapshot = NULL WHERE id = $1',
+        [run.body.id],
+      );
+      await request(app.getHttpServer())
+        .get(`${base}/recommendation-runs/${run.body.id}`)
+        .set('Authorization', authorization)
+        .expect(200)
+        .expect(({ body: legacy }) => {
+          expect(legacy).toMatchObject({
+            preferenceRound: null,
+            contextStatus: 'STALE_CONTEXT',
+          });
+        });
+      const [place] = await db.query(
+        'SELECT id FROM recommendation_places WHERE run_id = $1 LIMIT 1',
+        [run.body.id],
+      );
+      const vote = await request(app.getHttpServer())
+        .put(`${base}/recommendation-runs/${run.body.id}/vote`)
+        .set('Authorization', authorization)
+        .send({ recommendationPlaceId: place.id })
+        .expect(409);
+      expect(vote.body.code).toBe('RECOMMENDATION_STALE_CONTEXT');
+      const finalize = await request(app.getHttpServer())
+        .post(`${base}/recommendation-runs/${run.body.id}/finalize`)
+        .set('Authorization', authorization)
+        .send({ recommendationPlaceId: place.id })
+        .expect(409);
+      expect(finalize.body.code).toBe('RECOMMENDATION_STALE_CONTEXT');
+    } finally {
+      beforeRouteResponse = undefined;
+      await db.query(
+        'UPDATE meetup_participants SET joined_at = $2 WHERE id = $1',
+        [memberParticipantId, original.joined_at],
+      );
+    }
+  });
+
+  it('rechecks membership after vote and finalize wait for a concurrent meetup write', async () => {
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const prior = await request(app.getHttpServer())
+      .post(`${base}/recommendation-runs`)
+      .set('Authorization', authorization)
+      .set('Idempotency-Key', randomUUID())
+      .send(body())
+      .expect(200);
+    const [place] = await db.query(
+      'SELECT id FROM recommendation_places WHERE run_id = $1 ORDER BY rank LIMIT 1',
+      [prior.body.id],
+    );
+    const writer = db.createQueryRunner();
+    await writer.connect();
+    await writer.startTransaction();
+    try {
+      await writer.query(
+        'SELECT id FROM meetup_sessions WHERE id = $1 FOR UPDATE',
+        [meetupId],
+      );
+      await writer.query(
+        "UPDATE meetup_participants SET status = 'left', left_at = NOW() WHERE id = $1",
+        [memberParticipantId],
+      );
+      const vote = request(app.getHttpServer())
+        .put(`${base}/recommendation-runs/${prior.body.id}/vote`)
+        .set('Authorization', authorization)
+        .send({ recommendationPlaceId: place.id })
+        .then((response) => response);
+      const finalize = request(app.getHttpServer())
+        .post(`${base}/recommendation-runs/${prior.body.id}/finalize`)
+        .set('Authorization', authorization)
+        .send({ recommendationPlaceId: place.id })
+        .then((response) => response);
+      const [{ pid }] = await writer.query('SELECT pg_backend_pid() AS pid');
+      let blocked = false;
+      for (let attempt = 0; attempt < 100 && !blocked; attempt++) {
+        const [{ count }] = await db.query(
+          `
+          WITH RECURSIVE waiters(pid) AS (
+            SELECT $1::int
+            UNION
+            SELECT activity.pid FROM pg_stat_activity activity
+            JOIN waiters ON waiters.pid = ANY (pg_blocking_pids(activity.pid))
+            WHERE activity.datname = current_database()
+          )
+          SELECT count(*)::int AS count FROM waiters WHERE pid <> $1
+        `,
+          [pid],
+        );
+        blocked = count >= 2;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await writer.commitTransaction();
+      const responses = await Promise.all([vote, finalize]);
+      for (const response of responses) {
+        expect(response.status).toBe(409);
+        expect(response.body.code).toBe('RECOMMENDATION_STALE_CONTEXT');
+      }
+      expect(blocked).toBe(true);
+    } finally {
+      if (writer.isTransactionActive) await writer.rollbackTransaction();
+      await writer.release();
+      await db.query(
+        "UPDATE meetup_participants SET status = 'accepted', left_at = NULL WHERE id = $1",
+        [memberParticipantId],
+      );
+    }
   });
 
   it('POST persists a completed run, retry is idempotent, and GET returns it', async () => {
@@ -862,8 +1309,14 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         .set('Authorization', `Bearer ${await token()}`)
         .set('Idempotency-Key', requestId)
         .send(body())
-        .expect(status)
-        .expect(({ body: error }) => expect(error).toMatchObject({ code }));
+        .expect(200)
+        .expect(({ body: replay }) =>
+          expect(replay).toMatchObject({
+            status: 'FAILED',
+            failureCode: code,
+            requestId,
+          }),
+        );
       expect(placeRequestBodies).toHaveLength(callsAfterFailure);
     },
   );
@@ -910,7 +1363,402 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     ).toEqual([{ count: 3 }]);
   });
 
-  it('returns 409 for a retry while the stored run is RUNNING', async () => {
+  it('snapshots a preference PUT that acquired the meetup lock before start', async () => {
+    googleMode = 'success';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const draft = await request(app.getHttpServer())
+      .post(`${base}/preferences/suggest`)
+      .set('Authorization', authorization)
+      .send({ message: 'Muon di cong vien' })
+      .expect(200);
+    const trigger = `pause_preference_${randomUUID().replaceAll('-', '')}`;
+    const holder = db.createQueryRunner();
+    await holder.connect();
+    await holder.startTransaction();
+    const [{ pid }] = await holder.query('SELECT pg_backend_pid() AS pid');
+    await holder.query('SELECT pg_advisory_xact_lock(173390, $1)', [pid]);
+    await db.query(`CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN PERFORM pg_advisory_xact_lock(173390, ${pid}); RETURN NEW; END; $$;
+      CREATE TRIGGER ${trigger} BEFORE INSERT ON meetup_participant_preferences
+      FOR EACH ROW EXECUTE FUNCTION ${trigger}();`);
+    const waiters = async (atLeast: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const [{ count }] = await db.query(
+          `
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT $1::int
+            UNION
+            SELECT activity.pid FROM pg_stat_activity activity JOIN blocked
+            ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+            WHERE activity.datname = current_database()
+          ) SELECT count(*)::int AS count FROM blocked WHERE pid <> $1`,
+          [pid],
+        );
+        if (count >= atLeast) return true;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return false;
+    };
+    const save = request(app.getHttpServer())
+      .put(`${base}/preferences`)
+      .set('Authorization', authorization)
+      .send({
+        preferences: draft.body.confirmation.preferences.map(
+          (item: { activityTagId: number }) => ({ ...item, level: 'avoid' }),
+        ),
+      })
+      .then((response) => response);
+    try {
+      expect(await waiters(1)).toBe(true);
+      const start = request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body())
+        .then((response) => response);
+      const blocked = await waiters(2);
+      await holder.commitTransaction();
+      const [saved, started] = await Promise.all([save, start]);
+      expect(blocked).toBe(true);
+      expect(saved.status).toBe(200);
+      expect(started.status).toBe(200);
+      const [{ round_preference_snapshot: snapshot }] = await db.query(
+        'SELECT round_preference_snapshot FROM recommendation_runs WHERE id = $1',
+        [started.body.id],
+      );
+      expect(snapshot.preferences).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            tags: expect.arrayContaining([
+              { tagCode: 'park', level: 'avoid', source: 'meetup_input' },
+            ]),
+          }),
+        ]),
+      );
+      expect(started.body).not.toHaveProperty('roundPreferenceSnapshot');
+    } finally {
+      if (holder.isTransactionActive) await holder.rollbackTransaction();
+      await holder.release();
+      await save;
+      await db.query(
+        `DROP TRIGGER ${trigger} ON meetup_participant_preferences; DROP FUNCTION ${trigger}();`,
+      );
+    }
+  });
+
+  it('serializes start, rejects an uncommitted AI draft while locked and preserves votes by run', async () => {
+    googleMode = 'success';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const key = randomUUID();
+    const start = (id: string) =>
+      request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', id)
+        .send(body());
+    const draft = await request(app.getHttpServer())
+      .post(`${base}/preferences/suggest`)
+      .set('Authorization', authorization)
+      .send({ message: 'Muon di cong vien' })
+      .expect(200);
+    const saveDraft = () =>
+      request(app.getHttpServer())
+        .put(`${base}/preferences`)
+        .set('Authorization', authorization)
+        .send(draft.body.confirmation);
+    let during: Awaited<ReturnType<typeof start>>[] = [];
+    beforeRouteResponse = async () => {
+      beforeRouteResponse = undefined;
+      during = await Promise.all([
+        start(key),
+        start(randomUUID()),
+        saveDraft(),
+      ]);
+    };
+    const first = await start(key).expect(200);
+    expect(during.map((response) => response.status)).toEqual([200, 409, 409]);
+    expect(during[0].body).toMatchObject({
+      id: first.body.id,
+      status: 'RUNNING',
+    });
+    expect(during[2].body.code).toBe('PREFERENCE_COLLECTION_CLOSED');
+    const vote = async (runId: string) => {
+      const [place] = await db.query(
+        'SELECT id FROM recommendation_places WHERE run_id = $1 LIMIT 1',
+        [runId],
+      );
+      await request(app.getHttpServer())
+        .put(`${base}/recommendation-runs/${runId}/vote`)
+        .set('Authorization', authorization)
+        .send({ recommendationPlaceId: place.id })
+        .expect(200);
+    };
+    await vote(first.body.id);
+    await request(app.getHttpServer())
+      .post(`${base}/preference-collection/reopen`)
+      .set('Authorization', authorization)
+      .send({ expectedRound: first.body.preferenceRound })
+      .expect(200);
+    await saveDraft()
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('PREFERENCE_DRAFT_STALE'));
+    const second = await start(randomUUID()).expect(200);
+    await vote(second.body.id);
+    expect(
+      await db.query(
+        'SELECT run_id FROM votes WHERE run_id = ANY($1::uuid[])',
+        [[first.body.id, second.body.id]],
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        { run_id: first.body.id },
+        { run_id: second.body.id },
+      ]),
+    );
+    const rollback = db.createQueryRunner();
+    await rollback.connect();
+    await rollback.startTransaction();
+    try {
+      await expect(
+        new PreferenceCollectionRounds1792330000000().down(rollback),
+      ).rejects.toMatchObject({ driverError: { code: '23505' } });
+    } finally {
+      await rollback.rollbackTransaction();
+      await rollback.release();
+    }
+    expect(
+      await db.query(
+        'SELECT COUNT(*)::int AS count FROM votes WHERE run_id = ANY($1::uuid[])',
+        [[first.body.id, second.body.id]],
+      ),
+    ).toEqual([{ count: 2 }]);
+  });
+
+  it('rolls back the collection lock and outbox when the run reservation fails', async () => {
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const key = randomUUID();
+    const trigger = `reject_reservation_${randomUUID().replaceAll('-', '')}`;
+    const start = () =>
+      request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', key)
+        .send(body());
+    await db.query(`CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.request_id = '${key}'::uuid THEN RAISE EXCEPTION 'injected reservation failure'; END IF;
+      RETURN NEW; END; $$;
+      CREATE TRIGGER ${trigger} BEFORE INSERT ON recommendation_runs FOR EACH ROW EXECUTE FUNCTION ${trigger}();`);
+    const events = () =>
+      db.query(
+        "SELECT payload, destination, recipient_ids FROM outbox_events WHERE event_name = 'PreferenceCollectionChanged.v1' AND payload->>'meetupId' = $1 ORDER BY created_at",
+        [meetupId],
+      );
+    try {
+      const before = await events();
+      await start().expect(500);
+      expect(await events()).toEqual(before);
+      expect(
+        await db.query(
+          'SELECT id FROM recommendation_runs WHERE request_id = $1',
+          [key],
+        ),
+      ).toEqual([]);
+      await request(app.getHttpServer())
+        .get(base)
+        .set('Authorization', authorization)
+        .expect(200)
+        .expect(({ body: detail }) =>
+          expect(detail).toMatchObject({
+            preferenceCollectionStatus: 'COLLECTING',
+            activeRecommendationRunId: null,
+          }),
+        );
+    } finally {
+      await db.query(
+        `DROP TRIGGER ${trigger} ON recommendation_runs; DROP FUNCTION ${trigger}();`,
+      );
+    }
+    googleMode = 'success';
+    const before = (await events()).length;
+    const run = await start().expect(200);
+    const event = (await events()).at(-1);
+    expect(await events()).toHaveLength(before + 1);
+    expect(event.destination).toBe('realtime');
+    expect(event.recipient_ids).toEqual(
+      expect.arrayContaining([actorId, memberId]),
+    );
+    expect(Object.keys(event.payload).sort()).toEqual([
+      'eventId',
+      'eventName',
+      'meetupId',
+      'occurredAt',
+    ]);
+    await request(app.getHttpServer())
+      .get(base)
+      .set('Authorization', authorization)
+      .expect(200)
+      .expect(({ body: detail }) =>
+        expect(detail).toMatchObject({
+          preferenceCollectionStatus: 'LOCKED',
+          activeRecommendationRunId: run.body.id,
+        }),
+      );
+    const otherMember = `Bearer ${await token(memberId, memberSessionId)}`;
+    await request(app.getHttpServer())
+      .post(`${base}/preference-collection/reopen`)
+      .set('Authorization', otherMember)
+      .send({ expectedRound: run.body.preferenceRound })
+      .expect(403);
+  });
+
+  it('recovers a committed run after its backend process exits before responding', async () => {
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const key = randomUUID();
+    const child = fork(
+      resolve(__dirname, 'support', 'recommendation-crash-server.ts'),
+      {
+        execArgv: ['-r', 'ts-node/register/transpile-only'],
+        env: { ...process.env },
+        stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      },
+    );
+    let errorOutput = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      errorOutput += chunk.toString();
+    });
+    const exited = once(child, 'exit');
+    const nextMessage = () =>
+      Promise.race([
+        once(child, 'message', { signal: AbortSignal.timeout(20_000) }).then(
+          ([message]) => message,
+        ),
+        exited.then(() => {
+          throw new Error(`Crash fixture exited: ${errorOutput}`);
+        }),
+      ]);
+    try {
+      const { port } = await nextMessage();
+      const provider = nextMessage();
+      const received = fetch(
+        `http://127.0.0.1:${port}${base}/recommendation-runs`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: authorization,
+            'Idempotency-Key': key,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body()),
+        },
+      ).then(
+        async (response) => ({
+          status: response.status,
+          body: await response.text(),
+        }),
+        () => null,
+      );
+      const phase = await Promise.race([
+        provider,
+        received.then((response) => {
+          throw new Error(
+            `Run did not reach the provider: ${JSON.stringify(response)}`,
+          );
+        }),
+      ]);
+      expect(phase).toEqual({ phase: 'provider' });
+      const [run] = await db.query(
+        'SELECT id, status FROM recommendation_runs WHERE request_id = $1',
+        [key],
+      );
+      expect(run.status).toBe('RUNNING');
+      child.kill('SIGKILL');
+      await exited;
+      expect(await received).toBeNull();
+      await db.query(
+        "UPDATE recommendation_runs SET created_at = NOW() - interval '3 minutes' WHERE id = $1",
+        [run.id],
+      );
+      await request(app.getHttpServer())
+        .post(`${base}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', key)
+        .send(body())
+        .expect(200)
+        .expect(({ body: replay }) =>
+          expect(replay).toMatchObject({
+            id: run.id,
+            status: 'FAILED',
+            failureCode: 'RECOMMENDATION_RUN_TIMEOUT',
+          }),
+        );
+      expect(
+        await db.query(
+          'SELECT id FROM recommendation_runs WHERE request_id = $1',
+          [key],
+        ),
+      ).toEqual([{ id: run.id }]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill('SIGKILL');
+      await exited;
+    }
+  }, 60_000);
+
+  it('recovers an expired RUNNING run on read and fences the late completion', async () => {
+    googleMode = 'success';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}`;
+    const key = randomUUID();
+    let recovered: Record<string, unknown> | undefined;
+    beforeRouteResponse = async () => {
+      beforeRouteResponse = undefined;
+      await db.query(
+        "UPDATE recommendation_runs SET created_at = NOW() - interval '3 minutes' WHERE request_id = $1",
+        [key],
+      );
+      const [run] = await db.query(
+        'SELECT id FROM recommendation_runs WHERE request_id = $1',
+        [key],
+      );
+      const response = await request(app.getHttpServer())
+        .get(`${base}/recommendation-runs/${run.id}`)
+        .set('Authorization', authorization);
+      recovered = response.body;
+    };
+    await request(app.getHttpServer())
+      .post(`${base}/recommendation-runs`)
+      .set('Authorization', authorization)
+      .set('Idempotency-Key', key)
+      .send(body())
+      .expect(503);
+    expect(recovered).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'RECOMMENDATION_RUN_TIMEOUT',
+    });
+    expect(
+      await db.query(
+        'SELECT preference_collection_status, active_recommendation_run_id FROM meetup_sessions WHERE id = $1',
+        [meetupId],
+      ),
+    ).toEqual([
+      {
+        preference_collection_status: 'COLLECTING',
+        active_recommendation_run_id: null,
+      },
+    ]);
+    expect(
+      await db.query(
+        'SELECT 1 FROM recommendation_candidates WHERE run_id = $1',
+        [recovered!.id],
+      ),
+    ).toEqual([]);
+  });
+
+  it('returns the existing RUNNING run on retry', async () => {
     googleMode = 'success';
     const authorization = `Bearer ${await token()}`;
     const requestId = randomUUID();
@@ -931,11 +1779,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         .set('Authorization', authorization)
         .set('Idempotency-Key', requestId)
         .send(body())
-        .expect(409)
-        .expect(({ body: error }) =>
-          expect(error).toMatchObject({
-            code: 'RECOMMENDATION_RUN_IN_PROGRESS',
-          }),
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({ id: createdBody.id, status: 'RUNNING' }),
         );
     } finally {
       await db.query(

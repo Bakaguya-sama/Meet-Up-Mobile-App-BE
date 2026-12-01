@@ -1,10 +1,10 @@
 # Kế hoạch triển khai Backend — 13_implementation_plan
 
-> Ngày lập: 27/10/2026; cập nhật closing-soon, viewer privacy, invite link và QR hybrid ngày 02/11/2026
+> Ngày lập: 27/10/2026; cập nhật kế hoạch cải tiến recommendation ngày 27/11/2026
 >
 > Phạm vi nguồn: workbook `MeetUp_Product_Backlog_Function_Points.xlsx` và tài liệu hiện có trong dự án
 >
-> Trạng thái: kế hoạch triển khai; quyết định tại Mục 7 là baseline triển khai hiện hành. Các ngưỡng benchmark còn mở không được tự hard-code cho production.
+> Trạng thái: kế hoạch triển khai. Mục 7 ghi baseline và quyết định lịch sử; Mục 8 là kế hoạch cải tiến được thống nhất ngày 27/11/2026, ưu tiên khi mô tả phạm vi tương lai. Các mục có dấu hoàn thành chỉ phản ánh phạm vi tại thời điểm nghiệm thu; không chứng minh extension đã triển khai. Các ngưỡng benchmark còn mở không tự hard-code cho production.
 
 ## Mục lục
 
@@ -15,6 +15,7 @@
 5. [Các giai đoạn thực hiện](#5-các-giai-đoạn-thực-hiện)
 6. [Bảng đối chiếu function → bước](#6-bảng-đối-chiếu-function--bước)
 7. [Quyết định đã chốt và câu hỏi còn mở](#7-quyết-định-đã-chốt-và-câu-hỏi-còn-mở)
+8. [Lộ trình cải tiến recommendation 2026-11-27](#8-lộ-trình-cải-tiến-recommendation-2026-11-27)
 
 ## 1. Mục tiêu và phạm vi
 
@@ -37,14 +38,14 @@ Các function đã thực hiện không bị mặc định là “đạt”. Bư
 - Impression/feedback, observability/replay, offline dataset/evaluation và LTR lifecycle. [Nguồn: workbook — `Chức năng BE`, BE-21, BE-24 đến BE-26; Doc 12 — Mục 9–10, 14]
 - AI explanation tùy chọn và nearby friend detection theo phạm vi đã ghi trong sheet. [Nguồn: workbook — `Chức năng BE`, BE-18, BE-27]
 - Closing-soon soft ranking, viewer-aware result, link mời meetup và QR kết bạn hybrid. [Nguồn: workbook — `Chức năng BE`, BE-31 đến BE-34; Doc 02 — BR-22 đến BR-26]
-- Input mở rộng meetup: per-member budget được lưu/chuyển vào context, AI draft text/audio có xác nhận và dataset OSM tại TP.HCM; không thay scoring baseline. [Nguồn: `22_places_budget_ai_preferences.md`]
+- Input mở rộng meetup: per-member budget được lưu/chuyển vào context, AI draft text/audio có xác nhận và dataset OSM tại TP.HCM; baseline chưa thay scoring. Budget ranking, ngưỡng di chuyển và các extension được lập kế hoạch tại Mục 8. [Nguồn: `22_places_budget_ai_preferences.md`]
 
 ### 1.3. Ngoài phạm vi
 
 - Function không có trong sheet; microservice, Kafka hoặc RabbitMQ. [Nguồn: `09_cong_nghe_su_dung.md` — Mục 1, 10]
-- Thực thi Budget filter, Google `priceLevel` hoặc `PricePenalty` trong công thức rank. Per-member budget là input được lưu và chuyển vào recommendation context theo yêu cầu mở rộng hiện tại; xem `22_places_budget_ai_preferences.md`.
+- Baseline hiện hành không có budget filter, `priceLevel` hoặc budget penalty trong rank. Mục 8 mở thử nghiệm soft budget signal theo `priceRange`; không mở hard budget filter hoặc quy đổi `priceLevel` tùy tiện.
 - GPS history, multi-stop routing, calendar/FreeBusy, reinforcement learning và real-time model update. [Nguồn: Doc 12 — Mục 1.5]
-- Future-traffic second pass tại thời điểm khởi hành, travel mode ngoài `TWO_WHEELER`/`DRIVE`, multi-place-provider retrieval trong cùng một run và diversity re-ranking. [Nguồn: Doc 12 — Mục 1.5, 4.5, 8.4, 13, 16.2]
+- Trong baseline: chưa có future-traffic second pass. Mục 8 mở thử nghiệm second pass có gate; travel mode ngoài `TWO_WHEELER`/`DRIVE`, multi-place-provider retrieval trong cùng một run và diversity re-ranking vẫn ngoài phạm vi. [Nguồn: Doc 12 — Mục 1.5, 4.5, 8.4, 13, 16.2]
 - Admin report handling, admin metrics UI và admin health UI không được đưa vào BE-19 vì sheet chỉ giao khóa/mở khóa tài khoản và audit. [Nguồn: workbook — `Chức năng BE`, BE-19; đối chiếu `07_usecase_admin.puml`]
 
 ## 2. Tóm tắt đầu vào
@@ -1226,6 +1227,8 @@ Người xác nhận: Dev Backend 2; Product/Tech Lead duyệt promotion. Docs c
 
 ## 7. Quyết định đã chốt và câu hỏi còn mở
 
+> Các quyết định dưới đây mô tả baseline và phạm vi nghiệm thu lịch sử. Mục 8 mở các extension có gate: Q14/Q16 tiếp tục áp dụng cho baseline; departure dự kiến chỉ được gửi trong experiment riêng sau gate. Q10 vẫn là baseline, không phải ngưỡng production được phê duyệt.
+
 Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 chỉ giữ những điểm không thể chốt bằng tài liệu hiện có; developer không tự đặt giá trị production cho các điểm đó.
 
 ### 7.1. Quyết định đã chốt
@@ -1271,3 +1274,148 @@ Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 
 - Đổi API/event/schema: cập nhật contract, DBML và workbook dependency/acceptance khi liên quan.
 - Đổi formula/config/ranking: tăng `algorithmVersion` hoặc `configVersion` và thêm golden test.
 - Thay thế tài liệu cũ: thêm banner `Superseded by ...` hoặc bỏ khỏi chỉ mục để reviewer không dùng nhầm.
+
+## 8. Lộ trình cải tiến recommendation 2026-11-27
+
+### 8.1. Phạm vi, trạng thái và dependency
+
+Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Tất cả checkbox dưới đây đều là việc mới **chưa hoàn thành**.
+
+Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 multi-center → E4 category/group → E5 future ETA`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
+
+**Thực trạng cần giữ đúng:** context hiện lấy `budgetVnd` nhưng scoring chưa dùng; travel mode context gán `TWO_WHEELER` dù planner có chia mode; `tauSeconds` là tham số đường cong, không phải thời gian tối đa; Places Text Search runtime không yêu cầu price; candidate generator dùng một medoid và residual radius quanh medoid. Dev config hiện có target 20, max 30, Places `providerCallBudget=4`, tối đa 3 category, `routeElementLimit=625` là giới hạn batch, không phải tổng ngân sách run. `fair-pareto-v1` dùng rank tương đối và least-misery chủ yếu để tie-break, không bảo đảm ngưỡng tối đa.
+
+**Quy tắc xuyên suốt:**
+
+- [ ] Mỗi extension có config/algorithm/mapping version, feature flag mặc định tắt, baseline/fallback rõ ràng, deterministic tie-break, metrics, replay khả thi và rollback không sửa run cũ. Không đổi công thức của version cũ; thay đổi source snapshot/schema phải append-only và tương thích version cũ.
+- [ ] Snapshot đúng input tại request time; cập nhật stale-context khi field ảnh hưởng run đổi, kiểm tra race/idempotency; kiểm soát retention và quyền truy cập dữ liệu theo policy/điều khoản provider. Không hứa replay từ raw provider content nếu quyền lưu không cho phép: thiết kế snapshot được phép hoặc đánh dấu không replay được và nêu lý do.
+- [ ] Bảo vệ preference, budget, ngưỡng và feature cá nhân: chỉ actor được xem thông tin của mình; không đưa vào log/event hay export raw; aggregate nhóm nhỏ có nguy cơ suy luận cần review. ETA projection tiếp tục theo contract hiện hành.
+- [ ] Mỗi phase ghi evidence: commit/version, cấu hình, tập và phương pháp đánh giá, test command/kết quả, coverage, latency/cost, giới hạn, người ra quyết định và đường rollback. Threshold, sample, horizon, minimum coverage và approver cụ thể phải được chốt trước experiment/rollout; không tự đặt thành quy tắc production.
+- [ ] Unit, integration và contract test phù hợp phải bao phủ missing/invalid, privacy, concurrent update, feature flag off, fallback, deterministic replay và version cũ; chạy build/lint/test liên quan theo scripts repository. Mỗi exit gate yêu cầu bằng chứng, không chỉ checkbox.
+
+### 8.1.1. Công việc chuẩn bị trước E0 — củng cố preference và budget (01/12/2026)
+
+> Người dùng xác nhận contract: participant chỉ xem budget và preference của chính mình. Các mục dưới ghi phạm vi và tiêu chí đã triển khai. AI hoạt động theo actor cá nhân. Phạm vi lịch sử của mục này được cập nhật ở 8.1.2 cho quy tắc khóa vòng và replay.
+
+- [x] Sửa projection mọi meetup API trả participant detail/summary: chỉ actor xem budget và preference của chính mình; review cả create/update/invite/accept và route khác dùng chung presenter. Bảo vệ profile fallback, OpenAPI/FE, regression actor/organizer/invited/accepted/removed. Không tiết lộ raw qua event/log.
+- [x] Sửa AI budget extraction cho nhiều số và scope cá nhân/nhóm; khi không xác định chắc liên kết số–scope thì hỏi lại. Test phủ định, scope pha trộn và tiếng Việt có/không dấu; người dùng vẫn xác nhận thủ công.
+- [x] Thiết kế xác nhận draft bền vững, idempotent ở PostgreSQL cùng transaction ghi preference; Redis giữ draft/lease, có recovery sau timeout/mất response và stale/failure, không tuyên bố atomic giữa Redis và SQL. Test cạnh tranh và crash boundaries thật; giữ semantics chỉnh sửa payload được user xác nhận.
+- [x] Làm recommendation stale khi preference hiệu lực đã dùng thay đổi, bao gồm profile fallback, membership và race lúc tạo run/vote/finalize; giữ snapshot cũ, tương thích legacy và không phụ thuộc timestamp chung. Chỉ đưa budget vào freshness khi budget trở thành ranking input trong E2. Không tự thêm deadline hay khóa preference vì thay đổi BR hiện hành; GET run báo trạng thái và vote/finalize theo contract được cập nhật.
+- [x] Giới hạn request suggest trước các thao tác tốn tài nguyên: quota tổng/session/audio riêng quota provider, cap/concurrency và fallback an toàn; test dùng Redis thật cùng admission/race/TTL và không log nội dung nhạy cảm.
+- [x] Bổ sung test xuyên API–Redis–SQL–preference reader–feature boundary bằng fixture hợp lệ; xây bộ benchmark AI tiếng Việt có nhãn và runner, báo cáo kết quả thật nếu có credentials, không giả lập kết quả model. Nếu không có provider thật, ghi chưa đánh giá, không chặn test offline độc lập.
+
+**Bằng chứng nghiệm thu ngày 01/12/2026:** áp dụng migration `1792320000000` trên PostgreSQL/PostGIS của Docker, kiểm tra migration lên/xuống trong suite integration. Typecheck và build đạt. 242 unit test, 39 integration test PostgreSQL/Redis và 36 HTTP E2E test đạt. Các test xác nhận rollback ở PostgreSQL, lỗi Redis trước commit, confirm đồng thời, trả lại biên nhận sau khi Redis mất draft, freshness khi profile đổi trong lúc Routes chạy, và vote/finalize chờ khóa trong lúc đổi membership. Redis integration kiểm tra giới hạn actor/audio/session, hết hạn và lease cũ không giải phóng lease mới.
+
+**Đánh giá AI:** chạy Gemini `gemini-2.5-flash-lite`, prompt `v2`, với 15 kịch bản synthetic, 17 lượt gồm hai lượt audio và hai hội thoại nhiều lượt. Kết quả khớp 7/17 nhãn, gồm cả hai lượt của kịch bản sửa budget bằng text. Hai lượt audio không khớp nhãn. Chín lượt bị rate limit. Đây là bằng chứng đã chạy benchmark theo phạm vi chuẩn bị, chưa đạt căn cứ để bật AI trên production. Giữ feature flag mặc định tắt, xem Doc 22 để tái lập.
+
+**Exit gate chuẩn bị — đạt cho phạm vi Mục 8.1.1:** privacy, scope extraction, persistence/idempotency, stale và quota có regression unit + integration phù hợp, kèm test lỗi/race/legacy; build và kiểm thử liên quan pass; docs/FE/OpenAPI/DBML được cập nhật theo hành vi đã triển khai. Benchmark model thật phải ghi điều kiện, số mẫu, metric và limitations; không đủ dữ liệu/credential thì không tuyên bố chất lượng model. E0–E5 vẫn theo gate riêng.
+
+**Phân ranh:** mapping preference `coffee`/`food`/`movie` với taxonomy địa điểm thuộc **E1a** và phải bao gồm test end-to-end từ preference đã xác nhận tới matched feature; đây là nền cho mở rộng category. Budget ranking/giá thuộc **E2**; telemetry/cost provider của engine thuộc **E0**; features nhóm/category thuộc **E4** và future ETA thuộc **E5**. Test chuẩn bị không giả định mapping E1a đã có và không đánh dấu E1/E2 hoàn thành.
+
+### 8.1.2. Vòng thu thập preference
+
+Quyết định ngày 01/12/2026 thay quy tắc tại 8.1.1 về chỉnh preference và profile fallback sau start. Meetup giữ lifecycle hiện có. Vòng dùng `preferenceCollectionStatus`, `preferenceRound` từ 1 và `activeRecommendationRunId`. Run lưu round và snapshot private. PostgreSQL giữ một receipt AI gần nhất trên mỗi participant. Vote duy nhất theo run và participant.
+
+**Luồng triển khai**
+
+1. [x] Migration append-only, entity, domain, DBML. Meetup cũ bắt đầu `COLLECTING`, vòng 1. Run cũ có round null, vẫn đọc cho lịch sử và không dùng cho quyết định mới.
+2. [x] Manual PUT và confirmation mới kiểm tra vòng trong transaction khóa meetup. Draft Redis gắn round. Retry đúng payload của confirmation AI gần nhất chỉ đọc receipt, kể cả sau lock hoặc reopen. Confirmation mới thay receipt trước trong cùng transaction. Manual PUT giữ receipt. Draft cũ không được ghi lại khi receipt đã bị thay. Giữ privacy theo actor và semantics budget omit/null/zero.
+3. [x] Organizer tạo run qua public application port. Khóa meetup, kiểm tra idempotency, snapshot schedule, accepted membership và effective tag, chuyển `LOCKED` và thêm run `RUNNING` trong cùng transaction. Provider chạy sau commit. Auth giữ ổn định catalog và profile khi đọc snapshot.
+4. [x] Thành công giữ khóa. Lỗi hoặc timeout mở lại cùng round nếu run còn active. Lần gọi GET run, create hoặc reopen thực hiện recovery sau 120 giây. Worker hoàn tất muộn bị chặn bởi active ID, round và trạng thái run trong transaction.
+5. [x] Organizer reopen với `POST /api/v1/meetups/:meetupId/preference-collection/reopen` và `expectedRound` lấy từ GET. Khóa meetup, trả trạng thái hiện tại khi duplicate hoặc round cũ, tăng round khi đang khóa và đã hết RUNNING. Giữ input và lịch sử. Outbox gửi `PreferenceCollectionChanged.v1` gồm metadata và meetup ID.
+6. [x] Vote/finalize yêu cầu run active `COMPLETED`, vòng khóa, đúng round, membership và schedule hợp lệ trong transaction quyết định. Membership key gồm participant ID và thời điểm accepted, để nhận ra người rời rồi quay lại với cùng ID. Profile đổi sau snapshot áp dụng cho lần chạy tiếp theo.
+7. [x] Đồng bộ OpenAPI, Doc 02/12/22 và FE integration. POST create giữ key và payload khi retry, trả trạng thái đã lưu của cùng run. FE lấy lại meetup và run active sau reconnect.
+
+**Migration và rollback**
+
+- Chạy `npm run migration:run` qua kết nối trực tiếp PostgreSQL và triển khai backend/FE với contract mới. Không chạy writer cũ song song với backend mới sau khi đổi ràng buộc unique của vote. Lưu backup trước khi rollout.
+- Migration `1792340000000` chuyển receipt sang `meetup_participants.latest_preference_confirmation` rồi bỏ bảng riêng. Giữ receipt của participant có đúng một bản ghi cũ. Bảng cũ thiếu thứ tự commit nên participant có nhiều receipt cũ cần GET để đồng bộ hoặc tạo draft mới. Draft Redis từ trước migration cần tạo lại.
+- Để quay lại backend dùng bảng riêng, dừng writer rồi revert `1792340000000`. Migration phục hồi bảng từ các receipt gần nhất còn giữ. Backup trước rollout là nguồn phục hồi các receipt lịch sử.
+- Khi rollback tiếp qua migration vòng, kiểm tra `SELECT meetup_id, meetup_participant_id FROM votes GROUP BY 1, 2 HAVING count(*) > 1`. Nếu có dòng, schema cũ không thể chứa toàn bộ lịch sử vote. Migration down từ chối rollback thay vì xóa vote. Nếu không có dòng, `npm run migration:revert` khi 179233 đang là migration cuối sẽ bỏ trạng thái vòng và snapshot của migration này, giữ run/vote có thể biểu diễn và các receipt đã khôi phục. Sau đó mới khởi động backend cũ.
+- Recovery timeout chạy khi có request. FE poll run `RUNNING`, và reload trạng thái sau `FAILED` hoặc sự kiện đổi vòng. Không cần reset preference hay deadline riêng khi retry.
+
+**Exit gate**
+
+- [x] Gate mục 8.1.2. Typecheck và build pass. Unit 343/343, integration 45/45, E2E 84/84. Integration/E2E dùng Docker PostgreSQL 17 và Redis 7. Places/Routes/AI dùng fixture.
+- E2E kiểm tra PUT/start ở cả hai thứ tự, create và reopen đồng thời, retry sau mất response và retry cũ sau vòng kế tiếp, receipt replay, profile cập nhật cạnh snapshot, membership rời/gia nhập lại và membership cạnh vote/finalize. Outbox test kiểm tra payload và phòng cá nhân, HTTP GET kiểm tra FE lấy lại trạng thái khi mất event.
+- Test ép lỗi SQL lúc reserve để kiểm tra rollback trước commit, dừng tiến trình backend thật sau commit để kiểm tra mất response và recovery, và giữ worker trả muộn để kiểm tra fencing. Tuổi run được chỉnh trong fixture để qua ngưỡng 120 giây.
+- Migration up/down đã chạy trên PostgreSQL. Test đối chiếu backfill với bản ghi đã tồn tại và xác nhận down từ chối khi schema cũ không biểu diễn được vote của hai run. Category mapping và budget scoring tiếp tục theo E1a/E2.
+- Regression replay gần nhất: typecheck, build, unit 343/343, integration 46/46, E2E 85/85. Test migration 179234 kiểm tra receipt cũ có một hoặc nhiều bản ghi, up/down và backfill. HTTP test kiểm tra draft superseded còn trong Redis, replay sau manual PUT, và vòng khóa từ chối cập nhật hoặc xóa preference/budget đã lưu.
+
+### 8.2. E0 — Baseline, dữ liệu và chi phí
+
+**Mục tiêu:** đo pipeline đang chạy và chuẩn bị tập đánh giá hợp lệ. Đầu vào là cấu hình/version hiện tại, snapshot hợp lệ và sample thu thập ngày 27/11/2026; không suy đoán hiệu quả production từ sample Nearby Search.
+
+**Công việc**
+
+1. [ ] Ghi baseline algorithm/config/mapping/feature flags; dùng fixture synthetic để xác nhận kết quả, replay và privacy; kiểm tra các test hiện có trước khi thay đổi.
+2. [ ] Thiết kế metrics cho mỗi run: số member hợp lệ và quy mô tham dự được phép dùng, dispersion bucket, category, raw/unique/eligible/routable/displayed, missing/unknown, lý do loại và fallback, latency từng bước, số HTTP attempt gồm retry, status và SKU/ước tính cost. Không log tọa độ, raw budget/threshold hay provider payload; giới hạn cardinality.
+3. [ ] Tách accounting: Places logical calls và HTTP attempts; Routes requests, billable elements theo từng attempt/SKU, timeout và retry; `routeElementLimit` từng batch không phải cap tổng. Thiết kế cap tổng run, concurrency/deadline, chính sách fail hoặc fallback khi vượt; không để retry vượt cap. Ghi metrics thực tế, kể cả call lỗi có thể bị tính phí; cost chỉ là ước tính đến khi đối chiếu billing.
+4. [ ] Phân tích có phép: 1.000 ID duy nhất, 85 Nearby requests; 378 có cả price fields; restaurant 238/332 và cafe 129/177 theo `types` có thể chồng lấp. Rạp 0/4 là sample quá nhỏ; thiếu group/parking do không request. Mẫu có selection bias và không đại diện engine Text Search. Xem Doc 22; không dùng file làm runtime index hoặc gán ground truth.
+5. [ ] Kiểm tra terms và retention trước lưu, chia sẻ, tái sử dụng hoặc tạo derived dataset Google; làm synthetic fixtures/nguồn được cấp phép. Đo field coverage qua luồng Text Search thực tế được phép, theo category, geographic segment và SKU; không thu thập hàng loạt nếu chưa có cơ sở sử dụng hợp lệ.
+6. [ ] Chốt kế hoạch đánh giá trước khi chạy: phân đoạn, định nghĩa numerator/denominator, cỡ mẫu, khoảng tin cậy, missing, latency/cost/fairness guardrail, thresholds và người quyết định. Offline relevance chỉ trên impressed set; không coi candidate chưa hiển thị là negative.
+
+**Exit gate E0:** baseline có thể tái hiện trên fixture và kiểm tra version cũ; report đo được coverage và cả HTTP retry/route elements, không lộ dữ liệu cá nhân; test accounting dùng fake gồm timeout/429/retry/cap; có kế hoạch đánh giá và hướng xử lý provider content hợp lệ. Thiếu dữ liệu production thì ghi `N/A`, không tuyên bố chất lượng. **Không đạt:** metrics che retry, coi 625 là tổng budget, hoặc dùng sample bị lệch làm đại diện.
+
+### 8.3. E1 — Taxonomy và ngưỡng di chuyển cá nhân
+
+**E1a: taxonomy.**
+
+1. [ ] Xác định category sản phẩm và mapping nhiều-nhiều từ Google `types`/`primaryType`; tách source query, category sản phẩm và đặc tính `OUTDOOR/INDOOR/UNKNOWN`, food applicability. Kiểm chứng các trường `coffee_shop`, `cafe`, loại restaurant cụ thể; không mặc định mọi loại shopping/sport đều thích hợp meetup.
+2. [ ] Thiết kế precedence và union khi một place xuất hiện từ nhiều query, dedup canonical ID, unknown/ambiguous mapping; bump mapping version và snapshot provenance được phép. Source query không tự là bằng chứng cho mọi đặc tính.
+3. [ ] Kiểm thử matrix type/multiple/unknown/duplicate và review thủ công mẫu phân tầng được phép. Nếu mở category mới, cập nhật catalog preference/API, validator, generator, hợp đồng FE và đo tác động call budget; không âm thầm thay phạm vi category cũ.
+
+**E1b: `maxTravelSeconds`.**
+
+1. [ ] Chốt ngữ nghĩa là giới hạn mềm theo meetup/mỗi người, đơn vị giây, miền giá trị hợp lệ và hành vi PUT omit/clear; không đồng nhất với `tauSeconds`. Thiết kế nullable API, persistence/migration append-only, public reader port, permission và FE; thay đổi preference làm context stale theo contract. Không cho organizer xem giá trị người khác.
+2. [ ] Mang giá trị qua context, feature, snapshot hợp lệ và replay. ETA vẫn là route thực, không tạo ETA giả. Tính thử `overrun=max(0, ETA−limit)/limit` khi limit hợp lệ; thiếu là UNKNOWN, không phạt. Chốt hàm penalty có bound, weight và version dựa trên đánh giá; không hard filter.
+3. [ ] Tách shared closing penalty khỏi personal adjustments trước khi thay ranker: nhánh `min-sum`/`min-max` hiện lấy chênh lệch utility của member đầu tiên, không được diễn giải đó là penalty chung sau khi có adjustment cá nhân. Đặc tả rõ từng strategy dùng tín hiệu nào; không tuyên bố fair-pareto bảo đảm least-misery.
+4. [ ] Shadow baseline và phương án penalty; chỉ nghiên cứu fairness guardrail/relax có version nếu cần. Đo tỷ lệ member vượt, max và tổng phút vượt, ETA trung bình, least-misery, top-K movement và coverage theo nhóm; tất cả vượt ngưỡng vẫn trả lựa chọn nếu có route hợp lệ.
+
+**Exit gate E1:** mapping fixture, migration/API/context, actor-only projection và old-client compatibility pass; null, biên hợp lệ, clear, mọi người vượt, route lỗi, concurrency và replay version cũ pass. Ranker không nhầm personal/shared penalty; report shadow phân đoạn và trade-off. Rollout chỉ khi thresholds/approval E0 đạt; nếu chưa có dữ liệu thật giữ flag tắt, không chặn công việc độc lập.
+
+### 8.4. E2 — Budget theo người, shadow trước
+
+**Phụ thuộc:** E0, taxonomy E1a và tách adjustment E1b. Input `budgetVnd` đã nullable int32, `0` hợp lệ, omit giữ và null xóa; không thay contract input hiện tại.
+
+1. [ ] Kiểm tra ý nghĩa provider `priceRange` với use case chi phí theo người/loại hoạt động; giới hạn v1 vào category ăn uống đủ căn cứ. Đo coverage của Text Search thật và cost field mask theo SKU hiện hành. Không dùng `priceLevel` thành VND hoặc midpoint làm giá thực.
+2. [ ] Chuẩn hóa Money có currency, units/nanos, độ hợp lệ, start inclusive/end exclusive, nguồn và thời điểm; kiểm tra overflow, sai currency, start/end ngược và một đầu thiếu. Giá không đáng tin hoặc không áp dụng là `UNKNOWN`, không phạt. Không đồng nhất giá 1 VND với giá thực tế.
+3. [ ] Đặc tả signal dự kiến: có budget hợp lệ và lower bound có ý nghĩa lớn hơn budget → `POSSIBLY_OVER`; budget trong khoảng hoặc lớn hơn không chứng minh phù hợp, giữ trạng thái không có bằng chứng vượt; open-ended phải xử lý cẩn thận. `0` không bị coi là thiếu. Mọi kết luận đều tham khảo, không phải hóa đơn/giá đảm bảo.
+4. [ ] Xây penalty mềm có bound cho từng member; kết hợp với các penalty khác có cap/semantics rõ ràng, không cộng lặp bằng chứng. Không hard filter, không phạt missing. Chỉ hiển thị cảnh báo cá nhân thận trọng, không tiết lộ budget của người khác.
+5. [ ] Shadow trên cùng candidate/ETA với baseline; so sánh top-K, tỷ lệ có signal, fairness/ETA, category, ngân sách và missing/known, confidence/sample; kiểm tra thiên lệch ưu tiên nơi không có giá. Bật production theo flag sau gate chất lượng và cost; đo và rollback nếu guardrail bị vi phạm.
+
+**Exit gate E2:** parser và rank tests cho null/0, non-VND, nanos, open-ended, boundaries, malformed, all unknown, mixed budgets và privacy pass; snapshot/replay/old version hợp lệ. Report shadow có coverage Text Search và cost thực tế, so sánh theo missingness, ngưỡng đánh giá được duyệt và rollback được diễn tập. Không đủ độ phủ/ngữ nghĩa → tiếp tục shadow/off, không suy ra giá.
+
+### 8.5. E3 — Tìm ứng viên nhiều tâm
+
+1. [ ] Thiết kế trigger dispersion versioned và hai tâm tối đa ban đầu: medoid cùng centroid/geometric median với trọng số bằng nhau; chốt thuật toán địa lý, ngưỡng khoảng cách và tie-break sau benchmark. Không tạo mọi cặp điểm giữa khi nhóm lớn.
+2. [ ] Chốt hợp đồng radius: baseline quanh medoid hay hợp các vùng quanh tâm; đây là thay đổi phạm vi API, phải được Product/FE thống nhất và version hóa. Hậu kiểm theo đúng hợp đồng, không chỉ đổi generator. Google Text Search bias có thể trả ngoài vùng.
+3. [ ] Lập lịch deterministic cho category × center: page đầu trước page tiếp theo, chính sách thiếu budget rõ ràng, pagination giữ request parameters; dedup sớm theo provider/ID, đo unique target thay vì raw duplicates. Ghi center/category coverage và dừng đúng cap HTTP attempts kể cả retry. Với 4 calls/3 category không hứa phủ đủ 6 tổ hợp.
+4. [ ] Đo cùng ngân sách với baseline: unique/eligible/routable, diversity, ETA, fairness, latency, cost; recall tương đối so với tập đối chiếu rộng hơn được phép, không gọi tập đó ground truth đầy đủ. Kiểm tra có làm mất coverage category hay không.
+
+**Exit gate E3:** fixtures cluster gần/xa, center trùng, boundary radius, duplicate, pagination, thiếu budget, retry và deterministic ordering pass; chạy shadow có cùng cap, có report phân tầng/guardrail và rollback về medoid. Thay đổi radius không được phát hành âm thầm.
+
+### 8.6. E4 — Group size và đặc tính theo category
+
+1. [ ] Thống nhất số người dự kiến (khác số có location hợp lệ) và quyền xem/snapshot; xác định `goodForGroups`, `reservable`, `parkingOptions`, daylight, weather evidence với value/false/unknown, source/version và coverage. Xem terms/SKU trước khi request/lưu; ưu tiên request chỉ khi use case cần.
+2. [ ] Đo coverage theo category/region và chất lượng thực tế trên mẫu hợp lệ. Nhóm đông/đặt bàn chỉ là proxy, không bảo đảm sức chứa hay availability; không hard filter, không phạt unknown. Chốt penalty mềm/cap sau evaluation, không phạt trùng weather/closing/budget.
+3. [ ] Daylight tính theo tọa độ, timezone và scheduledAt; test ngày/đêm, timezone, boundary và unknown. Đầu tiên informational/shadow; trời tối không mặc định xấu. Weather missing/error giữ hành vi baseline, không áp thêm penalty cùng rủi ro.
+4. [ ] Parking chỉ dùng bằng chứng field thực sự biểu đạt; không suy luận có xe máy từ parking chung. Trước per-member mode phải chốt API/persistence/quyền và dữ liệu thực, hiện mọi member resolve `TWO_WHEELER`; thiếu mode/parking → unknown.
+
+**Exit gate E4:** coverage và SKU có số đo; tests cho true/false/missing, nhóm lớn, outdoor/indoor/unknown, timezone và no-double-penalty; không khẳng định sức chứa/đặt bàn/bãi xe khi không có bằng chứng. Chỉ bật feature cụ thể khi có threshold/owner phê duyệt và shadow đạt; các feature khác vẫn off.
+
+### 8.7. E5 — ETA theo giờ khởi hành dự kiến
+
+1. [ ] Chốt availability/terms/quota/supported routing preference của Google Routes cho `TWO_WHEELER` ở Việt Nam; beta và chất lượng thực tế được trình bày đúng. `scheduledAt` là giờ đến, không gửi trực tiếp như `departureTime`; không gọi ETA dự báo là cam kết.
+2. [ ] Lượt 1 route đầy đủ và ranking baseline. Chọn shortlist lớn hơn top-K, bao gồm phương án đa dạng/fairness theo policy versioned; xác định nguy cơ bỏ sót ứng viên tốt. Mỗi cặp member–place ước lượng `scheduledAt − ETA₁`; do departureTime ở cấp request, thiết kế bucket theo mode/time và batch index mapping, tính cả elements dư.
+3. [ ] Nếu departure đã qua dùng now theo policy và ghi trạng thái không còn đủ thời gian ước tính; kiểm tra timestamp và horizon provider. Route origin vẫn là vị trí hiện tại, không giả định là nơi xuất phát ngày mai. Nếu sau này hỗ trợ planned origin phải thiết kế API/quyền/retention riêng.
+4. [ ] Áp tổng `routeElementBudget`/attempt/deadline ngoài `providerCallBudget` của Places; tính retries và mọi element của matrix, respect batch limits/SKU. Khi thiếu ngân sách, timeout hoặc không đủ route lượt 2: fallback toàn bộ sang lượt 1 theo version, ghi warning/source; không trộn ETA hai nghĩa trong cùng ranking.
+5. [ ] Snapshot departure bucket, phương thức route, requested/effective preference, fallback và version ở mức được phép; replay không gọi provider và không thay đổi snapshot cũ. Chạy shadow và so sánh ranking, coverage shortlist, ETA error với chuyến thực tế có đồng ý, theo mode/horizon/region; đo latency, billed elements và chi phí.
+
+**Exit gate E5:** tests cho bucket/index/mode, near-past, all-or-nothing fallback, limits/retry, incomplete matrix, unknown và privacy; provider contract được kiểm chứng; có evidence chất lượng ETA, hiệu quả shortlist và guardrail chi phí/latency đã thống nhất. Chưa có dữ liệu thực tế hoặc gate không đạt → giữ baseline; không đưa dự báo vào ranking chính.
+
+### 8.8. Bàn giao và release
+
+- [ ] Mỗi phase cập nhật Doc 12 (thuật toán/version), Doc 22 khi đổi budget/Places, evaluator khi đổi feature/metrics, OpenAPI/FE handoff khi đổi contract, DBML + migration khi đổi schema; workbook chỉ cập nhật khi nhóm quyết định quản trị backlog mới.
+- [ ] Release dùng flag mặc định off → fixture/staging → shadow → rollout có giới hạn; theo dõi coverage/fairness/ETA/error/latency/attempts/elements/cost, cảnh báo và rollback. Giữ run cũ bất biến, không tái tính âm thầm; ghi thay đổi effective version và stale policy.
+- [ ] Gate cuối là evidence thực tế, không phải việc đã viết code: nếu threshold, permission provider hoặc dữ liệu chưa đủ, ghi rõ `blocked/not promoted` cho phase liên quan và tiếp tục các phần độc lập.

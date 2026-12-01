@@ -1,3 +1,5 @@
+import { IsInt, Min } from 'class-validator';
+import { RecommendationRoundService } from '../../application/services/recommendation-round.service';
 import {
   Controller,
   Body,
@@ -12,7 +14,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -35,6 +40,12 @@ import {
 import { ReplayRecommendationRunUseCase } from '../../application/use-cases/replay-recommendation-run.use-case';
 import { GetAiExplanationsUseCase } from '../../application/use-cases/get-ai-explanations.use-case';
 
+class ReopenPreferenceCollectionRequest {
+  @IsInt()
+  @Min(1)
+  expectedRound: number;
+}
+
 @ApiTags('Recommendations')
 @ApiBearerAuth()
 @ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
@@ -52,6 +63,7 @@ export class RecommendationsController {
     private readonly feedback: RecordRecommendationFeedbackUseCase,
     private readonly replay: ReplayRecommendationRunUseCase,
     private readonly aiExplanations: GetAiExplanationsUseCase,
+    private readonly rounds: RecommendationRoundService,
   ) {}
 
   @Post(':meetupId/recommendations/candidates')
@@ -110,14 +122,69 @@ export class RecommendationsController {
     return this.findCandidates.execute(actorId, meetupId);
   }
 
+  @Post(':meetupId/preference-collection/reopen')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['expectedRound'],
+      properties: { expectedRound: { type: 'integer', minimum: 1 } },
+    },
+  })
+  @ApiOkResponse({
+    description: 'Current collection state',
+    schema: {
+      type: 'object',
+      properties: {
+        meetupId: { type: 'string', format: 'uuid' },
+        preferenceRound: { type: 'integer' },
+        preferenceCollectionStatus: {
+          type: 'string',
+          enum: ['COLLECTING', 'LOCKED'],
+        },
+        activeRecommendationRunId: {
+          type: 'string',
+          format: 'uuid',
+          nullable: true,
+        },
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'RECOMMENDATION_RUN_IN_PROGRESS, PREFERENCE_ROUND_MISMATCH or MEETUP_NOT_EDITABLE',
+  })
+  reopen(
+    @CurrentUser('id') actorId: string,
+    @Param('meetupId', new ParseUUIDPipe()) meetupId: string,
+    @Body() body: ReopenPreferenceCollectionRequest,
+  ) {
+    return this.rounds.reopen(
+      actorId.toLowerCase(),
+      meetupId.toLowerCase(),
+      body.expectedRound,
+    );
+  }
+
   @Post(':meetupId/recommendation-runs')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Create an idempotent synchronous recommendation run',
   })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'UUID retained with the same request payload for retry',
+  })
+  @ApiConflictResponse({
+    description:
+      'PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
+  })
   @ApiOkResponse({
-    description: 'Completed recommendation run snapshot',
+    description:
+      'Completed run or persisted RUNNING, COMPLETED or FAILED run for an exact retry',
     schema: recommendationRunSchema(),
   })
   create(
@@ -250,6 +317,8 @@ function recommendationRunSchema(): Extract<
       'meetupId',
       'requestId',
       'status',
+      'preferenceRound',
+      'failureCode',
       'requestedAt',
       'scheduledAtSnapshot',
       'openingFilter',
@@ -266,6 +335,8 @@ function recommendationRunSchema(): Extract<
       meetupId: { type: 'string', format: 'uuid' },
       requestId: { type: 'string', format: 'uuid' },
       status: { type: 'string', enum: ['RUNNING', 'COMPLETED', 'FAILED'] },
+      preferenceRound: { type: 'integer', nullable: true, minimum: 1 },
+      failureCode: { type: 'string', nullable: true },
       requestedAt: { type: 'string', format: 'date-time' },
       scheduledAtSnapshot: { type: 'string', format: 'date-time' },
       openingFilter: {

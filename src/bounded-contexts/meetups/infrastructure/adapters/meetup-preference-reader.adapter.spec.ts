@@ -46,6 +46,7 @@ describe('TypeOrmMeetupPreferenceReader (Infrastructure Adapter)', () => {
     meetup.setParticipantPreferences(
       'alice',
       [{ activityTagId: 1, level: 'high' }],
+      undefined,
       now,
     );
 

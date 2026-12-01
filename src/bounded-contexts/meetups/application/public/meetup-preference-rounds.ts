@@ -1,0 +1,77 @@
+import {
+  acceptedMembershipKey,
+  type MeetupState,
+} from '../../domain/aggregates/meetup.aggregate';
+import type { MeetupStorePort } from '../ports/persistence/meetup-store.port';
+import type { ProfilePreferenceFallbackPort } from '../ports/profile-preference-fallback.port';
+
+export function preferenceRoundView(state: MeetupState) {
+  return {
+    meetupId: state.id,
+    preferenceRound: state.preferenceRound ?? 1,
+    preferenceCollectionStatus:
+      state.preferenceCollectionStatus ?? 'COLLECTING',
+    activeRecommendationRunId: state.activeRecommendationRunId ?? null,
+  };
+}
+
+/** Meetup-owned transaction and commands. The callback uses only this public projection. */
+export class MeetupPreferenceRounds {
+  constructor(
+    private readonly store: MeetupStorePort,
+    private readonly profiles: ProfilePreferenceFallbackPort,
+  ) {}
+
+  async read(meetupId: string) {
+    const state = await this.store.findById(meetupId);
+    if (!state) return null;
+    return {
+      ...preferenceRoundView(state),
+      scheduledAt: state.scheduledAt,
+      membershipKey: acceptedMembershipKey(state.participants),
+    };
+  }
+
+  async locked<T>(
+    meetupId: string,
+    work: (round: {
+      state: ReturnType<typeof preferenceRoundView>;
+      membershipKey: string;
+      assertOrganizer(actorId: string): void;
+      start(actorId: string, runId: string): number;
+      release(runId: string, round: number): void;
+      reopen(
+        actorId: string,
+        expectedRound: number,
+      ): ReturnType<typeof preferenceRoundView>;
+      snapshot<V>(read: () => Promise<V>): Promise<V>;
+    }) => Promise<T>,
+  ): Promise<T> {
+    let result!: T;
+    await this.store.updateLocked(meetupId, async (meetup) => {
+      const state = meetup.snapshot();
+      const initial = preferenceRoundView(state);
+      result = await work({
+        state: initial,
+        membershipKey: acceptedMembershipKey(state.participants),
+        assertOrganizer: (actorId) => meetup.assertOrganizer(actorId),
+        start: (actorId, runId) =>
+          meetup.startPreferenceRun(actorId, runId, new Date()),
+        release: (runId, round) =>
+          meetup.releaseFailedPreferenceRun(runId, round, new Date()),
+        reopen: (actorId, expectedRound) => {
+          meetup.reopenPreferenceCollection(actorId, expectedRound, new Date());
+          return preferenceRoundView(meetup.snapshot());
+        },
+        snapshot: (read) =>
+          this.profiles.withStablePreferences?.(read) ?? read(),
+      });
+      if (
+        JSON.stringify(initial) ===
+        JSON.stringify(preferenceRoundView(meetup.snapshot()))
+      )
+        return false;
+    });
+    return result;
+  }
+}

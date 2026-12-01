@@ -9,13 +9,29 @@ export type VotingCandidate = {
 export type VotingRecommendationRun = {
   meetupId: string;
   runId: string;
+  preferenceRound?: number | null;
+  membershipKey?: string;
   scheduledAtSnapshot: Date;
   isStale: boolean;
+  preferenceFingerprint?: string | null;
   candidates: VotingCandidate[];
+};
+
+export type RecommendationDecisionFeedback = {
+  eventId: string;
+  runId: string;
+  meetupParticipantId: string | null;
+  eventType: 'PLACE_VOTED' | 'VOTE_CHANGED' | 'MEETUP_PLACE_SELECTED';
+  canonicalCandidateKey: string;
+  fromCanonicalCandidateKey?: string;
+  occurredAt: Date;
 };
 
 /** Public, privacy-minimal recommendation contract for meetup voting. */
 export abstract class RecommendationVotingReader {
+  /** Records audit feedback in the same transaction as the meetup decision. */
+  abstract recordDecision(input: RecommendationDecisionFeedback): Promise<void>;
+
   abstract getDisplayedRun(
     meetupId: string,
     runId: string,

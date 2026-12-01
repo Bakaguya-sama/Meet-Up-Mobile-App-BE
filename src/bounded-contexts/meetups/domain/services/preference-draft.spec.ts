@@ -43,12 +43,9 @@ describe('Preference draft rules', () => {
     '500',
     '50 EUR',
     '200k group',
-  ])(
-    'rejects ambiguous or invalid money %s',
-    (text) => {
-      expect(parseBudgetVnd(text)).toBeNull();
-    },
-  );
+  ])('rejects ambiguous or invalid money %s', (text) => {
+    expect(parseBudgetVnd(text)).toBeNull();
+  });
   it('merges a new activity and preserves unrelated preferences and budget', () => {
     const next = applyPreferenceExtraction(state, extraction());
     expect(next.preferences).toEqual([
@@ -147,4 +144,28 @@ describe('Preference draft rules', () => {
       validatePreferenceExtraction(input, new Set(), 'rẻ'),
     ).toThrow();
   });
+  it.each([
+    ['500k cả nhóm, riêng mình 100k', '500k'],
+    ['mình 100k nhưng nhóm 500k', '500k'],
+    ['500k ca nhom, rieng minh 100k', '500k'],
+  ])(
+    'rejects a group amount in mixed-scope text and transcript: %s',
+    (source, evidence) => {
+      const value = {
+        preferences: [],
+        budget: { action: 'set', amountVnd: 500000, evidence },
+        clarification: 'none',
+        transcript: null,
+      };
+      expect(() =>
+        validatePreferenceExtraction(value, new Set(), source),
+      ).toThrow();
+      expect(() =>
+        validatePreferenceExtraction(
+          { ...value, transcript: source },
+          new Set(),
+        ),
+      ).toThrow();
+    },
+  );
 });

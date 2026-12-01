@@ -1,3 +1,7 @@
+import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
+import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
 import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
@@ -90,6 +94,10 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
         CreateRecommendationRunBaseline1792080000000,
         AddRecommendationRankingSnapshots1792090000000,
         AddRecommendationTemporalContext1792100000000,
+        AddMeetupParticipantBudget1792310000000,
+        PreferenceConfirmationsAndRunFreshness1792320000000,
+        PreferenceCollectionRounds1792330000000,
+        KeepLatestPreferenceConfirmation1792340000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,
@@ -101,6 +109,10 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
     await db.runMigrations();
     expect(await hasColumn('user_accounts', 'public_handle')).toBe(true);
     expect(await hasTable('meetup_invite_links')).toBe(true);
+    await db.undoLastMigration(); // latest confirmation on participant
+    await db.undoLastMigration(); // preference collection rounds
+    await db.undoLastMigration(); // preference confirmation / freshness
+    await db.undoLastMigration(); // participant budget
     await db.undoLastMigration();
     await db.undoLastMigration();
     await db.undoLastMigration();

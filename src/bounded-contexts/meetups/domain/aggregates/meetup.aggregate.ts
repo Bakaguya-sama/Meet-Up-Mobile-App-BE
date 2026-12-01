@@ -38,6 +38,7 @@ export interface ParticipantState {
   joinedAt: Date | null;
   leftAt: Date | null;
   budgetVnd?: number | null;
+  latestPreferenceConfirmationId?: string;
   preferences?: ParticipantPreferenceState[];
 }
 
@@ -52,7 +53,26 @@ export interface MeetupDetails {
   recommendationMode: RecommendationMode;
 }
 
+export function acceptedMembershipKey(
+  participants: readonly ParticipantState[],
+): string {
+  return JSON.stringify(
+    participants
+      .filter((participant) => participant.status === 'accepted')
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .map((participant) => [
+        participant.id,
+        participant.joinedAt?.toISOString() ?? null,
+      ]),
+  );
+}
+
+export type PreferenceCollectionStatus = 'COLLECTING' | 'LOCKED';
+
 export interface MeetupState extends MeetupDetails {
+  preferenceCollectionStatus?: PreferenceCollectionStatus;
+  preferenceRound?: number;
+  activeRecommendationRunId?: string | null;
   id: string;
   organizerId: string;
   status: MeetupStatus;
@@ -76,7 +96,8 @@ export type MeetupEvent = {
     | 'MeetupFinished'
     | 'MeetupFinalized'
     | 'MeetupMemberChanged'
-    | 'PreferenceUpdated';
+    | 'PreferenceUpdated'
+    | 'PreferenceCollectionChanged';
   meetupId: string;
   occurredAt: Date;
   recipientIds: string[];
@@ -119,6 +140,9 @@ export class Meetup {
       id: input.id,
       organizerId: input.organizerId,
       status: 'inviting',
+      preferenceCollectionStatus: 'COLLECTING',
+      preferenceRound: 1,
+      activeRecommendationRunId: null,
       voteDeadlineAt: details.voteDeadlineAt ?? null,
       chosenRecommendationPlaceId: null,
       chosenRunId: null,
@@ -497,6 +521,81 @@ export class Meetup {
     }
   }
 
+  assertPreferenceCollectionOpen(): void {
+    this.assertEditable();
+    if (this.state.preferenceCollectionStatus === 'LOCKED') {
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED',
+        'Preference collection is locked',
+      );
+    }
+  }
+
+  startPreferenceRun(actorId: string, runId: string, now: Date): number {
+    this.assertOrganizer(actorId);
+    this.assertPreferenceCollectionOpen();
+    this.state.preferenceCollectionStatus = 'LOCKED';
+    this.state.activeRecommendationRunId = runId;
+    this.record('PreferenceCollectionChanged', now);
+    return this.state.preferenceRound ?? 1;
+  }
+
+  releaseFailedPreferenceRun(runId: string, round: number, now: Date): void {
+    if (
+      ['inviting', 'choosing'].includes(this.state.status) &&
+      this.state.activeRecommendationRunId === runId &&
+      this.state.preferenceRound === round
+    ) {
+      this.state.preferenceCollectionStatus = 'COLLECTING';
+      this.state.activeRecommendationRunId = null;
+      this.record('PreferenceCollectionChanged', now);
+    }
+  }
+
+  reopenPreferenceCollection(
+    actorId: string,
+    expectedRound: number,
+    now: Date,
+  ): boolean {
+    this.assertOrganizer(actorId);
+    this.assertEditable();
+    const current = this.state.preferenceRound ?? 1;
+    if (expectedRound > current) {
+      throw new MeetupError(
+        'PREFERENCE_ROUND_MISMATCH',
+        'Refresh the meetup before reopening collection',
+      );
+    }
+    if (
+      expectedRound < current ||
+      this.state.preferenceCollectionStatus !== 'LOCKED'
+    )
+      return false;
+    this.state.preferenceRound = current + 1;
+    this.state.preferenceCollectionStatus = 'COLLECTING';
+    this.state.activeRecommendationRunId = null;
+    this.record('PreferenceCollectionChanged', now);
+    return true;
+  }
+
+  assertPreferenceRun(
+    runId: string,
+    round: number | null | undefined,
+    membershipKey: string | null | undefined,
+  ): void {
+    if (
+      this.state.preferenceCollectionStatus !== 'LOCKED' ||
+      this.state.preferenceRound !== round ||
+      this.state.activeRecommendationRunId !== runId ||
+      acceptedMembershipKey(this.state.participants) !== membershipKey
+    ) {
+      throw new MeetupError(
+        'RECOMMENDATION_STALE_CONTEXT',
+        'Recommendation round or accepted membership changed',
+      );
+    }
+  }
+
   setParticipantPreferences(
     actorId: string,
     items: Array<{ activityTagId: number; level: PreferenceLevel }>,
@@ -504,7 +603,7 @@ export class Meetup {
     now: Date,
   ): void {
     this.assertVisible(actorId);
-    this.assertEditable();
+    this.assertPreferenceCollectionOpen();
     const participant = this.state.participants.find(
       (p) => p.userId === actorId,
     );

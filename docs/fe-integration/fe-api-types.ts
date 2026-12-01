@@ -286,7 +286,18 @@ export interface MeetupParticipantResponse {
   budgetVnd: number | null;
 }
 
-export interface MeetupSummaryResponse {
+export interface PreferenceCollectionState {
+  preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
+  preferenceRound: number;
+  activeRecommendationRunId: UUID | null;
+}
+
+export interface ReopenPreferenceCollectionRequest { expectedRound: number }
+export interface ReopenPreferenceCollectionResponse extends PreferenceCollectionState {
+  meetupId: UUID;
+}
+
+export interface MeetupSummaryResponse extends PreferenceCollectionState {
   id: UUID;
   organizerId: UUID;
   title: string;
@@ -486,6 +497,8 @@ export interface RecommendationResultResponse {
 export interface RecommendationRunResponse {
   id: UUID; meetupId: UUID; requestId: UUID;
   status: 'RUNNING' | 'COMPLETED' | 'FAILED';
+  preferenceRound: number | null;
+  failureCode: string | null;
   requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
   openingFilter: OpeningFilter; openingEvaluatorVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
@@ -650,7 +663,7 @@ export interface RealtimeError { code:'UNAUTHORIZED'|'FORBIDDEN'|'INVALID_EVENT_
 
 export type IntegrationEventName =
   | 'MeetupCreated.v1' | 'MeetupUpdated.v1' | 'MeetupCancelled.v1'
-  | 'MeetupFinished.v1' | 'MeetupMemberChanged.v1' | 'PreferenceUpdated.v1'
+  | 'MeetupFinished.v1' | 'MeetupMemberChanged.v1' | 'PreferenceUpdated.v1' | 'PreferenceCollectionChanged.v1'
   | 'LocationUpdated.v1' | 'RecommendationReady.v1' | 'VoteUpdated.v1'
   | 'MeetupFinalized.v1' | 'MeetupInviteLinkAccepted.v1'
   | 'MeetupChatMessageCreated.v1' | 'DirectChatMessageCreated.v1';
@@ -661,7 +674,7 @@ export interface EventMetadata<T extends IntegrationEventName> {
 export interface MeetupCreatedV1 extends EventMetadata<'MeetupCreated.v1'> {
   meetupId:UUID;organizerId:UUID;inviteeIds:UUID[];
 }
-export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'> { meetupId:UUID }
+export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'|'PreferenceCollectionChanged.v1'> { meetupId:UUID }
 export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {meetupId:UUID;userId:UUID;membershipStatus:string}
 export interface PreferenceUpdatedV1 extends EventMetadata<'PreferenceUpdated.v1'> {meetupId:UUID;participantId:UUID}
 export interface LocationUpdatedV1 extends EventMetadata<'LocationUpdated.v1'> {ownerId:UUID;meetupId?:UUID;location:{visibility:'exact'|'approximate'|'hidden'}}

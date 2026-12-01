@@ -32,6 +32,15 @@ export interface RecommendationRun {
   featureSchemaVersion: string;
   providerMappingVersion: string;
   providerRequestOptionsVersion: string;
+  preferenceFingerprint?: string | null;
+  preferenceRound?: number | null;
+  roundPreferenceSnapshot?: {
+    membershipKey: string;
+    preferences: Array<{
+      participantId: string;
+      tags: Array<{ tagCode: string; level: string; source: string }>;
+    }>;
+  } | null;
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   openingEvaluatorVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';

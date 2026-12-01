@@ -1,5 +1,7 @@
 # MeetUp Group Recommendation Engine
 
+> **Cập nhật kế hoạch 27/11/2026:** Tài liệu này mô tả baseline/thiết kế engine hiện hành. Lộ trình extension được thống nhất, phụ thuộc và exit gate nằm tại [Doc 13 Mục 8](13_implementation_plan.md#8-lộ-trình-cải-tiến-recommendation-2026-11-27). Budget soft signal, ngưỡng thời gian cá nhân, multi-center, category/group features và future ETA là kế hoạch có flag/gate, chưa phải hành vi hiện có. Các câu “ngoài phạm vi”, “không gửi departureTime” bên dưới áp dụng baseline; experiment tương lai không bao giờ gửi trực tiếp `scheduledAt` làm departure. Khi triển khai phải version hóa và cập nhật công thức/contract tại đây.
+
 > Tài liệu kỹ thuật dùng chung cho team phát triển
 >
 > Trạng thái: bản thiết kế ban đầu
@@ -2168,3 +2170,12 @@ Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
 [9] Google Maps Platform. “RoutingPreference — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference](https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference).
 
 [10] Google Maps Platform. “Method: computeRouteMatrix — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix).
+
+
+### Vòng thu thập preference và freshness
+
+Meetup bắt đầu ở vòng 1 với trạng thái `COLLECTING`. Tạo recommendation giữ khóa meetup, kiểm tra organizer, chụp schedule, thành viên accepted và tag hiệu lực (ưu tiên preference meetup, sau đó dùng profile fallback), rồi ghi `LOCKED` và run `RUNNING` trong cùng transaction. Places và Routes chạy sau commit. Snapshot tag và fingerprint là dữ liệu nội bộ. Budget vẫn chưa ảnh hưởng ranking cho đến E2.
+
+Run `COMPLETED` giữ vòng khóa. Vote và finalize kiểm tra dưới khóa meetup rằng run thuộc vòng hiện tại, đang active, schedule và membership còn khớp, đồng thời áp dụng quyền, deadline và candidate hiện có. Thay đổi profile sau snapshot chỉ được dùng khi tạo run mới. Run không có round từ trước migration được đọc làm lịch sử với `STALE_CONTEXT`. Reopen giữ dữ liệu input và vote cũ, tăng round và loại run cũ khỏi quyết định mới.
+
+Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer tiếp tục chạy/reopen. Recovery ghi `FAILED` với `RECOMMENDATION_RUN_TIMEOUT` và mở lại cùng round nếu run vẫn active. Worker hoàn tất muộn bị từ chối. Provider lỗi cũng mở lại cùng round. Client giữ nguyên idempotency key khi retry để tìm lại run cũ, dùng key mới sau khi đọc lại trạng thái và muốn tạo lần chạy khác.

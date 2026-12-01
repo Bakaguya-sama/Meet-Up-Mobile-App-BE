@@ -10,6 +10,10 @@ import type {
 export class ProfilePreferenceFallbackAdapter implements ProfilePreferenceFallbackPort {
   constructor(private readonly profileReader: ProfilePreferenceReader) {}
 
+  withStablePreferences<T>(work: () => Promise<T>): Promise<T> {
+    return this.profileReader.withStablePreferences(work);
+  }
+
   async getActiveTags(): Promise<ActivityTagItem[]> {
     const tags = await this.profileReader.getActiveTags();
     return tags.map((t) => ({

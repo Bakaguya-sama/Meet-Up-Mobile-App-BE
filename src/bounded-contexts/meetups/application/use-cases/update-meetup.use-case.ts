@@ -27,6 +27,6 @@ export class UpdateMeetupUseCase {
       meetupId.toLowerCase(),
       (meetup) => meetup.update(actorId.toLowerCase(), patch, new Date()),
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

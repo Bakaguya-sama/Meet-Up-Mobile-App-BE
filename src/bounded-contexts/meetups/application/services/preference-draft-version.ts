@@ -11,6 +11,8 @@ export function memberDraftVersion(
   const member = meetup.participants.find((p) => p.userId === actorId);
   return draftVersion({
     updatedAt: meetup.updatedAt,
+    latestPreferenceConfirmationId:
+      member?.latestPreferenceConfirmationId ?? null,
     status: member?.status,
     budgetVnd: member?.budgetVnd ?? null,
     preferences: [...(member?.preferences ?? [])].sort(

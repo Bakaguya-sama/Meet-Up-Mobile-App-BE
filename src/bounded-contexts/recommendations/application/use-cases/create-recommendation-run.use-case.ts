@@ -1,3 +1,5 @@
+import { MeetupPreferenceRounds } from '../../../meetups/application/public/meetup-preference-rounds';
+import { RecommendationRoundService } from '../services/recommendation-round.service';
 import { randomUUID } from 'node:crypto';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type {
@@ -60,6 +62,8 @@ export class CreateRecommendationRunUseCase {
     private readonly weather?: WeatherContextPort,
     private readonly memberships?: MeetupMembershipReader,
     private readonly observability?: RecommendationObservabilityService,
+    private readonly rounds?: MeetupPreferenceRounds,
+    private readonly roundService?: RecommendationRoundService,
   ) {}
 
   async execute(
@@ -68,65 +72,135 @@ export class CreateRecommendationRunUseCase {
     input: CreateRecommendationRunRequest,
   ) {
     const request = validateRecommendationRequest(input, meetupId, this.config);
-    const existing = await this.store.findByRequest(
+    const runId = randomUUID();
+    const prepare = async (
+      readContext: () => ReturnType<RecommendationContextBuilder['build']>,
+      preferenceRound?: number,
+      membershipKey?: string,
+    ) => {
+      const context = await readContext();
+      const createdAt = this.now();
+      const requestedAt = new Date(context.requestedAt);
+      const scheduledAt = new Date(context.scheduledAt);
+      if (
+        !Number.isFinite(requestedAt.getTime()) ||
+        !Number.isFinite(scheduledAt.getTime())
+      ) {
+        throw new RecommendationError(
+          'INVALID_RECOMMENDATION_CONTEXT',
+          'Meetup temporal context is invalid',
+        );
+      }
+      const run: RecommendationRun = {
+        id: runId,
+        preferenceRound,
+        roundPreferenceSnapshot:
+          membershipKey && context.roundPreferenceSnapshot
+            ? { membershipKey, preferences: context.roundPreferenceSnapshot }
+            : undefined,
+        meetupId: request.meetupId,
+        requestId: request.requestId,
+        payloadHash: request.payloadHash,
+        requestedById: actorId.toLowerCase(),
+        requestedK: request.topK,
+        status: 'RUNNING',
+        failureCode: null,
+        rankingStrategy: 'fair-pareto-v1',
+        algorithmVersion: 'recommendation-engine-v2',
+        configVersion: this.config.version,
+        featureSchemaVersion: 'recommendation-features-v1',
+        providerMappingVersion: this.config.providerMappingVersion,
+        providerRequestOptionsVersion: PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
+        preferenceFingerprint: context.preferenceFingerprint ?? null,
+        openingFilter: request.openingFilter,
+        openingEvaluatorVersion: SCHEDULED_OPENING_EVALUATOR_VERSION,
+        routingPreferenceRequested: this.routingPreference,
+        routingPreferenceEffective: this.routingPreference,
+        weatherPolicyRequested: this.weatherPolicy,
+        weatherPolicyEffective: this.weatherPolicy,
+        weatherPolicyVersion: WEATHER_POLICY_VERSION,
+        closingPolicyVersion: this.config.closingPolicy.version,
+        requestedAt,
+        scheduledAtSnapshot: scheduledAt,
+        createdAt,
+        completedAt: null,
+        effectiveK: null,
+        warnings: [],
+        randomSeed: null,
+        routeBatchCount: null,
+        routeElementCount: null,
+      };
+      const persisted = await this.store.create(run);
+      return { kind: 'new' as const, persisted, context, scheduledAt };
+    };
+    let locations:
+      | Awaited<ReturnType<RecommendationContextBuilder['prepareLocations']>>
+      | undefined;
+    const readContext = () =>
+      this.contexts.build(actorId, request.meetupId, locations);
+    const observedRound = await this.rounds?.locked(
       request.meetupId,
-      request.requestId,
+      async (round) => {
+        round.assertOrganizer(actorId.toLowerCase());
+        return {
+          number: round.state.preferenceRound,
+          membershipKey: round.membershipKey,
+        };
+      },
     );
-    if (existing) {
-      this.assertIdempotent(existing, actorId, request.payloadHash);
-      return this.present(existing, actorId, request.meetupId);
-    }
-    const context = await this.contexts.build(actorId, request.meetupId);
-    const createdAt = this.now();
-    const requestedAt = new Date(context.requestedAt);
-    const scheduledAt = new Date(context.scheduledAt);
+    if (observedRound) await this.roundService?.recoverActive(request.meetupId);
     if (
-      !Number.isFinite(requestedAt.getTime()) ||
-      !Number.isFinite(scheduledAt.getTime())
+      this.rounds &&
+      !(await this.store.findByRequest(request.meetupId, request.requestId))
     ) {
-      throw new RecommendationError(
-        'INVALID_RECOMMENDATION_CONTEXT',
-        'Meetup temporal context is invalid',
+      locations = await this.contexts.prepareLocations(
+        actorId,
+        request.meetupId,
       );
     }
-    const run: RecommendationRun = {
-      id: randomUUID(),
-      meetupId: request.meetupId,
-      requestId: request.requestId,
-      payloadHash: request.payloadHash,
-      requestedById: actorId.toLowerCase(),
-      requestedK: request.topK,
-      status: 'RUNNING',
-      failureCode: null,
-      rankingStrategy: 'fair-pareto-v1',
-      algorithmVersion: 'recommendation-engine-v2',
-      configVersion: this.config.version,
-      featureSchemaVersion: 'recommendation-features-v1',
-      providerMappingVersion: this.config.providerMappingVersion,
-      providerRequestOptionsVersion: PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
-      openingFilter: request.openingFilter,
-      openingEvaluatorVersion: SCHEDULED_OPENING_EVALUATOR_VERSION,
-      routingPreferenceRequested: this.routingPreference,
-      routingPreferenceEffective: this.routingPreference,
-      weatherPolicyRequested: this.weatherPolicy,
-      weatherPolicyEffective: this.weatherPolicy,
-      weatherPolicyVersion: WEATHER_POLICY_VERSION,
-      closingPolicyVersion: this.config.closingPolicy.version,
-      requestedAt,
-      scheduledAtSnapshot: scheduledAt,
-      createdAt,
-      completedAt: null,
-      effectiveK: null,
-      warnings: [],
-      randomSeed: null,
-      routeBatchCount: null,
-      routeElementCount: null,
+    const reserve = async (
+      start: () => ReturnType<typeof prepare>,
+    ): Promise<
+      | Awaited<ReturnType<typeof prepare>>
+      | { kind: 'existing'; persisted: RecommendationRunResult }
+    > => {
+      const existing = await this.store.findByRequest(
+        request.meetupId,
+        request.requestId,
+      );
+      if (existing) return { kind: 'existing', persisted: existing };
+      return start();
     };
-    const persisted = await this.store.create(run);
-    if (persisted.id !== run.id) {
-      this.assertIdempotent(persisted, actorId, request.payloadHash);
-      return this.present(persisted, actorId, request.meetupId);
+    const reservation = this.rounds
+      ? await this.rounds.locked(request.meetupId, (round) =>
+          reserve(async () => {
+            if (round.state.preferenceRound !== observedRound?.number) {
+              throw new RecommendationError(
+                'PREFERENCE_ROUND_MISMATCH',
+                'Preference collection round changed; refresh the meetup',
+              );
+            }
+            if (round.membershipKey !== observedRound.membershipKey) {
+              throw new RecommendationError(
+                'RECOMMENDATION_STALE_CONTEXT',
+                'Membership changed while starting the run; retry',
+              );
+            }
+            const number = round.start(actorId.toLowerCase(), runId);
+            return prepare(
+              () => round.snapshot(readContext),
+              number,
+              round.membershipKey,
+            );
+          }),
+        )
+      : await reserve(() => prepare(readContext));
+    const run = reservation.persisted;
+    if (run.id !== runId || reservation.kind === 'existing') {
+      this.assertIdempotent(run, actorId, request.payloadHash);
+      return this.present(run, actorId, request.meetupId);
     }
+    const { context, scheduledAt } = reservation;
     try {
       const raw = await this.candidates.generate({
         categories: request.requiredCategories,
@@ -370,41 +444,46 @@ export class CreateRecommendationRunUseCase {
           createdAt: completedAt,
         };
       });
-      const completed = await this.store.complete(
-        run.id,
-        {
-          candidates: candidateSnapshots,
-          memberFeatures: features.map((feature) => ({
-            id: randomUUID(),
-            runId: run.id,
-            candidateId: candidatesByKey.get(feature.canonicalCandidateKey)!,
-            participantId: feature.participantId,
-            canonicalCandidateKey: feature.canonicalCandidateKey,
-            etaSeconds: feature.etaSeconds,
-            distanceMeters: feature.distanceMeters,
-            staticDurationSeconds: feature.staticDurationSeconds ?? null,
-            matchedTags: feature.matchedTags,
-            missingFlags: feature.missingFlags,
-            travelUtility: feature.travelUtility,
-            preferenceUtility: feature.preferenceUtility,
-            placeQualityUtility: feature.placeQualityUtility,
-            memberUtility: feature.memberUtility,
-            rankingUtility: feature.rankingUtility,
-            routeStatus: 'OK' as const,
-            createdAt: completedAt,
-          })),
-          places,
-          effectiveK: routeOutcome.effectiveK,
-          warnings: completionWarnings,
-          randomSeed: seed,
-          routeBatchCount: routeOutcome.batchCount,
-          routeElementCount: routeOutcome.elementCount,
-          routingPreferenceEffective: routeOutcome.effectiveRoutingPreference,
-          weatherPolicyEffective: weatherPolicy.effectivePolicy,
-          readyEventId: randomUUID(),
-        },
-        completedAt,
-      );
+      const completion = {
+        candidates: candidateSnapshots,
+        memberFeatures: features.map((feature) => ({
+          id: randomUUID(),
+          runId: run.id,
+          candidateId: candidatesByKey.get(feature.canonicalCandidateKey)!,
+          participantId: feature.participantId,
+          canonicalCandidateKey: feature.canonicalCandidateKey,
+          etaSeconds: feature.etaSeconds,
+          distanceMeters: feature.distanceMeters,
+          staticDurationSeconds: feature.staticDurationSeconds ?? null,
+          matchedTags: feature.matchedTags,
+          missingFlags: feature.missingFlags,
+          travelUtility: feature.travelUtility,
+          preferenceUtility: feature.preferenceUtility,
+          placeQualityUtility: feature.placeQualityUtility,
+          memberUtility: feature.memberUtility,
+          rankingUtility: feature.rankingUtility,
+          routeStatus: 'OK' as const,
+          createdAt: completedAt,
+        })),
+        places,
+        effectiveK: routeOutcome.effectiveK,
+        warnings: completionWarnings,
+        randomSeed: seed,
+        routeBatchCount: routeOutcome.batchCount,
+        routeElementCount: routeOutcome.elementCount,
+        routingPreferenceEffective: routeOutcome.effectiveRoutingPreference,
+        weatherPolicyEffective: weatherPolicy.effectivePolicy,
+        readyEventId: randomUUID(),
+      };
+      const completed = this.roundService
+        ? await this.roundService.complete(run, completion, completedAt)
+        : await this.store.complete(run.id, completion, completedAt);
+      if (!completed)
+        throw new RecommendationError(
+          'RECOMMENDATION_RUN_TIMEOUT',
+          'Recommendation run expired',
+        );
+
       this.observability?.recordCompleted(completed);
       return this.present(completed, actorId, request.meetupId);
     } catch (error) {
@@ -412,7 +491,9 @@ export class CreateRecommendationRunUseCase {
         error instanceof RecommendationError
           ? error.code
           : 'PLACE_SEARCH_UNAVAILABLE';
-      await this.store.fail(run.id, code, this.now());
+      if (this.roundService)
+        await this.roundService.fail(run, code, this.now());
+      else await this.store.fail(run.id, code, this.now());
       this.observability?.recordFailure(code);
       if (error instanceof RecommendationError) throw error;
       throw new RecommendationError(
@@ -459,13 +540,13 @@ export class CreateRecommendationRunUseCase {
         'Idempotency key was used with a different payload',
       );
     }
-    if (existing.status === 'RUNNING') {
+    if (!this.rounds && existing.status === 'RUNNING') {
       throw new RecommendationError(
         'RECOMMENDATION_RUN_IN_PROGRESS',
         'Recommendation run is in progress',
       );
     }
-    if (existing.status === 'FAILED') {
+    if (!this.rounds && existing.status === 'FAILED') {
       throw new RecommendationError(
         existing.failureCode ?? 'RECOMMENDATION_RUN_FAILED',
         'The previous recommendation run failed',

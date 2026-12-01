@@ -31,3 +31,27 @@ describe('OutboxDispatcher nearby notification', () => {
     );
   });
 });
+
+describe('OutboxDispatcher preference collection', () => {
+  it('notifies the specified personal rooms so invited participants can refresh state', async () => {
+    const realtime = { publish: jest.fn() };
+    const push = { send: jest.fn() };
+    const dispatcher = new OutboxDispatcher(realtime, push);
+    const event = {
+      eventId: '11111111-1111-4111-8111-111111111111',
+      eventName: 'PreferenceCollectionChanged.v1' as const,
+      occurredAt: '2026-12-01T00:00:00.000Z',
+      meetupId: '22222222-2222-4222-8222-222222222222',
+    };
+    const recipient = '33333333-3333-4333-8333-333333333333';
+    await dispatcher.dispatch(event, 'realtime', [recipient, recipient]);
+    expect(realtime.publish).toHaveBeenCalledTimes(1);
+    expect(realtime.publish).toHaveBeenCalledWith({
+      room: `user:${recipient}`,
+      eventName: event.eventName,
+      eventId: event.eventId,
+      payload: event,
+    });
+    expect(push.send).not.toHaveBeenCalled();
+  });
+});

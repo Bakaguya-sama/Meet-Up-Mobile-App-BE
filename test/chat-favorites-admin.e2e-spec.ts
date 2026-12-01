@@ -1,3 +1,8 @@
+import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
+import { AddMeetupVoting1792150000000 } from '../src/infrastructure/database/migrations/1792150000000-add-meetup-voting';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
+import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
 import { randomUUID } from 'node:crypto';
 import {
   type ExecutionContext,
@@ -129,6 +134,10 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         CreateRecommendationRunBaseline1792080000000,
         AddRecommendationRankingSnapshots1792090000000,
         AddRecommendationTemporalContext1792100000000,
+        AddMeetupParticipantBudget1792310000000,
+        PreferenceConfirmationsAndRunFreshness1792320000000,
+        PreferenceCollectionRounds1792330000000,
+        KeepLatestPreferenceConfirmation1792340000000,
         CreateRecommendationResults1792110000000,
         AddRecommendationTrafficWeatherContext1792160000000,
         AddRecommendationStaticDurationMetric1792170000000,
@@ -136,6 +145,7 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         AddPublicHandleToUserAccounts1792130000000,
         AddChatFavoritesAndAdminAudit1792140000000,
         EnforceMeetupChatAccess1792150000000,
+        AddMeetupVoting1792150000000,
         AddDirectChatAndAttachments1792190000000,
         UnifyChatConversations1792200000000,
         CreateRecommendationFeedbackEvents1792210000000,

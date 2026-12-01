@@ -19,6 +19,7 @@ export interface ActivityTagItem {
 }
 
 export interface ProfilePreferenceFallbackPort {
+  withStablePreferences?<T>(work: () => Promise<T>): Promise<T>;
   getActiveTags(): Promise<ActivityTagItem[]>;
   getProfilePreference(userId: string): Promise<ProfilePreferenceTag[] | null>;
 }

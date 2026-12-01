@@ -18,15 +18,15 @@ const output = {
   preferences: [],
   budget: { action: 'keep', amountVnd: null, evidence: '' },
   clarification: 'activity',
-  transcript: null,
+  transcript: null as string | null,
 };
-const response = () =>
+const response = (value = output) =>
   new Response(
     JSON.stringify({
       candidates: [
         {
           finishReason: 'STOP',
-          content: { parts: [{ text: JSON.stringify(output) }] },
+          content: { parts: [{ text: JSON.stringify(value) }] },
         },
       ],
     }),
@@ -40,6 +40,21 @@ describe('Gemini preference provider resilience', () => {
   });
   afterEach(() => {
     request.mockRestore();
+  });
+  it('ignores an echoed transcript for text while retaining the audio transcript', async () => {
+    const echo = { ...output, transcript: 'cà phê' };
+    request
+      .mockResolvedValueOnce(response(echo))
+      .mockResolvedValueOnce(response(echo));
+    const adapter = new GeminiPreferenceSuggestionAdapter('test-key', 'model');
+    await expect(adapter.suggest(input)).resolves.toEqual(output);
+    await expect(
+      adapter.suggest({
+        ...input,
+        message: undefined,
+        audio: { mimeType: 'audio/wav', data: 'YQ==' },
+      }),
+    ).resolves.toEqual(echo);
   });
   it('retries one transient response under a shared deadline', async () => {
     request

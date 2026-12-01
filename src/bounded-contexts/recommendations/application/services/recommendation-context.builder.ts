@@ -1,3 +1,4 @@
+import { recommendationPreferenceFingerprint } from '../../../meetups/application/public/meetup-preference-reader';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { MeetupCandidateSearchPort } from '../ports/meetup-candidate-search.port';
 import type { MeetupLocationPort } from '../ports/meetup-location.port';
@@ -21,6 +22,10 @@ export interface RecommendationContext {
   requestedAt: string;
   scheduledAt: string;
   members: RecommendationMemberContext[];
+  preferenceFingerprint?: string;
+  roundPreferenceSnapshot?: NonNullable<
+    import('../../domain/recommendation-run').RecommendationRun['roundPreferenceSnapshot']
+  >['preferences'];
   searchCenter: { latitude: number; longitude: number };
 }
 
@@ -39,23 +44,64 @@ export class RecommendationContextBuilder {
     this.now = typeof preferencesOrNow === 'function' ? preferencesOrNow : now;
   }
 
+  async prepareLocations(actorId: string, meetupId: string) {
+    const meetup = await this.meetups.getCandidateSearchContext(
+      actorId.toLowerCase(),
+      meetupId.toLowerCase(),
+    );
+    const members = uniqueMembers(meetup.acceptedMembers);
+    return {
+      memberKey: memberKey(members),
+      values: await this.locations.getActiveLocations(
+        meetupId,
+        actorId.toLowerCase(),
+        members.map((member) => member.userId),
+      ),
+    };
+  }
+
   async build(
     actorId: string,
     meetupId: string,
+    prepared?: Awaited<
+      ReturnType<RecommendationContextBuilder['prepareLocations']>
+    >,
   ): Promise<RecommendationContext> {
     const meetup = await this.meetups.getCandidateSearchContext(
       actorId.toLowerCase(),
       meetupId.toLowerCase(),
     );
     const acceptedMembers = uniqueMembers(meetup.acceptedMembers);
-    const locations = await this.locations.getActiveLocations(
-      meetup.meetupId,
-      actorId.toLowerCase(),
-      acceptedMembers.map((member) => member.userId),
-    );
+    if (prepared && prepared.memberKey !== memberKey(acceptedMembers)) {
+      throw new RecommendationError(
+        'RECOMMENDATION_STALE_CONTEXT',
+        'Membership changed while starting the run; retry',
+      );
+    }
+    const locations =
+      prepared?.values ??
+      (await this.locations.getActiveLocations(
+        meetup.meetupId,
+        actorId.toLowerCase(),
+        acceptedMembers.map((member) => member.userId),
+      ));
     const effectivePreferences = this.preferences
       ? await this.preferences.getEffectivePreferences(meetup.meetupId)
       : [];
+    if (this.preferences) {
+      const expected = acceptedMembers
+        .map((member) => member.participantId)
+        .sort();
+      const actual = effectivePreferences
+        .map((member) => member.participantId.toLowerCase())
+        .sort();
+      if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+        throw new RecommendationError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Meetup membership changed; retry recommendation',
+        );
+      }
+    }
     const preferencesByParticipant = new Map(
       effectivePreferences.map((value) => [
         value.participantId.toLowerCase(),
@@ -114,9 +160,23 @@ export class RecommendationContextBuilder {
       requestedAt: requestedAt.toISOString(),
       scheduledAt: scheduledAt.toISOString(),
       members,
+      roundPreferenceSnapshot: effectivePreferences.map(
+        ({ participantId, tags }) => ({ participantId, tags }),
+      ),
+      preferenceFingerprint: this.preferences
+        ? recommendationPreferenceFingerprint(effectivePreferences)
+        : undefined,
       searchCenter: medoid(members),
     };
   }
+}
+
+function memberKey(members: Array<{ participantId: string; userId: string }>) {
+  return JSON.stringify(
+    members
+      .map(({ participantId, userId }) => [participantId, userId])
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  );
 }
 
 function uniqueMembers(

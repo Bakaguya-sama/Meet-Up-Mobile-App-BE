@@ -8,6 +8,7 @@ export interface PreferenceDraftSession {
   createdAt: number;
   expiresAt: number;
   revision: number;
+  preferenceRound?: number;
   turns: number;
   clarifications: number;
   baseVersion: string;
@@ -21,12 +22,16 @@ export interface PreferenceDraftStore {
   acquire(id: string): Promise<string | null>;
   save(session: PreferenceDraftSession, lease: string): Promise<void>;
   release(id: string, lease: string): Promise<void>;
-  /** Atomically checks ownership, revision, proposal, expiry and active lease, then consumes once. */
-  consume(
-    id: string,
-    actorId: string,
-    meetupId: string,
-    revision: number,
-  ): Promise<PreferenceDraftSession | null>;
+  renew(id: string, lease: string): Promise<boolean>;
+  acquireAudio(): Promise<string | null>;
+  releaseAudio(lease: string): Promise<void>;
   allowRequest(actorId: string): Promise<boolean>;
+  allowAdmission(actorId: string): Promise<boolean>;
+  acquireActor(actorId: string): Promise<string | null>;
+  releaseActor(actorId: string, lease: string): Promise<void>;
+  registerSession(
+    actorId: string,
+    sessionId: string,
+    expiresAt: number,
+  ): Promise<boolean>;
 }

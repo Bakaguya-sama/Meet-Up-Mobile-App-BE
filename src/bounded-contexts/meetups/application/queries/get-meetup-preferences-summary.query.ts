@@ -21,6 +21,9 @@ export class GetMeetupPreferencesSummaryQuery {
     );
     const participants = await Promise.all(
       activeParticipants.map(async (p) => {
+        if (p.userId.toLowerCase() !== actorId.toLowerCase()) {
+          return { participantId: p.id, userId: p.userId, status: p.status };
+        }
         const resolved = await resolveMeetupPreferences(
           p,
           activeTags,
@@ -38,14 +41,9 @@ export class GetMeetupPreferencesSummaryQuery {
         };
       }),
     );
-    const submittedCount = participants.filter(
-      (p) => p.hasExplicitMeetupPreference,
-    ).length;
     return {
       meetupId: state.id,
       totalParticipants: participants.length,
-      submittedCount,
-      fallbackCount: participants.length - submittedCount,
       participants,
     };
   }

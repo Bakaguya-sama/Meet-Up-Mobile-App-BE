@@ -127,6 +127,7 @@ describe('Meetup aggregate', () => {
     meetup.setParticipantPreferences(
       'bob',
       [{ activityTagId: 1, level: 'high' }],
+      undefined,
       deadline,
     );
     meetup.leave('bob', deadline);
@@ -173,6 +174,7 @@ describe('Meetup aggregate', () => {
     meetup.setParticipantPreferences(
       'bob',
       [{ activityTagId: 1, level: 'avoid' }],
+      undefined,
       now,
     );
     meetup.leave('bob', now);
@@ -253,6 +255,7 @@ describe('Meetup aggregate', () => {
           { activityTagId: 1, level: 'high' },
           { activityTagId: 2, level: 'avoid' },
         ],
+        undefined,
         now,
       );
 
@@ -292,6 +295,7 @@ describe('Meetup aggregate', () => {
       meetup.setParticipantPreferences(
         'bob',
         [{ activityTagId: 3, level: 'normal' }],
+        undefined,
         now,
       );
 
@@ -315,6 +319,7 @@ describe('Meetup aggregate', () => {
             { activityTagId: 1, level: 'high' },
             { activityTagId: 1, level: 'avoid' },
           ],
+          undefined,
           now,
         ),
       ).toThrow(code('INVALID_INPUT'));
@@ -328,6 +333,7 @@ describe('Meetup aggregate', () => {
               level: 'invalid' as 'high',
             },
           ],
+          undefined,
           now,
         ),
       ).toThrow(code('INVALID_INPUT'));
@@ -338,9 +344,10 @@ describe('Meetup aggregate', () => {
       meetup.setParticipantPreferences(
         'alice',
         [{ activityTagId: 1, level: 'high' }],
+        undefined,
         now,
       );
-      meetup.setParticipantPreferences('alice', [], now);
+      meetup.setParticipantPreferences('alice', [], undefined, now);
       expect(meetup.snapshot().participants[0].preferences).toEqual([]);
       expect(
         meetup.pendingEvents().filter((e) => e.name === 'PreferenceUpdated'),
@@ -353,6 +360,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'stranger',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_FOUND'));
@@ -367,6 +375,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'bob',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_FOUND'));
@@ -380,6 +389,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'alice',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_EDITABLE'));

@@ -23,18 +23,27 @@ export class TypeOrmMeetupPreferenceReader implements MeetupPreferenceReader {
   async getEffectivePreferences(
     meetupId: string,
   ): Promise<ResolvedParticipantPreference[]> {
-    const meetup = await this.store.findById(meetupId);
-    if (!meetup) return [];
-    const activeTags = await this.fallbackPort.getActiveTags();
-    return Promise.all(
-      meetup.participants
-        .filter((p) => p.status === 'accepted')
-        .map(async (p) => ({
-          participantId: p.id,
-          userId: p.userId,
-          budgetVnd: p.budgetVnd ?? null,
-          ...(await resolveMeetupPreferences(p, activeTags, this.fallbackPort)),
-        })),
-    );
+    const read = async () => {
+      const meetup = await this.store.findById(meetupId);
+      if (!meetup) return [];
+      const activeTags = await this.fallbackPort.getActiveTags();
+      return Promise.all(
+        meetup.participants
+          .filter((p) => p.status === 'accepted')
+          .map(async (p) => ({
+            participantId: p.id,
+            userId: p.userId,
+            budgetVnd: p.budgetVnd ?? null,
+            ...(await resolveMeetupPreferences(
+              p,
+              activeTags,
+              this.fallbackPort,
+            )),
+          })),
+      );
+    };
+    return this.store.readPreferenceSnapshot
+      ? this.store.readPreferenceSnapshot(read)
+      : read();
   }
 }

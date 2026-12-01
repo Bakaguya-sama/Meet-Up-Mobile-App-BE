@@ -42,6 +42,6 @@ export class CreateMeetupUseCase {
         'Invitees must be active accepted friends',
       );
     await this.store.insert(meetup);
-    return toMeetupDetail(meetup.snapshot());
+    return toMeetupDetail(meetup.snapshot(), actorId);
   }
 }

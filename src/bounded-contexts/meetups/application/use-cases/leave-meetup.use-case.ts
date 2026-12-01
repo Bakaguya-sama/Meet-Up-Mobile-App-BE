@@ -8,6 +8,6 @@ export class LeaveMeetupUseCase {
       meetupId.toLowerCase(),
       (meetup) => meetup.leave(actorId.toLowerCase(), new Date()),
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

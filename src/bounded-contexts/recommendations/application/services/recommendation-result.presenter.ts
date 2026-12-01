@@ -62,7 +62,16 @@ export function presentForViewer(
       };
     });
 
-  const { candidates, memberFeatures, places, ...metadata } = run;
+  const {
+    candidates,
+    memberFeatures,
+    places,
+    preferenceFingerprint,
+    roundPreferenceSnapshot,
+    ...metadata
+  } = run;
+  void preferenceFingerprint;
+  void roundPreferenceSnapshot;
   void candidates;
   void memberFeatures;
   void places;

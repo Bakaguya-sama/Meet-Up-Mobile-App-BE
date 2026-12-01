@@ -159,14 +159,33 @@ export function validatePreferenceExtraction(
   } else {
     if (!evidence(budget.evidence)) fail();
     if (budget.action === 'set') {
+      // A substring can be valid money while referring to a group or an
+      // earlier correction. Do not guess which amount the speaker meant.
+      const scopeText = source
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/đ/g, 'd');
+      const amounts =
+        scopeText.match(
+          /\d+(?:[.,]\d+)*(?:\s*(?:trieu|tr|nghin|ngan|k|vnd|dong|d))?\d*/g,
+        ) ?? [];
+      const hasGroupScope = /\b(?:nhom|group|team|chia deu)\b/u.test(scopeText);
+      const hasPersonalScope =
+        /\b(?:rieng|minh|moi nguoi|dau nguoi|per person)\b/u.test(scopeText);
+      if (
+        FOREIGN_CURRENCY.test(source) ||
+        amounts.length > 1 ||
+        (hasGroupScope && hasPersonalScope)
+      )
+        fail();
       if (
         typeof budget.amountVnd !== 'number' ||
         parseBudgetVnd(budget.evidence as string) !== budget.amountVnd
       )
         fail();
       if (
-        GROUP_BUDGET_SCOPE.test(source) &&
-        !PERSONAL_BUDGET_SCOPE.test(source)
+        (GROUP_BUDGET_SCOPE.test(source) || hasGroupScope) &&
+        !(PERSONAL_BUDGET_SCOPE.test(source) || hasPersonalScope)
       )
         fail();
     } else if (budget.amountVnd !== null) fail();

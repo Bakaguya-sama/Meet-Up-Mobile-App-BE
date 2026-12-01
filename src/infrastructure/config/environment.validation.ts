@@ -94,6 +94,16 @@ const environmentSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  MEETUP_PREFERENCE_AI_ADMISSION_PER_MINUTE: Joi.number()
+    .integer()
+    .min(1)
+    .max(120)
+    .default(30),
+  MEETUP_PREFERENCE_AI_MAX_ACTIVE_SESSIONS: Joi.number()
+    .integer()
+    .min(1)
+    .max(30)
+    .default(5),
   GEMINI_API_KEY: Joi.when('AI_EXPLANATION_ENABLED', {
     is: true,
     then: Joi.string().min(1).required(),

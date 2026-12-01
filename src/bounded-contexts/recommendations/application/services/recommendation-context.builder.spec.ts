@@ -85,6 +85,7 @@ describe('RecommendationContextBuilder privacy/location boundary', () => {
     ]);
     const preferences: jest.Mocked<MeetupPreferencePort> = {
       getEffectivePreferences: jest.fn().mockResolvedValue([
+        { participantId: 'participant-c', budgetVnd: null, tags: [] },
         {
           participantId: 'participant-a',
           tags: [

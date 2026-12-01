@@ -170,6 +170,9 @@
     vote_deadline_at timestamptz
     search_radius_m integer [not null]
     status meetup_status [not null, default: 'draft']
+    preference_collection_status varchar(10) [not null, default: 'COLLECTING', note: 'LOCKED iff active recommendation run ID is set.']
+    preference_round integer [not null, default: 1]
+    active_recommendation_run_id uuid
     chosen_recommendation_place_id uuid
     chosen_run_id uuid
     chosen_by_id uuid
@@ -217,6 +220,7 @@
     responded_at timestamptz
     joined_at timestamptz
     left_at timestamptz
+    latest_preference_confirmation jsonb [note: 'Private receipt for the latest AI confirmation only.']
     budget_vnd integer [note: 'Optional per-member meetup budget in VND; CHECK 0..2147483647 (PostgreSQL int32 range). Passed into recommendation context.']
 
     Indexes {
@@ -240,6 +244,9 @@
   }
 
   Table recommendation_runs {
+    preference_fingerprint char(64)
+    preference_round integer [note: 'Null for historical runs without a round.']
+    round_preference_snapshot jsonb [note: 'Private effective tags and accepted membership snapshot.']
     id uuid [pk]
     meetup_id uuid [not null]
     request_id uuid [not null]
@@ -417,7 +424,7 @@
     updated_at timestamptz [not null]
 
     Indexes {
-      (meetup_id, meetup_participant_id) [unique]
+      (run_id, meetup_participant_id) [unique, name: 'uq_votes_run_participant']
       (recommendation_place_id)
     }
   }

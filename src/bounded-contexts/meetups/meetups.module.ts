@@ -14,6 +14,7 @@ import type { InviteeEligibilityPort } from './application/ports/invitee-eligibi
 import { PROFILE_PREFERENCE_FALLBACK } from './application/ports/profile-preference-fallback.port';
 import type { ProfilePreferenceFallbackPort } from './application/ports/profile-preference-fallback.port';
 import { MeetupMembershipReader } from './application/public/meetup-membership-reader';
+import { MeetupPreferenceRounds } from './application/public/meetup-preference-rounds';
 import { MeetupCandidateSearchReader } from './application/public/meetup-candidate-search-reader';
 import { MeetupPreferenceReader } from './application/public/meetup-preference-reader';
 import { MeetupScheduleReader } from './application/public/meetup-schedule-reader';
@@ -102,6 +103,7 @@ import {
     MeetupInviteLinkAcceptController,
   ],
   providers: [
+    { provide: MeetupPreferenceRounds, useFactory: (store: MeetupStorePort, profiles: ProfilePreferenceFallbackPort) => new MeetupPreferenceRounds(store, profiles), inject: [MEETUP_STORE, PROFILE_PREFERENCE_FALLBACK] },
     { provide: PREFERENCE_DRAFT_STORE, useClass: RedisPreferenceDraftStore },
     { provide: PREFERENCE_AUDIO, useClass: PreferenceAudioAdapter },
     { provide: MEETUP_STORE, useClass: TypeOrmMeetupRepository },
@@ -115,8 +117,11 @@ import {
       useFactory: (
         uow: MeetupVotingUnitOfWork,
         recommendations: RecommendationVotingReader,
-      ) => new CastMeetupVoteUseCase(uow, recommendations),
-      inject: [MEETUP_VOTING_UNIT_OF_WORK, RecommendationVotingReader],
+      ) => new CastMeetupVoteUseCase(uow, recommendations, true),
+      inject: [
+        MEETUP_VOTING_UNIT_OF_WORK,
+        RecommendationVotingReader,
+      ],
     },
     {
       provide: FinalizeMeetupUseCase,
@@ -124,7 +129,7 @@ import {
         uow: MeetupVotingUnitOfWork,
         recommendations: RecommendationVotingReader,
         winner: VoteWinnerDomainService,
-      ) => new FinalizeMeetupUseCase(uow, recommendations, winner),
+      ) => new FinalizeMeetupUseCase(uow, recommendations, winner, true),
       inject: [
         MEETUP_VOTING_UNIT_OF_WORK,
         RecommendationVotingReader,
@@ -278,6 +283,7 @@ import {
     })),
   ],
   exports: [
+    MeetupPreferenceRounds,
     MeetupMembershipReader,
     MeetupPreferenceReader,
     MeetupCandidateSearchReader,

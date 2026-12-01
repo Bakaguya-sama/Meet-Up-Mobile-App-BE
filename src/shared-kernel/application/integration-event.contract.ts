@@ -5,6 +5,7 @@ export const INTEGRATION_EVENT_NAMES = [
   'MeetupFinished.v1',
   'MeetupMemberChanged.v1',
   'PreferenceUpdated.v1',
+  'PreferenceCollectionChanged.v1',
   'LocationUpdated.v1',
   'RecommendationReady.v1',
   'VoteUpdated.v1',
@@ -36,7 +37,10 @@ export type MeetupCreatedV1 = EventMetadata<'MeetupCreated.v1'> & {
 };
 
 export type MeetupLifecycleV1 = EventMetadata<
-  'MeetupUpdated.v1' | 'MeetupCancelled.v1' | 'MeetupFinished.v1'
+  | 'MeetupUpdated.v1'
+  | 'MeetupCancelled.v1'
+  | 'MeetupFinished.v1'
+  | 'PreferenceCollectionChanged.v1'
 > & {
   meetupId: string;
 };
@@ -166,6 +170,7 @@ export function isIntegrationEvent(value: unknown): value is IntegrationEvent {
     case 'MeetupUpdated.v1':
     case 'MeetupCancelled.v1':
     case 'MeetupFinished.v1':
+    case 'PreferenceCollectionChanged.v1':
       return hasStrings(value, 'meetupId');
     case 'MeetupMemberChanged.v1':
       return hasStrings(value, 'meetupId', 'userId', 'membershipStatus');

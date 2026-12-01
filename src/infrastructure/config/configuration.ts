@@ -36,6 +36,12 @@ export const configuration = () => ({
     promptVersion: process.env.AI_EXPLANATION_PROMPT_VERSION ?? 'v1',
   },
   aiPreference: {
+    maxActiveSessions: Number(
+      process.env.MEETUP_PREFERENCE_AI_MAX_ACTIVE_SESSIONS ?? 5,
+    ),
+    admissionPerMinute: Number(
+      process.env.MEETUP_PREFERENCE_AI_ADMISSION_PER_MINUTE ?? 30,
+    ),
     enabled: process.env.MEETUP_PREFERENCE_AI_ENABLED === 'true',
     geminiApiKey: process.env.GEMINI_API_KEY ?? '',
     model: process.env.MEETUP_PREFERENCE_AI_MODEL ?? 'gemini-2.5-flash-lite',

@@ -9,6 +9,7 @@ export class FinalizeMeetupUseCase {
     private readonly voting: MeetupVotingUnitOfWork,
     private readonly recommendations: RecommendationVotingReader,
     private readonly winner: VoteWinnerDomainService,
+    private readonly enforceRounds = false,
   ) {}
 
   async execute(
@@ -19,18 +20,26 @@ export class FinalizeMeetupUseCase {
   ) {
     meetupId = meetupId.toLowerCase();
     runId = runId.toLowerCase();
-    const run = await this.recommendations.getDisplayedRun(meetupId, runId);
-    if (!run)
-      throw new MeetupError(
-        'RECOMMENDATION_STALE_CONTEXT',
-        'Displayed recommendation run not found',
-      );
-    if (run.isStale)
-      throw new MeetupError(
-        'RECOMMENDATION_STALE_CONTEXT',
-        'Recommendation run is stale; request a new run',
-      );
     return this.voting.runLocked(meetupId, async (tx) => {
+      tx.meetup.assertOrganizer(actorId.toLowerCase());
+      const run = await this.recommendations.getDisplayedRun(meetupId, runId);
+      if (!run)
+        throw new MeetupError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Displayed recommendation run not found',
+        );
+      if (run.isStale)
+        throw new MeetupError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Recommendation run is stale; request a new run',
+        );
+      if (this.enforceRounds || run.preferenceRound != null) {
+        tx.meetup.assertPreferenceRun(
+          runId,
+          run.preferenceRound,
+          run.membershipKey,
+        );
+      }
       const votes = await tx.listVotes(runId);
       const counts = new Map<string, number>();
       for (const vote of votes)
@@ -76,7 +85,7 @@ export class FinalizeMeetupUseCase {
         .participants.find(
           (participant) => participant.userId === actorId.toLowerCase(),
         );
-      await tx.recordRecommendationFeedback({
+      await this.recommendations.recordDecision({
         eventId: randomUUID(),
         runId,
         meetupParticipantId: actorParticipant?.id ?? null,

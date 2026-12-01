@@ -1,3 +1,4 @@
+import { SuggestMeetupPreferencesUseCase } from '../src/bounded-contexts/meetups/application/use-cases/suggest-meetup-preferences.use-case';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -70,6 +71,7 @@ describe('Meetup HTTP contract', () => {
     const fixture = await Test.createTestingModule({
       controllers: [MeetupsController],
       providers: [
+        { provide: SuggestMeetupPreferencesUseCase, useValue: { execute: jest.fn() } },
         {
           provide: ConfigService,
           useValue: new ConfigService({

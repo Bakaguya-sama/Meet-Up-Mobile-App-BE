@@ -1,6 +1,7 @@
 import { SetMeetupMemberPreferenceUseCase } from './set-meetup-member-preference.use-case';
 import { GetMeetupMemberPreferenceUseCase } from './get-meetup-member-preference.use-case';
 import { GetMeetupPreferencesSummaryQuery } from '../queries/get-meetup-preferences-summary.query';
+import { toMeetupDetail } from '../dto/meetup-response.dto';
 import {
   Meetup,
   type MeetupDetails,
@@ -266,6 +267,33 @@ describe('Meetup Preferences Use Cases and Queries (BE-02, BE-08, S3, Core)', ()
   });
 
   describe('GetMeetupPreferencesSummaryQuery (Pre-check before recommendation)', () => {
+    it.each(['alice', 'bob', 'carol'])(
+      'projects private participant fields only for %s',
+      (actor) => {
+        meetup.setParticipantPreferences(
+          'alice',
+          [{ activityTagId: 1, level: 'high' }],
+          200000,
+          now,
+        );
+        meetup.setParticipantPreferences(
+          'bob',
+          [{ activityTagId: 2, level: 'avoid' }],
+          50000,
+          now,
+        );
+        const result = toMeetupDetail(meetup.snapshot(), actor);
+        for (const participant of result.participants) {
+          if (participant.userId === actor) {
+            expect(participant).toHaveProperty('budgetVnd');
+            expect(participant).toHaveProperty('preferences');
+          } else {
+            expect(participant).not.toHaveProperty('budgetVnd');
+            expect(participant).not.toHaveProperty('preferences');
+          }
+        }
+      },
+    );
     it('returns participants preference summary with submittedCount and fallbackCount', async () => {
       const setUseCase = new SetMeetupMemberPreferenceUseCase(
         mockStore,
@@ -283,8 +311,8 @@ describe('Meetup Preferences Use Cases and Queries (BE-02, BE-08, S3, Core)', ()
       const summary = await summaryQuery.execute('alice', 'meetup-1');
 
       expect(summary.totalParticipants).toBe(3);
-      expect(summary.submittedCount).toBe(1);
-      expect(summary.fallbackCount).toBe(2);
+      expect(summary).not.toHaveProperty('submittedCount');
+      expect(summary).not.toHaveProperty('fallbackCount');
 
       const aliceSummary = summary.participants.find(
         (p) => p.userId === 'alice',
@@ -293,10 +321,9 @@ describe('Meetup Preferences Use Cases and Queries (BE-02, BE-08, S3, Core)', ()
       expect(aliceSummary.source).toBe('meetup_input');
 
       const bobSummary = summary.participants.find((p) => p.userId === 'bob')!;
-      expect(bobSummary.hasExplicitMeetupPreference).toBe(false);
-      expect(bobSummary.source).toBe('profile_fallback');
-      const bobCoffee = bobSummary.tags.find((t) => t.activityTagId === 2)!;
-      expect(bobCoffee.level).toBe('avoid');
+      expect(bobSummary).not.toHaveProperty('budgetVnd');
+      expect(bobSummary).not.toHaveProperty('tags');
+      expect(bobSummary).not.toHaveProperty('source');
     });
   });
 });

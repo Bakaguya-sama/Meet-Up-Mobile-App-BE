@@ -1,3 +1,5 @@
+import { DataSource } from 'typeorm';
+import { preferenceTransaction } from '../../../../infrastructure/database/typeorm/preference-transaction';
 import { Inject, Injectable } from '@nestjs/common';
 import { ProfilePreferenceReader } from '../../application/public/profile-preference-reader';
 import {
@@ -16,7 +18,21 @@ export class TypeOrmProfilePreferenceReader implements ProfilePreferenceReader {
   constructor(
     @Inject(AUTH_UNIT_OF_WORK) private readonly uow: AuthUnitOfWork,
     private readonly getActivityTagsUseCase: GetActivityTagsUseCase,
+    private readonly dataSource?: DataSource,
   ) {}
+
+  async withStablePreferences<T>(work: () => Promise<T>): Promise<T> {
+    const existing = preferenceTransaction.getStore();
+    const guarded = async (manager: import('typeorm').EntityManager) => {
+      // SHARE conflicts with writes, including the first profile insert.
+      await manager.query("SET LOCAL lock_timeout = '5s'");
+      await manager.query(
+        'LOCK TABLE activity_tags, user_preferences, user_preference_tags IN SHARE MODE',
+      );
+      return preferenceTransaction.run(manager, work);
+    };
+    return existing ? guarded(existing) : this.dataSource!.transaction(guarded);
+  }
 
   getPreference(userId: string): Promise<UserPreferenceDto> {
     return this.uow.run(async (store) => {

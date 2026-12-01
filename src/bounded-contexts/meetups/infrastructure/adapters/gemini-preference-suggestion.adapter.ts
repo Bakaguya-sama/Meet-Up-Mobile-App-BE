@@ -173,7 +173,18 @@ export class GeminiPreferenceSuggestionAdapter implements PreferenceSuggestionPr
         if (!text || text.length > 30_000)
           throw new PreferenceProviderError('invalid_output');
         try {
-          return JSON.parse(text) as unknown;
+          const parsed: unknown = JSON.parse(text);
+          // For text input the original message is the sole evidence source.
+          if (
+            input.message &&
+            parsed &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            'transcript' in parsed
+          ) {
+            return { ...parsed, transcript: null };
+          }
+          return parsed;
         } catch {
           throw new PreferenceProviderError('invalid_output');
         }

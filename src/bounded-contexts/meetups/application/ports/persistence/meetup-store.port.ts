@@ -26,13 +26,28 @@ export interface MeetupChatAccessState {
   historyVisibleUntil?: Date;
 }
 
+export interface PreferenceConfirmationReceipt {
+  actorId: string;
+  suggestionId: string;
+  payloadHash: string;
+  response: import('../../dto/meetup-response.dto').MeetupMemberPreferenceResponseDto;
+}
+export interface LatestPreferenceConfirmationStore {
+  findLatest(actorId: string): Promise<PreferenceConfirmationReceipt | null>;
+  replaceLatest(receipt: PreferenceConfirmationReceipt): Promise<void>;
+}
+
 export interface MeetupStorePort {
   /** Persist aggregate and pending integration deliveries atomically. */
   insert(meetup: Meetup): Promise<void>;
+  readPreferenceSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   /** Lock the aggregate root before loading participants; commit events with the mutation. */
   updateLocked(
     id: string,
-    change: (meetup: Meetup) => void | Promise<void>,
+    change: (
+      meetup: Meetup,
+      confirmations: LatestPreferenceConfirmationStore,
+    ) => void | false | Promise<void | false>,
   ): Promise<MeetupState>;
   findVisible(id: string, actorId: string): Promise<MeetupState | null>;
   findById(id: string): Promise<MeetupState | null>;

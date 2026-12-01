@@ -27,18 +27,16 @@ export interface MeetupMemberPreferenceResponseDto {
 export interface ParticipantPreferenceSummaryItemDto {
   participantId: string;
   userId: string;
-  budgetVnd: number | null;
+  budgetVnd?: number | null;
   status: ParticipantStatus;
-  hasExplicitMeetupPreference: boolean;
-  source: PreferenceSource;
-  tags: MeetupMemberPreferenceTagDto[];
+  hasExplicitMeetupPreference?: boolean;
+  source?: PreferenceSource;
+  tags?: MeetupMemberPreferenceTagDto[];
 }
 
 export interface MeetupPreferencesSummaryResponseDto {
   meetupId: string;
   totalParticipants: number;
-  submittedCount: number;
-  fallbackCount: number;
   participants: ParticipantPreferenceSummaryItemDto[];
 }
 
@@ -46,6 +44,10 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
   return {
     id: state.id,
     organizerId: state.organizerId,
+    preferenceCollectionStatus:
+      state.preferenceCollectionStatus ?? 'COLLECTING',
+    preferenceRound: state.preferenceRound ?? 1,
+    activeRecommendationRunId: state.activeRecommendationRunId ?? null,
     title: state.title,
     description: state.description,
     scheduledAt: state.scheduledAt.toISOString(),
@@ -65,14 +67,16 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
   };
 }
 
-export function toMeetupDetail(state: MeetupState) {
+export function toMeetupDetail(state: MeetupState, actorId: string) {
   return {
     ...toMeetupSummary(state),
-    participants: state.participants.map(toParticipant),
+    participants: state.participants.map((participant) =>
+      toParticipant(participant, actorId.toLowerCase()),
+    ),
   };
 }
 
-function toParticipant(state: ParticipantState) {
+function toParticipant(state: ParticipantState, actorId: string) {
   return {
     id: state.id,
     userId: state.userId,
@@ -81,12 +85,16 @@ function toParticipant(state: ParticipantState) {
     respondedAt: state.respondedAt?.toISOString() ?? null,
     joinedAt: state.joinedAt?.toISOString() ?? null,
     leftAt: state.leftAt?.toISOString() ?? null,
-    budgetVnd: state.budgetVnd ?? null,
-    preferences: (state.preferences ?? []).map((p) => ({
-      activityTagId: p.activityTagId,
-      level: p.level,
-      source: p.source,
-      updatedAt: p.updatedAt.toISOString(),
-    })),
+    ...(state.userId.toLowerCase() === actorId
+      ? {
+          budgetVnd: state.budgetVnd ?? null,
+          preferences: (state.preferences ?? []).map((p) => ({
+            activityTagId: p.activityTagId,
+            level: p.level,
+            source: p.source,
+            updatedAt: p.updatedAt.toISOString(),
+          })),
+        }
+      : {}),
   };
 }

@@ -38,121 +38,187 @@ export class SetMeetupMemberPreferenceUseCase {
     ) {
       throw new MeetupError(
         'INVALID_INPUT',
-        'Pair aiSuggestionId with aiSuggestionRevision',
+        'Pair aiSuggestionId with qaiSuggestionRevision',
       );
     }
-    const activeTags = (await this.fallbackPort.getActiveTags()).sort(
-      (a, b) => a.id - b.id,
-    );
-    const activeTagMap = new Map(activeTags.map((t) => [t.id, t]));
-
-    for (const item of preferences) {
-      if (!activeTagMap.has(item.activityTagId)) {
-        throw new MeetupError(
-          'INVALID_INPUT',
-          `Activity tag ID ${item.activityTagId} does not exist or is inactive`,
-        );
-      }
-    }
-
-    // Resolve fallback before committing a clear, so a profile read failure cannot
-    // turn an already-committed change into a failed HTTP response.
-    const clearedFallback =
-      preferences.length === 0
-        ? await this.fallbackPort.getProfilePreference(actorId)
-        : null;
-    const now = new Date();
-    let draft: PreferenceDraftSession | null = null;
-    if (aiSuggestionId) {
-      try {
-        draft =
-          (await this.drafts?.consume(
-            aiSuggestionId,
-            actorId,
-            meetupId,
-            aiSuggestionRevision!,
-          )) ?? null;
-      } catch {
-        throw new MeetupError(
-          'PREFERENCE_DRAFT_UNAVAILABLE',
-          'Draft confirmation is temporarily unavailable; manual input is still available',
-        );
-      }
-      if (!draft)
-        throw new MeetupError(
-          'PREFERENCE_DRAFT_CONFLICT',
-          'Draft is expired, used, busy or belongs to another revision',
-        );
-    }
-    const state = await this.store.updateLocked(meetupId, async (meetup) => {
-      if (draft) {
-        const current = meetup.snapshot();
-        const member = current.participants.find((p) => p.userId === actorId);
-        if (
-          !member ||
-          draft.baseVersion !== memberDraftVersion(current, actorId) ||
-          draft.taxonomyVersion !== draftVersion(activeTags)
-        ) {
-          throw new MeetupError(
-            'PREFERENCE_DRAFT_STALE',
-            'Preferences or meetup changed; review a new draft',
-          );
-        }
-        const effective = await resolveMeetupPreferences(
-          member,
-          activeTags,
-          this.fallbackPort,
-        );
-        if (
-          draft.profileVersion !==
-          draftVersion(
-            effective.tags
-              .map(({ activityTagId, level }) => ({ activityTagId, level }))
-              .sort((a, b) => a.activityTagId - b.activityTagId),
-          )
-        ) {
-          throw new MeetupError(
-            'PREFERENCE_DRAFT_STALE',
-            'Profile preferences changed; review a new draft',
-          );
-        }
-      }
-      meetup.setParticipantPreferences(actorId, preferences, budgetVnd, now);
+    const payloadHash = draftVersion({
+      revision: aiSuggestionRevision,
+      preferences: [...preferences].sort(
+        (a, b) => a.activityTagId - b.activityTagId,
+      ),
+      budgetVnd,
     });
-
-    const participant = state.participants.find((p) => p.userId === actorId)!;
+    let draft: PreferenceDraftSession | null = null;
+    let lease: string | null = null;
+    let response!: MeetupMemberPreferenceResponseDto;
+    let replayed = false;
     try {
-      this.telemetry?.recordConfirmation({
-        ...(aiSuggestionId ? { suggestionId: aiSuggestionId } : {}),
-        usedAi: draft !== null,
-        finalTagIds: preferences.map((item) => item.activityTagId),
-        ...(draft
-          ? {
-              durationMs: Date.now() - draft.createdAt,
-              revision: draft.revision,
+      await this.store.updateLocked(meetupId, async (meetup, confirmations) => {
+        meetup.assertVisible(actorId);
+        if (aiSuggestionId) {
+          const receipt = await confirmations.findLatest(actorId);
+          if (receipt?.suggestionId === aiSuggestionId) {
+            if (receipt.payloadHash !== payloadHash) {
+              throw new MeetupError(
+                'PREFERENCE_DRAFT_CONFLICT',
+                'Confirmation payload differs from the committed request',
+              );
             }
-          : {}),
-      });
-    } catch {
-      /* Measurement must not turn a committed save into an error. */
-    }
-    const resolved = await resolveMeetupPreferences(
-      participant,
-      activeTags,
-      preferences.length === 0
-        ? {
-            getActiveTags: () => Promise.resolve(activeTags),
-            getProfilePreference: () => Promise.resolve(clearedFallback),
+            response = receipt.response;
+            replayed = true;
+            return false as const;
           }
-        : this.fallbackPort,
-    );
-
-    return {
-      meetupId: state.id,
-      participantId: participant.id,
-      userId: participant.userId,
-      budgetVnd: participant.budgetVnd ?? null,
-      ...resolved,
-    };
+          meetup.assertPreferenceCollectionOpen();
+          try {
+            lease = (await this.drafts?.acquire(aiSuggestionId)) ?? null;
+            draft = lease ? await this.drafts!.load(aiSuggestionId) : null;
+          } catch {
+            throw new MeetupError(
+              'PREFERENCE_DRAFT_UNAVAILABLE',
+              'Draft confirmation is temporarily unavailable; manual input is still available',
+            );
+          }
+          if (
+            !draft ||
+            draft.actorId !== actorId ||
+            draft.meetupId !== meetupId ||
+            draft.revision !== aiSuggestionRevision ||
+            draft.mode !== 'proposal' ||
+            draft.expiresAt <= Date.now()
+          ) {
+            throw new MeetupError(
+              'PREFERENCE_DRAFT_CONFLICT',
+              'Draft is expired, busy or belongs to another revision',
+            );
+          }
+        }
+        meetup.assertPreferenceCollectionOpen();
+        const apply = async () => {
+          const activeTags = (await this.fallbackPort.getActiveTags()).sort(
+            (a, b) => a.id - b.id,
+          );
+          const activeIds = new Set(activeTags.map((tag) => tag.id));
+          const inactive = preferences.find(
+            (item) => !activeIds.has(item.activityTagId),
+          );
+          if (inactive) {
+            throw new MeetupError(
+              'INVALID_INPUT',
+              `Activity tag ID ${inactive.activityTagId} does not exist or is inactive`,
+            );
+          }
+          if (draft) {
+            const current = meetup.snapshot();
+            const member = current.participants.find(
+              (p) => p.userId === actorId,
+            );
+            if (
+              !member ||
+              draft.preferenceRound !== (current.preferenceRound ?? 1) ||
+              draft.baseVersion !== memberDraftVersion(current, actorId) ||
+              draft.taxonomyVersion !== draftVersion(activeTags)
+            ) {
+              throw new MeetupError(
+                'PREFERENCE_DRAFT_STALE',
+                'Preferences or meetup changed; review a new draft',
+              );
+            }
+            const effective = await resolveMeetupPreferences(
+              member,
+              activeTags,
+              this.fallbackPort,
+            );
+            if (
+              draft.profileVersion !==
+              draftVersion(
+                effective.tags
+                  .map(({ activityTagId, level }) => ({ activityTagId, level }))
+                  .sort((a, b) => a.activityTagId - b.activityTagId),
+              )
+            ) {
+              throw new MeetupError(
+                'PREFERENCE_DRAFT_STALE',
+                'Profile preferences changed; review a new draft',
+              );
+            }
+          }
+          meetup.setParticipantPreferences(
+            actorId,
+            preferences,
+            budgetVnd,
+            new Date(),
+          );
+          const participant = meetup
+            .snapshot()
+            .participants.find((p) => p.userId === actorId)!;
+          response = {
+            meetupId,
+            participantId: participant.id,
+            userId: participant.userId,
+            budgetVnd: participant.budgetVnd ?? null,
+            ...(await resolveMeetupPreferences(
+              participant,
+              activeTags,
+              this.fallbackPort,
+            )),
+          };
+          if (aiSuggestionId) {
+            let renewed: boolean;
+            try {
+              renewed =
+                lease !== null &&
+                (await this.drafts!.renew(aiSuggestionId, lease));
+            } catch {
+              throw new MeetupError(
+                'PREFERENCE_DRAFT_UNAVAILABLE',
+                'Draft confirmation is temporarily unavailable',
+              );
+            }
+            if (!draft || draft.expiresAt <= Date.now() || !renewed) {
+              throw new MeetupError(
+                'PREFERENCE_DRAFT_CONFLICT',
+                'Draft lease or proposal expired during confirmation',
+              );
+            }
+            await confirmations.replaceLatest({
+              actorId,
+              suggestionId: aiSuggestionId,
+              payloadHash,
+              response,
+            });
+          }
+        };
+        if (draft && this.fallbackPort.withStablePreferences)
+          await this.fallbackPort.withStablePreferences(apply);
+        else await apply();
+      });
+    } finally {
+      if (aiSuggestionId && lease) {
+        try {
+          await this.drafts!.release(aiSuggestionId, lease);
+        } catch {
+          /* TTL releases the lease */
+        }
+      }
+    }
+    if (!replayed) {
+      const confirmed = draft as PreferenceDraftSession | null;
+      try {
+        this.telemetry?.recordConfirmation({
+          ...(confirmed
+            ? {
+                suggestionId: confirmed.id,
+                revision: confirmed.revision,
+                durationMs: Date.now() - confirmed.createdAt,
+              }
+            : {}),
+          usedAi: confirmed !== null,
+          finalTagIds: preferences.map((item) => item.activityTagId),
+        });
+      } catch {
+        /* telemetry is best effort */
+      }
+    }
+    return response;
   }
 }

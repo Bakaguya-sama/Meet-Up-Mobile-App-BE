@@ -17,6 +17,12 @@ import type {
   "(status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status = 'finished') = (finished_at IS NOT NULL)",
 )
 export class MeetupEntity implements Omit<MeetupState, 'participants'> {
+  @Column('varchar', { name: 'preference_collection_status' })
+  preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
+  @Column('integer', { name: 'preference_round' }) preferenceRound: number;
+  @Column('uuid', { name: 'active_recommendation_run_id', nullable: true })
+  activeRecommendationRunId: string | null;
+
   @PrimaryColumn('uuid') id: string;
   @Column('uuid', { name: 'organizer_id' }) organizerId: string;
   @Column('varchar', { length: 150 }) title: string;

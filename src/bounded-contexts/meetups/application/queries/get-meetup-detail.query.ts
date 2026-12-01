@@ -10,6 +10,6 @@ export class GetMeetupDetailQuery {
       actorId.toLowerCase(),
     );
     if (!state) throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

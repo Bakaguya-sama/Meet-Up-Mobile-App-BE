@@ -84,6 +84,17 @@ export const createMeetupSchema: SchemaObject = {
 export const meetupSummarySchema: SchemaObject = {
   type: 'object',
   properties: {
+    preferenceCollectionStatus: {
+      type: 'string',
+      enum: ['COLLECTING', 'LOCKED'],
+    },
+    preferenceRound: { type: 'integer', minimum: 1 },
+    activeRecommendationRunId: {
+      type: 'string',
+      format: 'uuid',
+      nullable: true,
+    },
+
     ...updateMeetupSchema.properties,
     id: uuid,
     organizerId: uuid,
@@ -271,15 +282,6 @@ export const meetupPreferencesSummarySchema: SchemaObject = {
   properties: {
     meetupId: uuid,
     totalParticipants: { type: 'integer' },
-    submittedCount: {
-      type: 'integer',
-      description:
-        'Number of participants who explicitly chose meetup preferences',
-    },
-    fallbackCount: {
-      type: 'integer',
-      description: 'Number of participants using profile fallback preferences',
-    },
     participants: {
       type: 'array',
       items: {

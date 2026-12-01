@@ -50,6 +50,70 @@ export class SuggestMeetupPreferencesUseCase {
   ) {
     actorId = actorId.toLowerCase();
     meetupId = meetupId.toLowerCase();
+    let admitted: boolean;
+    try {
+      admitted = await this.sessions.allowAdmission(actorId);
+    } catch {
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_UNAVAILABLE',
+        'AI input is unavailable; use manual input',
+      );
+    }
+    if (!admitted)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_RATE_LIMITED',
+        'Too many preference requests',
+      );
+    let actorLease: string | null;
+    try {
+      actorLease = await this.sessions.acquireActor(actorId);
+    } catch {
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_UNAVAILABLE',
+        'AI input is unavailable; use manual input',
+      );
+    }
+    if (!actorLease)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_CONFLICT',
+        'Another preference request is being processed',
+      );
+    try {
+      return await this.executeWithLease(actorId, meetupId, input);
+    } finally {
+      try {
+        await this.sessions.releaseActor(actorId, actorLease);
+      } catch {
+        /* lease expires */
+      }
+    }
+  }
+
+  private async validateAudio(
+    input: NonNullable<SuggestPreferencesInput['audio']>,
+  ) {
+    const lease = await this.sessions.acquireAudio();
+    if (!lease)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_RATE_LIMITED',
+        'Audio processing is busy; retry or use text',
+      );
+    try {
+      return await this.audio.validate(input);
+    } finally {
+      try {
+        await this.sessions.releaseAudio(lease);
+      } catch {
+        /* Redis expires the slot */
+      }
+    }
+  }
+
+  private async executeWithLease(
+    actorId: string,
+    meetupId: string,
+    input: SuggestPreferencesInput,
+  ) {
     const message = input.message?.trim() || undefined;
     if (
       (input.suggestionId === undefined) !== (input.revision === undefined) ||
@@ -62,6 +126,11 @@ export class SuggestMeetupPreferencesUseCase {
       );
     }
     const meetup = await this.store.findVisible(meetupId, actorId);
+    if (meetup?.preferenceCollectionStatus === 'LOCKED')
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED',
+        'Preference collection is locked',
+      );
     const participant = meetup?.participants.find((p) => p.userId === actorId);
     if (!meetup || !participant)
       throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
@@ -93,6 +162,7 @@ export class SuggestMeetupPreferencesUseCase {
       createdAt: startedAt,
       expiresAt: startedAt + this.ttlSeconds * 1000,
       revision: 0,
+      preferenceRound: meetup?.preferenceRound ?? 1,
       turns: 0,
       clarifications: 0,
       baseVersion: memberDraftVersion(meetup, actorId),
@@ -191,6 +261,17 @@ export class SuggestMeetupPreferencesUseCase {
     }
     let lease: string | null = null;
     try {
+      if (
+        !input.suggestionId &&
+        !(await this.sessions.registerSession(
+          actorId,
+          session.id,
+          session.expiresAt,
+        ))
+      ) {
+        record('manual_fallback', 'session_limit');
+        return render('manual_fallback', 'session_limit');
+      }
       lease = await this.sessions.acquire(session.id);
       if (!lease)
         throw new MeetupError(
@@ -230,6 +311,11 @@ export class SuggestMeetupPreferencesUseCase {
             'Preferences or meetup changed; start a new draft',
           );
         }
+        if (loaded.preferenceRound !== session.preferenceRound)
+          throw new MeetupError(
+            'PREFERENCE_DRAFT_STALE',
+            'Draft is from a different preference round',
+          );
         session = loaded;
       }
       if (session.turns >= 5 || session.clarifications >= 3) {
@@ -266,7 +352,7 @@ export class SuggestMeetupPreferencesUseCase {
         );
       }
       const audio = input.audio
-        ? await this.audio.validate(input.audio)
+        ? await this.validateAudio(input.audio)
         : undefined;
       if (!(await this.sessions.allowRequest(actorId))) {
         session.mode = 'manual_fallback';

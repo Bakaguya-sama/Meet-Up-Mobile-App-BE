@@ -1,3 +1,7 @@
+import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
+import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CreateAuthTables1760000001000 } from '../src/infrastructure/database/migrations/1760000001000-create-auth-tables';
@@ -70,6 +74,10 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         CreateRecommendationRunBaseline1792080000000,
         AddRecommendationRankingSnapshots1792090000000,
         AddRecommendationTemporalContext1792100000000,
+        AddMeetupParticipantBudget1792310000000,
+        PreferenceConfirmationsAndRunFreshness1792320000000,
+        PreferenceCollectionRounds1792330000000,
+        KeepLatestPreferenceConfirmation1792340000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -126,6 +134,41 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       .where("event.payload->>'meetupId' = :id", { id })
       .getMany();
 
+  it('migrates only unambiguous legacy confirmation receipts and restores them on down', async () => {
+    const meetupId = await create();
+    const single = randomUUID();
+    const first = randomUUID();
+    const second = randomUUID();
+    const hash = 'a'.repeat(64);
+    const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration();
+    await db.query(
+      `INSERT INTO meetup_preference_confirmations (meetup_id, actor_id, suggestion_id, payload_hash, response)
+       VALUES ($1, $2, $3, $6, $7), ($1, $8, $4, $6, $7), ($1, $8, $5, $6, $7)`,
+      [meetupId, alice, single, first, second, hash, response, bob],
+    );
+    try {
+      await db.runMigrations();
+      expect(await db.query("SELECT to_regclass('meetup_preference_confirmations') AS table_name"))
+        .toEqual([{ table_name: null }]);
+      const receipts = await db.query(
+        'SELECT user_id, latest_preference_confirmation AS receipt FROM meetup_participants WHERE meetup_id = $1',
+        [meetupId],
+      );
+      expect(receipts).toEqual(expect.arrayContaining([
+        { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
+        { user_id: bob, receipt: null },
+      ]));
+      await db.undoLastMigration();
+      expect(await db.query(
+        'SELECT actor_id, suggestion_id, response FROM meetup_preference_confirmations WHERE meetup_id = $1',
+        [meetupId],
+      )).toEqual([{ actor_id: alice, suggestion_id: single, response }]);
+    } finally {
+      await db.runMigrations();
+    }
+  });
+
   it('persists and maps fields, participants and valid events together', async () => {
     const id = await create();
     const state = await store.findVisible(id, alice);
@@ -153,6 +196,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       meetup.setParticipantPreferences(
         bob,
         [{ activityTagId: 1, level: 'avoid' }],
+        undefined,
         new Date(),
       ),
     );
@@ -167,7 +211,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       { activityTagId: 1, level: 'avoid' },
     ]);
     await store.updateLocked(id, (meetup) =>
-      meetup.setParticipantPreferences(bob, [], new Date()),
+      meetup.setParticipantPreferences(bob, [], undefined, new Date()),
     );
     expect(
       (await store.findVisible(id, alice))!.participants.find(

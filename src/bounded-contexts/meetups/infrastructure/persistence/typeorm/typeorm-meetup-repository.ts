@@ -1,3 +1,4 @@
+import { preferenceTransaction } from '../../../../../infrastructure/database/typeorm/preference-transaction';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox/persistence/typeorm-outbox.port';
@@ -43,7 +44,10 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     });
   }
 
-  updateLocked(id: string, change: (meetup: Meetup) => void | Promise<void>) {
+  updateLocked(
+    id: string,
+    change: Parameters<MeetupStorePort['updateLocked']>[1],
+  ) {
     return this.dataSource.transaction(async (manager) => {
       const row = await manager.findOne(MeetupEntity, {
         where: { id },
@@ -57,8 +61,31 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         participants,
         preferences,
       );
-      await change(meetup);
+      const changedAggregate = await preferenceTransaction.run(manager, () =>
+        change(meetup, {
+          findLatest: async (actorId) => {
+            const receipt = participants.find(
+              (participant) => participant.userId === actorId,
+            )?.latestPreferenceConfirmation;
+            return receipt ? { ...receipt, actorId } : null;
+          },
+          replaceLatest: async ({ actorId, ...receipt }) => {
+            const result = await manager.update(
+              ParticipantEntity,
+              { meetupId: id, userId: actorId },
+              { latestPreferenceConfirmation: receipt },
+            );
+            if (result.affected !== 1) {
+              throw new MeetupError(
+                'MEETUP_NOT_FOUND',
+                'Participant not found',
+              );
+            }
+          },
+        }),
+      );
       const state = meetup.snapshot();
+      if (changedAggregate === false) return state;
       const rows = MeetupTypeOrmMapper.toPersistence(state);
       await manager.update(MeetupEntity, id, rows.meetup);
       const changedIds = new Set(
@@ -125,8 +152,14 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     });
   }
 
+  readPreferenceSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    if (preferenceTransaction.getStore()) return work();
+    return this.dataSource.transaction('REPEATABLE READ', (manager) =>
+      preferenceTransaction.run(manager, work),
+    );
+  }
   findById(id: string): Promise<MeetupState | null> {
-    return this.dataSource.transaction('REPEATABLE READ', async (manager) => {
+    const read = async (manager: EntityManager) => {
       const row = await manager.findOne(MeetupEntity, { where: { id } });
       if (!row) return null;
       const { participants, preferences } =
@@ -136,7 +169,11 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         participants,
         preferences,
       ).snapshot();
-    });
+    };
+    const manager = preferenceTransaction.getStore();
+    return manager
+      ? read(manager)
+      : this.dataSource.transaction('REPEATABLE READ', read);
   }
 
   async listVisible(input: { actorId: string; offset: number; limit: number }) {

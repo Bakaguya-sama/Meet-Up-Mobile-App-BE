@@ -61,6 +61,17 @@ export class RecommendationRunEntity {
     length: 100,
   })
   providerRequestOptionsVersion: string;
+
+  @Column('char', {
+    name: 'preference_fingerprint',
+    length: 64,
+    nullable: true,
+  })
+  preferenceFingerprint: string | null;
+  @Column('integer', { name: 'preference_round', nullable: true })
+  preferenceRound: number | null;
+  @Column('jsonb', { name: 'round_preference_snapshot', nullable: true })
+  roundPreferenceSnapshot: import('../../../../domain/recommendation-run').RecommendationRun['roundPreferenceSnapshot'];
   @Column('varchar', { name: 'opening_filter', length: 40 })
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   @Column('varchar', { name: 'opening_evaluator_version', length: 100 })
