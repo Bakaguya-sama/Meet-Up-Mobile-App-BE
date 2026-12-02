@@ -1,5 +1,5 @@
 import type { CandidateTaxonomyEvidence } from '../../domain/recommendation-run';
-import { classifyPlace } from './group-category-plan';
+import { classifyPlace } from './group-taxonomy';
 import type { NormalizedOpeningHours } from '../ports/place-search.port';
 import type {
   ClosingEvidence,
@@ -67,12 +67,10 @@ export function filterCandidatesWithAudit(
   center: { latitude: number; longitude: number },
   radiusMeters: number,
   categories: string[],
-  groupMode = false,
 ): CandidateFilterOutcome {
   const merged = new Map<
     string,
-    RawCandidate & {
-      matched: Set<string>;
+    {
       sources: Set<string>;
       pages: Set<number>;
       records: RawCandidate[];
@@ -87,35 +85,30 @@ export function filterCandidatesWithAudit(
       continue;
     const key = `${item.provider}:${item.providerPlaceId}`;
     const current = merged.get(key) ?? {
-      ...item,
-      matched: new Set<string>(),
       sources: new Set<string>(),
       pages: new Set<number>(),
       records: [],
     };
-    if (categories.includes(item.sourceCategory))
-      current.matched.add(item.sourceCategory);
-    if (groupMode) current.records.push(item);
+    current.records.push(item);
     current.sources.add(item.sourceCategory);
     current.pages.add(item.sourcePage);
     merged.set(key, current);
   }
   const normalized = [...merged.entries()]
     .map(([canonicalCandidateKey, item]) => {
-      const { records, ...base } = item;
-      const detail = groupMode ? classifyRecords(records) : undefined;
-      const candidate = detail?.candidate ?? base;
+      const detail = classifyRecords(item.records);
+      const candidate = detail.candidate;
       return {
         ...candidate,
         canonicalCandidateKey,
         distanceFromSearchCenterMeters: haversine(center, candidate),
-        matchedRequiredCategories: detail
-          ? detail.roots.filter((root) => categories.includes(root))
-          : [...item.matched].sort(),
+        matchedRequiredCategories: detail.roots.filter((root) =>
+          categories.includes(root),
+        ),
         sourceCategories: [...item.sources].sort(),
         sourcePages: [...item.pages].sort((a, b) => a - b),
-        normalizedTags: detail ? detail.tags : [...item.sources].sort(),
-        ...(detail ? { taxonomyEvidence: detail.taxonomyEvidence } : {}),
+        normalizedTags: detail.tags,
+        taxonomyEvidence: detail.taxonomyEvidence,
       };
     })
     .sort((a, b) =>

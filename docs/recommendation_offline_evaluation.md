@@ -48,6 +48,35 @@ The large synthetic integration matrix is deterministic and contains 120 complet
 
 This release does not collect GPS or real-world data. Fixture data is sufficient for implementation validation. Meaningful product comparison and any future LTR promotion require consented beta feedback with sufficient coverage across group size, category, and region, followed by Product, Tech Lead, and Security/Privacy approval.
 
+
+## Planned evaluation extensions (not yet implemented)
+
+[Doc 13 section 8](13_implementation_plan.md#8-lộ-trình-cải-tiến-recommendation-2026-11-27) specifies the phases and gates. Before using new features to make promotion decisions, version the evaluator and define authorized snapshots, samples, confidence and thresholds. Report coverage/unknown by category and segment, threshold violations and worst overrun, budget signal coverage and ranking movement by missingness, candidate recall relative to an authorized wider reference, and ETA/fairness/latency/Places attempts/Routes elements and cost. A wider provider sample is not complete ground truth. Shadow compares on the same run/candidates where applicable; multi-center comparison must control provider budgets. Future ETA accuracy requires consented real-world observations. Never export raw budget, thresholds, coordinates or provider content without an approved lawful basis and applicable retention. No metric in this paragraph is claimed as currently implemented.
+
 ## E0 pipeline and cost evidence
 
 Run the fixture commands in the [E0 baseline report](recommendation_e0_baseline.md) for aggregate pipeline counts and dispatched Places/Routes attempts and elements. The existing offline evaluator still measures historical relevance over the impressed set. Its stored route element count covers the effective matrix; it is not used to estimate total dispatched work. Compare quality and cost side by side using these separate sources. Keep a provider billing reconciliation and any live sampling scope as separate evidence.
+
+## E1 comparison plan
+
+Run baseline and the hierarchical retrieval pilot on the same authorized area, location inputs and E0 cap. Compare distinct accepted members supporting each group, groups/branches queried or skipped for budget, unique/eligible/routable coverage and provider work. Use synthetic candidate and ETA fixtures for deterministic shadow comparisons of matching and travel overrun. Add a test that swaps organizer identity while holding accepted preference inputs and eligible locations constant. Use the baseline impression set for relevance and aggregate privacy-safe coverage for threshold analysis.
+
+
+## E1 fixture và đánh giá trước rollout
+
+Dùng fixture giữ candidate/ETA/seed đồng nhất khi so sánh taxonomy và travel shadow. E1a đo raw/unique/eligible/routable/displayed, số nhóm có ít nhất một eligible chia cho số nhóm đã lập kế hoạch và số nhóm/nhánh bỏ do cap. Tách logical HTTP jobs, attempts, retry và elements. E1b báo known/total, vượt/known và trade-off ETA, phút vượt, least-misery và top-K theo segment. Dùng dữ liệu impressed set khi tính relevance. Fixture candidate chưa hiển thị chỉ dùng cho phân tích retrieval. Live rollout cần review ở các phân đoạn nhóm/độ phân tán/loại địa điểm, denominator, missingness, cỡ mẫu, CI và guardrails chất lượng/chi phí của E0.
+
+## So sánh phần bổ sung E1
+
+Để tái lập phép so sánh lịch sử trước khi hợp nhất taxonomy, dùng fixture HTTP cùng payload và seed để so sánh `baseline`, `recognition` và `variants`. Đếm UNKNOWN trên số canonical unique, eligible mới theo ID sau dedup, và Routes elements đã dispatch. Kịch bản biến thể trả trùng đo chi phí thêm một request khi coverage giữ nguyên.
+
+Với code hiện hành, cả hai mode tạo run dùng cùng một taxonomy. Dùng fixture hợp nhất để kiểm tra hai mode, eligibility theo loại thực tế, Routes elements và replay snapshot lịch sử.
+
+
+Dùng PostgreSQL và Redis test riêng, cấu hình qua PREFERENCE_TEST_DATABASE_URL và PREFERENCE_TEST_REDIS_URL. Chạy fixture với cap provider bật.
+
+```powershell
+$env:RECOMMENDATION_E1_REPORT = '1'
+$env:RECOMMENDATION_PROVIDER_BUDGET_ENABLED = 'true'
+npm run test:e2e -- --runInBand recommendation-runs.e2e-spec.ts -t 'serves the active catalog|classifies legacy and group'
+```

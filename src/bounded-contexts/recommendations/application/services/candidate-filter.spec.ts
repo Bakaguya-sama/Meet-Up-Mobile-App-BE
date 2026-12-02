@@ -12,6 +12,7 @@ describe('candidate residual filter', () => {
           latitude: 10.776,
           longitude: 106.7,
           providerTypes: ['cafe'],
+          primaryType: 'cafe',
           sourceCategory: 'cafe',
           sourcePage: 1,
         },
@@ -39,12 +40,13 @@ describe('candidate residual filter', () => {
       ],
       center,
       1000,
-      ['cafe', 'restaurant'],
+      ['coffee', 'food'],
     );
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       canonicalCandidateKey: 'google:a',
-      matchedRequiredCategories: ['cafe', 'restaurant'],
+      matchedRequiredCategories: ['coffee'],
+      sourceCategories: ['cafe', 'restaurant'],
     });
   });
   it('enforces exact backend radius', () => {
@@ -64,7 +66,7 @@ describe('candidate residual filter', () => {
         ],
         center,
         1000,
-        ['cafe'],
+        ['coffee'],
       ),
     ).toEqual([]);
   });

@@ -35,15 +35,37 @@ const RESPONSE_SCHEMA = {
       },
       required: ['action', 'amountVnd', 'evidence'],
     },
+    travelLimit: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', enum: ['keep', 'set', 'clear'] },
+        seconds: { type: 'INTEGER', nullable: true },
+        evidence: { type: 'STRING' },
+      },
+      required: ['action', 'seconds', 'evidence'],
+    },
     clarification: {
       type: 'STRING',
-      enum: ['none', 'activity', 'budget', 'budget_scope', 'unsupported'],
+      enum: [
+        'none',
+        'activity',
+        'budget',
+        'budget_scope',
+        'travel_limit',
+        'unsupported',
+      ],
     },
     transcript: { type: 'STRING', nullable: true },
   },
-  required: ['preferences', 'budget', 'clarification', 'transcript'],
+  required: [
+    'preferences',
+    'budget',
+    'travelLimit',
+    'clarification',
+    'transcript',
+  ],
 };
-export const PREFERENCE_PROMPT_VERSION = 'v2';
+export const PREFERENCE_PROMPT_VERSION = 'v4-travel-limit';
 const HIERARCHY_PROMPT =
   'Có thể chọn nhiều nhóm và nhiều mục con cùng lúc. Chọn mục cụ thể có bằng chứng, không tự thêm cha. Câu rộng có thể dùng nhóm cha. Chỉ sửa lựa chọn được nhắc đến.';
 const SYSTEM_PROMPT = [
@@ -59,6 +81,9 @@ const SYSTEM_PROMPT = [
   'Tổng tiền nhóm, ngoại tệ (USD/EUR/THB/JPY...), khoảng tiền chưa chốt, hoặc số không rõ đơn vị: clarify; không tự quy đổi hay chia đầu người.',
   'clear chỉ khi người dùng chủ động yêu cầu xóa mức chi đã đặt. Không hiểu "không nói về tiền" là clear.',
   'clarify budget cần clarification budget hoặc budget_scope. Không đủ loại hoạt động dùng activity.',
+  'travelLimit là giới hạn di chuyển tối đa một chiều của chính người nói, đổi về số giây nguyên 1–10800. Ví dụ đi tối đa nửa tiếng là 1800. Giờ hẹn, thời lượng meetup, khứ hồi hoặc ngưỡng người khác không phải giới hạn cá nhân một chiều.',
+  'Chỉ trả set khi có mức tối đa rõ, clear khi yêu cầu xóa rõ ràng, còn lại keep với seconds=null và evidence rỗng. Gần gần không cho biết số giây. Chỉ dùng clarification=travel_limit nếu họ muốn đặt ngưỡng nhưng chưa chốt một mức tối đa. Dùng câu hỏi trước hoặc draft để hiểu câu sửa ngắn, không tự ghi lại lựa chọn cũ.',
+  'Nếu câu có cả ngân sách và ngưỡng đi, trích một đoạn evidence riêng cho mỗi mục; không gộp cả câu vào một mục.',
   'Nếu muốn điều kiện chưa có tag (ví dụ bắt buộc không khói thuốc) dùng unsupported; không giả vờ engine hỗ trợ.',
   'Không suy ra bar/hoạt động cụ thể chỉ từ tâm trạng "chán, vui, buồn". Hỏi activity khi có nhiều cách hiểu.',
   'Nếu có thay đổi hợp lệ và không mơ hồ, clarification=none. Dùng câu hỏi trước của server để hiểu câu trả lời ngắn.',

@@ -1,8 +1,5 @@
-import {
-  classifyPlace,
-  matchGroupPreferences,
-  planGroupCategories,
-} from './group-category-plan';
+import { classifyPlace, matchGroupPreferences } from './group-taxonomy';
+import { planGroupCategories } from './group-category-plan';
 import { filterCandidatesWithAudit } from './candidate-filter';
 
 describe('E1a group taxonomy', () => {
@@ -11,6 +8,81 @@ describe('E1a group taxonomy', () => {
     participantId: string,
     ...tags: ReturnType<typeof tag>[]
   ) => ({ participantId, tags });
+
+  it('uses expanded evidence without treating generic types as a group', () => {
+    expect(
+      classifyPlace(
+        ['point_of_interest', 'botanical_garden'],
+        ['unknown'],
+        'recognition',
+      ).roots,
+    ).toEqual(['park']);
+    expect(
+      classifyPlace(['botanical_garden'], ['movie_theater']).roots,
+    ).toEqual(['movie']);
+    expect(
+      classifyPlace(['botanical_garden', 'amusement_park'], []).roots,
+    ).toEqual([]);
+    expect(
+      classifyPlace(['establishment', 'point_of_interest'], []).roots,
+    ).toEqual([]);
+    expect(classifyPlace([], ['history_museum']).tags).toEqual([
+      'culture',
+      'culture_museum',
+    ]);
+  });
+
+  it('keeps a supported child ahead of the optional park variant within the cap', () => {
+    const selected = [
+      member('one', tag('park', 'high'), tag('food_hot_pot', 'high')),
+    ];
+    const jobs = planGroupCategories(selected, 3, 4);
+    expect(jobs.jobs.map((job) => job.includedType)).toEqual([
+      'restaurant',
+      'park',
+      'hot_pot_restaurant',
+      'seafood_restaurant',
+    ]);
+    expect(planGroupCategories(selected, 3, 3).omittedBranches).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('routes chosen children and restricts the explicit source to requested groups', () => {
+    const members = [
+      member(
+        'one',
+        tag('sports', 'high'),
+        tag('sports_tennis', 'high'),
+        tag('food_pizza', 'high'),
+      ),
+      member('two', tag('sports_swimming'), tag('live_music')),
+    ];
+    const explicit = planGroupCategories(members, 3, 4, ['coffee']);
+    expect(explicit).toMatchObject({ groups: ['coffee'], fallback: false });
+    expect(explicit.jobs.map((job) => job.includedType)).toEqual(['cafe']);
+    const diverse = planGroupCategories(members, 3, 4);
+    expect(diverse.groups).toEqual(['sports', 'food', 'live_music']);
+    expect(diverse.jobs.map((job) => job.includedType)).toEqual([
+      'sports_complex',
+      'restaurant',
+      'live_music_venue',
+      'pizza_restaurant',
+    ]);
+    const pizza = classifyPlace(
+      ['restaurant'],
+      ['pizza_restaurant'],
+      'diverse',
+    );
+    expect(
+      matchGroupPreferences(pizza.tags, [
+        tag('food'),
+        tag('food_pizza', 'high'),
+      ]),
+    ).toEqual(['food_pizza']);
+    const tennis = classifyPlace([], ['tennis_court']);
+    expect(tennis.tags).toEqual(['sports', 'sports_tennis']);
+  });
 
   it('counts distinct people, orders parents before children, and omits capped groups and branches', () => {
     const members = [
@@ -34,7 +106,7 @@ describe('E1a group taxonomy', () => {
     ]);
     expect(result).toMatchObject({
       omittedGroups: 1,
-      omittedBranches: 2,
+      omittedBranches: 8,
       fallback: false,
     });
     expect(planGroupCategories([...members].reverse(), 3, 4)).toEqual(result);
@@ -52,12 +124,17 @@ describe('E1a group taxonomy', () => {
       planGroupCategories([member('a', tag('coffee'))], 3, 4).jobs.map(
         (job) => job.includedType,
       ),
-    ).toEqual(['cafe', 'coffee_shop']);
+    ).toEqual(['cafe', 'tea_house', 'cat_cafe', 'coffee_shop']);
     expect(
       planGroupCategories([member('a', tag('dessert'))], 3, 4).jobs.map(
         (job) => job.includedType,
       ),
-    ).toEqual(['dessert_shop', 'ice_cream_shop', 'bakery']);
+    ).toEqual([
+      'dessert_shop',
+      'cake_shop',
+      'chocolate_shop',
+      'ice_cream_shop',
+    ]);
     const checks = {
       movie_theater: 'movie',
       shopping_mall: 'mall',
@@ -129,21 +206,9 @@ describe('E1a group taxonomy', () => {
         sourcePage: 2,
       },
     ];
-    const outcome = filterCandidatesWithAudit(
-      input,
-      center,
-      1000,
-      ['food'],
-      true,
-    );
+    const outcome = filterCandidatesWithAudit(input, center, 1000, ['food']);
     expect(
-      filterCandidatesWithAudit(
-        [...input].reverse(),
-        center,
-        1000,
-        ['food'],
-        true,
-      ),
+      filterCandidatesWithAudit([...input].reverse(), center, 1000, ['food']),
     ).toEqual(outcome);
     expect(outcome.eligible[0]).toMatchObject({
       normalizedTags: ['food', 'food_noodles'],
@@ -159,7 +224,6 @@ describe('E1a group taxonomy', () => {
       center,
       1000,
       ['coffee'],
-      true,
     );
     expect(notCoffee.filtered[0].reason).toBe('CATEGORY_MISMATCH');
   });

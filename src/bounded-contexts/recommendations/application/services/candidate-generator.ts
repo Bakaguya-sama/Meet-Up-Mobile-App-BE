@@ -23,24 +23,14 @@ export class CandidateGenerator {
 
   async generate(
     input: {
-      categories: string[];
-      jobs?: PlaceCategoryMapping[];
+      jobs: PlaceCategoryMapping[];
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
       radiusMeters: number;
     },
     accounting?: ProviderAccounting,
   ): Promise<RawCandidate[]> {
-    const mappings = new Map(
-      this.config.categoryMappings.map((mapping) => [
-        mapping.internalCategory,
-        mapping,
-      ]),
-    );
-    const states: RetrievalState[] = (
-      input.jobs ??
-      [...input.categories].sort().map((category) => mappings.get(category)!)
-    ).map((mapping) => ({
+    const states: RetrievalState[] = input.jobs.map((mapping) => ({
       mapping,
       page: 0,
       exhausted: false,
@@ -48,20 +38,18 @@ export class CandidateGenerator {
     }));
     const candidates: RawCandidate[] = [];
     const unique = new Set<string>();
-    const count = () => (input.jobs ? unique.size : candidates.length);
     let calls = 0;
     while (
       calls < this.config.providerCallBudget &&
-      (calls < (input.jobs?.length ?? 0) ||
-        count() < this.config.candidateTargetCount) &&
+      (calls < input.jobs.length ||
+        unique.size < this.config.candidateTargetCount) &&
       states.some((state) => !state.exhausted)
     ) {
       for (const state of states) {
         if (
           state.exhausted ||
           calls >= this.config.providerCallBudget ||
-          (count() >= this.config.candidateTargetCount &&
-            (!input.jobs || state.page > 0))
+          (unique.size >= this.config.candidateTargetCount && state.page > 0)
         ) {
           continue;
         }
@@ -77,7 +65,7 @@ export class CandidateGenerator {
           ...(input.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
             ? { includeScheduledOpeningFields: true }
             : {}),
-          ...(input.jobs ? { includePrimaryType: true } : {}),
+          includePrimaryType: true,
           ...(state.nextPageToken ? { pageToken: state.nextPageToken } : {}),
         };
         accounting?.recordLogical('places');
@@ -90,14 +78,10 @@ export class CandidateGenerator {
         state.page += 1;
         state.nextPageToken = page.nextPageToken;
         state.exhausted = !page.nextPageToken;
-        const results = input.jobs
-          ? [...page.candidates].sort((left, right) =>
-              left.providerPlaceId.localeCompare(right.providerPlaceId),
-            )
-          : page.candidates;
+        const results = [...page.candidates].sort((left, right) =>
+          left.providerPlaceId.localeCompare(right.providerPlaceId),
+        );
         for (const candidate of results) {
-          if (!input.jobs && candidates.length >= this.config.candidateMaxCount)
-            break;
           const item: RawCandidate = {
             provider: candidate.provider ?? 'google-places',
             providerPlaceId: candidate.providerPlaceId,
@@ -105,12 +89,8 @@ export class CandidateGenerator {
             latitude: candidate.latitude,
             longitude: candidate.longitude,
             providerTypes: [...candidate.categories],
-            ...(input.jobs
-              ? {
-                  sourceBranch: state.mapping.includedType,
-                  primaryType: candidate.primaryType,
-                }
-              : {}),
+            sourceBranch: state.mapping.includedType,
+            primaryType: candidate.primaryType,
             sourceCategory: state.mapping.internalCategory,
             sourcePage: state.page,
             businessStatus: candidate.businessStatus,
@@ -123,14 +103,11 @@ export class CandidateGenerator {
             utcOffsetMinutes: candidate.utcOffsetMinutes,
           };
           candidates.push(item);
-          if (input.jobs) {
-            state.candidates.push(item);
-            unique.add(`${item.provider}:${item.providerPlaceId}`);
-          }
+          state.candidates.push(item);
+          unique.add(`${item.provider}:${item.providerPlaceId}`);
         }
       }
     }
-    if (!input.jobs) return candidates.slice(0, this.config.candidateMaxCount);
     const selected = new Set<string>();
     const length = Math.max(
       0,

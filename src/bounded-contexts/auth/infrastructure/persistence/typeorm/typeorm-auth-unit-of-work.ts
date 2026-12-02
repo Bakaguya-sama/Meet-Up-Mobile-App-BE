@@ -1,6 +1,5 @@
 import { preferenceTransaction } from '../../../../../infrastructure/database/typeorm/preference-transaction';
-import { Injectable, Optional } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable } from '@nestjs/common';
 import { DataSource, QueryFailedError } from 'typeorm';
 import type {
   AuthTransaction,
@@ -15,10 +14,7 @@ import { TypeOrmAuditLogStore } from './typeorm-audit-log-store';
 
 @Injectable()
 export class TypeOrmAuthUnitOfWork implements AuthUnitOfWork {
-  constructor(
-    private readonly dataSource: DataSource,
-    @Optional() private readonly config?: ConfigService,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   async run<T>(work: (transaction: AuthTransaction) => Promise<T>): Promise<T> {
     try {
@@ -26,10 +22,7 @@ export class TypeOrmAuthUnitOfWork implements AuthUnitOfWork {
         work({
           accounts: new TypeOrmUserAccountRepository(manager),
           sessions: new TypeOrmUserSessionRepository(manager),
-          preferences: new TypeOrmUserPreferenceRepository(
-            manager,
-            this.config?.get<boolean>('recommendationE1.taxonomy') === true,
-          ),
+          preferences: new TypeOrmUserPreferenceRepository(manager),
           oauthIdentities: new TypeOrmOAuthIdentityRepository(manager),
           auditLogs: new TypeOrmAuditLogStore(manager),
         });

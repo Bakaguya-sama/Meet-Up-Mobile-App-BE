@@ -21,8 +21,48 @@ describe('recommendation request validation', () => {
     ).toMatchObject({
       meetupId: 'bbbbbbbb-0000-4000-8000-000000000002',
       requiredCategories: ['cafe', 'restaurant'],
+      payloadHash:
+        '54b0f1519bcd03e04bf39c9a5f28c3b51ffd90524dda2e65a2a3bcb089faf1cf',
     });
   });
+  it('keeps the historical group payload hash and rejects mixed input', () => {
+    const group = {
+      ...request,
+      categoryMode: 'group_preferences' as const,
+      filters: { openingFilter: 'ANY' as const, radiusMeters: 10_000 },
+    };
+    expect(
+      validateRecommendationRequest(
+        group,
+        'meetup',
+        RECOMMENDATION_CONFIG_DEV_V1,
+      ),
+    ).toMatchObject({
+      payloadHash:
+        'ba21f5d01a756b9fd303c5a79771b209384b4d3db7f5e7171c23837e2b7426c4',
+    });
+    expect(() =>
+      validateRecommendationRequest(
+        { ...group, filters: request.filters },
+        'meetup',
+        RECOMMENDATION_CONFIG_DEV_V1,
+      ),
+    ).toThrow('Categories are required only in legacy mode');
+  });
+
+  it.each(['bar', 'cafe', 'movie_theater', 'park', 'restaurant'])(
+    'keeps %s as an accepted legacy code',
+    (code) => {
+      expect(
+        validateRecommendationRequest(
+          { ...request, filters: { ...request.filters, categories: [code] } },
+          'meetup',
+          RECOMMENDATION_CONFIG_DEV_V1,
+        ),
+      ).toMatchObject({ requiredCategories: [code] });
+    },
+  );
+
   it('accepts scheduled opening as a versioned request policy', () => {
     expect(
       validateRecommendationRequest(

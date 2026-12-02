@@ -383,7 +383,9 @@ export interface SuggestMeetupPreferencesResponse {
   effectivePreferences: MeetupPreferenceInput[];
   budgetVnd: number | null;
   budgetAction: 'keep' | 'set' | 'clear';
-  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
+  maxTravelSeconds?: number | null;
+  travelLimitAction?: 'keep' | 'set' | 'clear';
+  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'travel_limit' | 'unsupported';
   saved: false;
   availableTags: Array<{ activityTagId: number; tagCode: string; displayName: string; parentActivityTagId?: number }>;
   transcript?: string;
@@ -468,9 +470,12 @@ interface RecommendationRunFilters {
   radiusMeters: number;
 }
 
+export type LegacyRecommendationCategory =
+  'restaurant' | 'cafe' | 'movie_theater' | 'park' | 'bar';
+
 export interface LegacyRecommendationRunRequest extends RecommendationRunRequestBase {
   categoryMode?: never;
-  filters: RecommendationRunFilters & { categories: string[] };
+  filters: RecommendationRunFilters & { categories: LegacyRecommendationCategory[] };
 }
 
 export interface GroupPreferenceRecommendationRunRequest extends RecommendationRunRequestBase {
@@ -478,6 +483,10 @@ export interface GroupPreferenceRecommendationRunRequest extends RecommendationR
   filters: RecommendationRunFilters & { categories?: never };
 }
 
+/**
+ * The two request shapes select where search groups come from.
+ * Both request shapes use the current taxonomy after the groups are selected.
+ */
 export type CreateRecommendationRunRequest = LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest;
 
 export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }

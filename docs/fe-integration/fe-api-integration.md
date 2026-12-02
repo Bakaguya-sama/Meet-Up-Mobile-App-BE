@@ -100,20 +100,43 @@ Nguồn chuẩn: 14 file controller, 16 controller class, 73 HTTP route decorato
 | 52 | Invite link | Preview | `GET /api/v1/meetup-invites/:token/preview` | Public | opaque token path | `200 MeetupInvitePreviewResponse` | `404/429` | Không trả participant/location |
 | 53 | Invite link | Accept | `POST /api/v1/meetup-invites/:token/accept` | Bearer user | opaque token | `200 AcceptMeetupInviteResponse` | `404/429` | Join bằng link |
 
-### E1 pilot — màn hình sở thích nhiều nhóm
+### Catalog sở thích
 
-- Dùng `GET /api/v1/auth/activity-tags` hiện có. Tag con trả `parentActivityTagId`, và tag có thể trả `aliases`. Catalog có public cache 300 giây. FE dựng tối đa hai tầng, dùng ID của backend cho cả input tay và AI. Chỉ hiện lựa chọn đang bật.
-- Cho chọn nhiều nhóm và nhiều mục con ngay trong một màn hình. Mở nhóm cha chỉ để điều hướng. Nếu chọn rõ nhóm cha, FE lưu ID đó như một sở thích chung. Nếu chọn nhiều nhánh con, FE gửi từng ID con trong mảng PUT `preferences` hiện có. Mỗi ID duy nhất và có level riêng.
-- Organizer nhập sở thích qua cùng PUT với participant. Trong chế độ nhóm, organizer bấm chạy mà không chọn thay cả nhóm. Request pilot có `categoryMode: "group_preferences"` và `filters` chỉ có openingFilter/radiusMeters. Client legacy tiếp tục gửi `filters.categories`. FE bật luồng mới theo cấu hình triển khai tương ứng với flag backend `RECOMMENDATION_E1_TAXONOMY_ENABLED`. API hiện không có endpoint capability riêng. Sự xuất hiện của tag chỉ cho biết tag đó nằm trong catalog đang trả về. Khi nhận `409 CATEGORY_MODE_UNAVAILABLE`, giữ lựa chọn đã nhập và dùng luồng legacy theo cấu hình triển khai. Gửi cả mode và `filters.categories` trả `400 INVALID_RECOMMENDATION_REQUEST`. Dùng key mới khi đổi payload. Exact retry giữ key; khi tắt flag, GET và exact retry run pilot đã tạo vẫn hoạt động.
-- AI trả cùng dạng đề xuất ID. Hiển thị đúng nhánh cha/con và cho thêm, sửa hoặc bỏ nhiều mục trước PUT. Khi catalog đổi hoặc draft stale, làm mới catalog/draft. Vòng khóa chặn ghi mới. Retry receipt gần nhất vẫn theo contract hiện hành.
-- PUT chấp nhận `maxTravelSeconds?: number | null` dạng số nguyên **1–10.800 giây** (biên pilot). FE nhập phút, chuyển sang giây. Omit giữ, null xóa; xác nhận xóa trả null, GET sau đó có thể omit. Vòng LOCKED trả `409 PREFERENCE_COLLECTION_CLOSED`. Đọc của chính actor qua GET preference, detail và summary. Organizer có cùng quyền với participant. AI Suggest hiện chưa đề xuất ngưỡng. FE có thể cho participant nhập tay khi review rồi gửi trường này cùng PUT xác nhận. Trong pilot, ngưỡng được đo shadow và ranking trả về giữ baseline.
+- Tải `GET /api/v1/auth/activity-tags` khi mở form và làm mới sau khi cập nhật backend hoặc hết cache public 300 giây. API trả tag active và chỉ trả tag con nếu cha active. Dựng tối đa hai tầng bằng `parentActivityTagId`, dùng ID cho nhập tay và review AI. Mở nhóm cha chỉ để điều hướng. Người dùng có thể chọn nhiều cha/con, mỗi ID một lần và có level riêng.
+- AI và PUT dùng cùng catalog của Auth. Nếu catalog đổi và backend trả `PREFERENCE_DRAFT_STALE`, tải lại catalog/preference rồi tạo draft mới khi còn COLLECTING. Exact replay của lần xác nhận AI gần nhất tiếp tục dùng payload cũ.
+- PUT nhận `maxTravelSeconds?: number | null` dạng số nguyên 1–10.800 giây. Omit giữ, null xóa. Khi xóa, PUT trả null, GET sau đó có thể omit. Vòng LOCKED trả `409 PREFERENCE_COLLECTION_CLOSED` cho lần ghi mới. Chỉ actor đọc ngưỡng của mình. Ngưỡng được đo shadow khi bật config E1b, ranking trả về tiếp tục dùng baseline về thời gian di chuyển.
+
+#### Review ngưỡng do AI đề xuất
+
+`POST .../preferences/suggest` vẫn dùng `schemaVersion: 2`. Hai trường additive `maxTravelSeconds` và `travelLimitAction` có thể vắng khi nói chuyện với backend cũ. `maxTravelSeconds` là giá trị hiệu lực đang hiển thị trong draft, kể cả khi action là `keep`. FE dùng `confirmation` khi `readyToConfirm=true` và gửi nguyên mảng preferences, AI ID và revision. Cho participant sửa giây hoặc xóa trước PUT.
+
+| Thao tác khi review | `confirmation.maxTravelSeconds` |
+|---|---|
+| Giữ ngưỡng đã lưu | Bỏ trường |
+| Đặt 30 phút một chiều | `1800` |
+| Xóa ngưỡng | `null` |
+
+`clarification: travel_limit` yêu cầu làm rõ một mức tối đa một chiều. Có thể tiếp tục bằng text/audio hoặc nhập thủ công. Một lượt chỉ sửa category hoặc ngân sách giữ đề xuất ngưỡng đang review. Chỉ hiển thị confirmation khi server trả proposal. Khi vòng khóa, PUT mới trả `409 PREFERENCE_COLLECTION_CLOSED`. Nếu draft stale sau reopen, tạo draft mới. Retry confirmation đã commit dùng đúng payload đã review, bao gồm giá trị, `null` hoặc omit như lần đầu.
+
+#### Hai cách tạo recommendation run
+
+| Request | Nhóm lấy từ đâu |
+|---|---|
+| Omit `categoryMode`, gửi `filters.categories` | Nhóm organizer yêu cầu. Mã legacy gồm `restaurant`, `cafe`, `movie_theater`, `park`, `bar`. |
+| `categoryMode: "group_preferences"`, omit `filters.categories` | Snapshot preference của các participant accepted. Organizer có trọng số như các participant khác. |
+
+Ví dụ legacy: `{"topK":3,"filters":{"categories":["restaurant"],"openingFilter":"ANY","radiusMeters":1000}}`.
+
+Ví dụ theo nhóm: `{"topK":3,"categoryMode":"group_preferences","filters":{"openingFilter":"ANY","radiusMeters":1000}}`.
+
+Cả hai dùng taxonomy hiện hành sau bước chọn nhóm. Legacy tiếp tục tìm trong các nhóm đã gửi. Ứng viên loại khác hoặc không xác định có thể bị loại dù xuất hiện trong kết quả query, vì vậy kết quả mới có thể khác. Gửi cả mode và categories trả `400 INVALID_RECOMMENDATION_REQUEST`. Group mode luôn khả dụng; FE không cần cờ taxonomy. Gửi lại cùng key và payload khi retry run cũ. Dùng key mới cho request có thay đổi. `providerMappingVersion` cho biết mapping lúc tạo run. Trong môi trường còn gọi backend cũ, giữ xử lý `409 CATEGORY_MODE_UNAVAILABLE` theo contract của backend đó.
 
 ## 6. Recommendations và favorites
 
 | STT | Nhóm | Tên | Method + Endpoint | Auth | Input | Response | Error | Mục đích |
 |---|---|---|---|---|---|---|---|---|
 | 54 | Recommendation | Candidate search | `POST /api/v1/meetups/:meetupId/recommendations/candidates` | Bearer organizer active | meetupId UUID; không body | `200 CandidateSearchResponse` | `400 – RECOMMENDATION_INSUFFICIENT_LOCATIONS`<br>`403`<br>`503 – PLACE_SEARCH_UNAVAILABLE` | Candidate-only search quanh center server |
-| 55 | Recommendation | Create run | `POST /api/v1/meetups/:meetupId/recommendation-runs` | Bearer organizer | **Header:** `Idempotency-Key?:UUID`<br>**Body:** `topK`1..5; filters opening enum, radius 1..10000; legacy categories 1..3 hoặc pilot mode như trên<br>Type: `CreateRecommendationRunRequest` | `200 RecommendationRunResponse` | `409 – IDEMPOTENCY_KEY_REUSED/PREFERENCE_COLLECTION_CLOSED/CATEGORY_MODE_UNAVAILABLE`<br>`422 – NO_ELIGIBLE_CANDIDATES/NO_ROUTABLE_CANDIDATES`<br>`503 – provider` | Tạo run đồng bộ, retry đọc trạng thái cùng run |
+| 55 | Recommendation | Create run | `POST /api/v1/meetups/:meetupId/recommendation-runs` | Bearer organizer | **Header:** `Idempotency-Key?:UUID`<br>**Body:** `topK`1..5; filters opening enum, radius 1..10000; legacy categories 1..3 hoặc group mode như trên<br>Type: `CreateRecommendationRunRequest` | `200 RecommendationRunResponse` | `400 – INVALID_RECOMMENDATION_REQUEST`<br>`409 – IDEMPOTENCY_KEY_REUSED/PREFERENCE_COLLECTION_CLOSED`<br>`422 – NO_ELIGIBLE_CANDIDATES/NO_ROUTABLE_CANDIDATES`<br>`503 – provider` | Tạo run đồng bộ, retry đọc trạng thái cùng run |
 | 55a | Preference round | Reopen | `POST /api/v1/meetups/:meetupId/preference-collection/reopen` | Bearer organizer | `ReopenPreferenceCollectionRequest` | `200 ReopenPreferenceCollectionResponse` | `403 – MEETUP_FORBIDDEN`<br>`409 – RECOMMENDATION_RUN_IN_PROGRESS/PREFERENCE_ROUND_MISMATCH/MEETUP_NOT_EDITABLE` | Gửi lại cùng expected round khi retry |
 | 56 | Recommendation | Get run | `GET /api/v1/meetups/:meetupId/recommendation-runs/:runId` | Bearer accepted | UUID params | `200 RecommendationRunResponse` | `403 – RECOMMENDATION_RUN_FORBIDDEN`<br>`404 – RECOMMENDATION_RUN_NOT_FOUND` | Viewer-aware snapshot; check contextStatus |
 | 57 | Recommendation | Record impression | `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/impressions` | Bearer accepted | `RecordRecommendationImpressionRequest` | `200 RecommendationEventReceiptResponse` | `404 – candidate/run`<br>`409 – RECOMMENDATION_EVENT_ID_REUSED` | Gửi khi card thực sự render |

@@ -92,9 +92,23 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
       maximum: 2147483647,
     },
     budgetAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
+    maxTravelSeconds: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 10800,
+      nullable: true,
+    },
+    travelLimitAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
     clarification: {
       type: 'string',
-      enum: ['none', 'activity', 'budget', 'budget_scope', 'unsupported'],
+      enum: [
+        'none',
+        'activity',
+        'budget',
+        'budget_scope',
+        'travel_limit',
+        'unsupported',
+      ],
     },
     transcript: {
       type: 'string',

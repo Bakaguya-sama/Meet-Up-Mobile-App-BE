@@ -1,4 +1,4 @@
-import { matchGroupPreferences } from './group-category-plan';
+import { matchGroupPreferences } from './group-taxonomy';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { EligibleCandidate } from './candidate-filter';
 import type { MemberFeatureInput } from './member-utility.service';

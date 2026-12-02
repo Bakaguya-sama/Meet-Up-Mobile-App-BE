@@ -19,7 +19,4 @@ export class ActivityTagEntity {
 
   @Column('text', { array: true, default: '{}' })
   aliases: string[];
-
-  @Column('boolean', { name: 'e1_only', default: false })
-  e1Only: boolean;
 }

@@ -146,7 +146,6 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
-  RECOMMENDATION_E1_TAXONOMY_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_PROVIDER_BUDGET_ENABLED: Joi.boolean()
     .truthy('true')

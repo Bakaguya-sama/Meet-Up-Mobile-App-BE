@@ -134,7 +134,6 @@
     code varchar(50) [not null, unique] // stable product code
     parent_activity_tag_id smallint [ref: > activity_tags.id, note: 'Nullable, two-tier catalog']
     aliases text[] [not null, note: 'Optional Vietnamese catalog hints']
-    e1_only boolean [not null, default: false]
     display_name varchar(100) [not null]
     is_active boolean [not null, default: true]
   }

@@ -1363,20 +1363,52 @@ Quyết định ngày 01/12/2026 thay quy tắc tại 8.1.1 về chỉnh prefere
 
 ### 8.3. E1 — Taxonomy và ngưỡng di chuyển cá nhân
 
-**E1a: taxonomy.**
+**E1a: taxonomy, lựa chọn cá nhân nhiều mức và tìm ứng viên theo nhóm.**
 
-1. [ ] Xác định category sản phẩm và mapping nhiều-nhiều từ Google `types`/`primaryType`; tách source query, category sản phẩm và đặc tính `OUTDOOR/INDOOR/UNKNOWN`, food applicability. Kiểm chứng các trường `coffee_shop`, `cafe`, loại restaurant cụ thể; không mặc định mọi loại shopping/sport đều thích hợp meetup.
-2. [ ] Thiết kế precedence và union khi một place xuất hiện từ nhiều query, dedup canonical ID, unknown/ambiguous mapping; bump mapping version và snapshot provenance được phép. Source query không tự là bằng chứng cho mọi đặc tính.
-3. [ ] Kiểm thử matrix type/multiple/unknown/duplicate và review thủ công mẫu phân tầng được phép. Nếu mở category mới, cập nhật catalog preference/API, validator, generator, hợp đồng FE và đo tác động call budget; không âm thầm thay phạm vi category cũ.
+Quyết định thiết kế: organizer dùng cùng màn hình preference và có cùng trọng số với participant. Organizer vẫn khởi chạy, reopen và chốt. Trong chế độ mới, engine lập kế hoạch tìm từ snapshot của tất cả participant accepted. Client cũ giữ semantics filter hiện tại. Phạm vi E1a gồm tăng độ phủ trong nhóm hiện có và thêm nhóm địa điểm mới vào chế độ thử nghiệm.
+
+1. [x] Dùng 1.000 records Nearby Search và Google Places Table A để chọn shortlist. Thử truy xuất sâu hơn cho Ăn uống/Cà phê, thêm Trung tâm thương mại và nhóm Tráng miệng vào shortlist pilot. Văn hóa và Vui chơi trong nhà vào bản thử nghiệm bằng fixture và cần mẫu Text Search mục tiêu trước khi mở rộng. Xem Doc 22 để biết mẫu số và các loại cụ thể.
+2. [x] Tái sử dụng catalog activity tag với ID ổn định và metadata nhóm cha tùy chọn. Mỗi participant có thể chọn nhiều cha và nhiều con qua PUT hiện tại. Mở nhóm trên FE chỉ điều hướng. Nếu cha và con đều được lưu, dùng lựa chọn cụ thể nhất khớp candidate trên nhánh đó và không cộng lặp. Một người chỉ tính một lần khi đếm mức quan tâm theo nhóm cha.
+3. [x] Bổ sung chế độ tạo run đề xuất `categoryMode: group_preferences` phía sau flag mặc định tắt. Nhận `topK`, bán kính và opening filter như hiện tại. Lập kế hoạch từ preference snapshot đã khóa, không dựa vào vai trò organizer. Chế độ legacy giữ `filters.categories` và semantics ANY/OR.
+4. [x] Xếp nhóm theo số participant có tín hiệu dương khác nhau, ưu tiên số người chọn `high` khi hòa rồi dùng thứ tự catalog ổn định. Dành một lượt đầu cho mỗi nhóm trong giới hạn. Lượt dự phòng ưu tiên nhánh con có ủng hộ trước khi phân trang thêm. `avoid` chỉ tác động cá nhân và không veto nhóm. Định nghĩa fallback product versioned khi thiếu tín hiệu, giữ cap E0, hậu kiểm và dedup canonical ID.
+5. [x] Tách hướng nhóm/nhánh -> truy vấn khỏi hướng provider types/primaryType -> category/tag/thuộc tính. Giữ provenance nhóm/nhánh/page và precedence có bằng chứng. Không dùng source query làm bằng chứng duy nhất. Missing/conflict dùng UNKNOWN khi chưa có chủ trương rõ. Exposure/food applicability chuẩn bị cho E4/E2.
+6. [x] Dùng cùng catalog đang hoạt động cho nhập tay và AI. AI tiếp tục đề xuất nhiều thao tác theo activityTagId, giữ lựa chọn không được nhắc tới, cho phép proposal mức cha nếu câu đủ rõ ở mức đó. Dùng alias và quan hệ cha/con trong prompt. Xác thực bằng chứng và catalog version ở mỗi lượt và khi confirm. Giữ latest receipt replay và khóa vòng.
+7. [x] Đo synthetic baseline/pilot cùng bán kính, cap và input. Test nhánh cha/con, multiple selection, scope nhóm, duplicate, thiếu/conflict, nhánh bị tắt, catalog cũ, FE/API cũ, swap organizer, replay và flags. Report unique/eligible/routable, độ phủ nhóm, nhánh chưa tìm do cap, top-K, logical calls, HTTP attempts và Routes elements. Thu bổ sung có mục tiêu khi có phạm vi được duyệt, ghi N/A phần live còn thiếu.
 
 **E1b: `maxTravelSeconds`.**
 
-1. [ ] Chốt ngữ nghĩa là giới hạn mềm theo meetup/mỗi người, đơn vị giây, miền giá trị hợp lệ và hành vi PUT omit/clear; không đồng nhất với `tauSeconds`. Thiết kế nullable API, persistence/migration append-only, public reader port, permission và FE; thay đổi preference làm context stale theo contract. Không cho organizer xem giá trị người khác.
-2. [ ] Mang giá trị qua context, feature, snapshot hợp lệ và replay. ETA vẫn là route thực, không tạo ETA giả. Tính thử `overrun=max(0, ETA−limit)/limit` khi limit hợp lệ; thiếu là UNKNOWN, không phạt. Chốt hàm penalty có bound, weight và version dựa trên đánh giá; không hard filter.
-3. [ ] Tách shared closing penalty khỏi personal adjustments trước khi thay ranker: nhánh `min-sum`/`min-max` hiện lấy chênh lệch utility của member đầu tiên, không được diễn giải đó là penalty chung sau khi có adjustment cá nhân. Đặc tả rõ từng strategy dùng tín hiệu nào; không tuyên bố fair-pareto bảo đảm least-misery.
-4. [ ] Shadow baseline và phương án penalty; chỉ nghiên cứu fairness guardrail/relax có version nếu cần. Đo tỷ lệ member vượt, max và tổng phút vượt, ETA trung bình, least-misery, top-K movement và coverage theo nhóm; tất cả vượt ngưỡng vẫn trả lựa chọn nếu có route hợp lệ.
+1. [x] Chốt ngữ nghĩa là giới hạn mềm theo meetup/mỗi người, đơn vị giây, miền giá trị hợp lệ và hành vi PUT omit/clear; không đồng nhất với `tauSeconds`. Thiết kế nullable API, persistence/migration append-only, public reader port, permission và FE; vòng LOCKED chặn cả thêm mới và cập nhật. Reopen cho phép sửa ở vòng mới. Organizer chỉ xem ngưỡng của mình.
+2. [x] Mang giá trị qua context, feature, snapshot hợp lệ và replay. ETA vẫn là route thực, không tạo ETA giả. Tính thử `overrun=max(0, ETA−limit)/limit` khi limit hợp lệ; thiếu là UNKNOWN, không phạt. Chốt hàm penalty có bound, weight và version dựa trên đánh giá; không hard filter.
+3. [x] Tách shared closing penalty khỏi personal adjustments trước khi thay ranker: nhánh `min-sum`/`min-max` hiện lấy chênh lệch utility của member đầu tiên, không được diễn giải đó là penalty chung sau khi có adjustment cá nhân. Đặc tả rõ từng strategy dùng tín hiệu nào; không tuyên bố fair-pareto bảo đảm least-misery.
+4. [x] Shadow baseline và phương án penalty; chỉ nghiên cứu fairness guardrail/relax có version nếu cần. Đo tỷ lệ member vượt, max và tổng phút vượt, ETA trung bình, least-misery, top-K movement và coverage theo nhóm; tất cả vượt ngưỡng vẫn trả lựa chọn nếu có route hợp lệ.
 
 **Exit gate E1:** mapping fixture, migration/API/context, actor-only projection và old-client compatibility pass; null, biên hợp lệ, clear, mọi người vượt, route lỗi, concurrency và replay version cũ pass. Ranker không nhầm personal/shared penalty; report shadow phân đoạn và trade-off. Rollout chỉ khi thresholds/approval E0 đạt; nếu chưa có dữ liệu thật giữ flag tắt, không chặn công việc độc lập.
+
+Các checkbox trên ghi nhận bằng chứng kỹ thuật từ synthetic fixture. Phần rollout là gate riêng và hiện còn mở. Xem hướng dẫn tái lập trong tài liệu đánh giá offline. Các flag taxonomy thuộc cấu hình lịch sử trước Mục 8.3.2. Biên 1–10.800 giây và weight 0,10 là quyết định pilot. Giữ phần phê duyệt production, Text Search/Gemini live và billing ở trạng thái mở.
+
+#### 8.3.1. Bổ sung độ phủ taxonomy và AI Suggest ngưỡng di chuyển
+
+- [x] Mở rộng mapping nhận diện theo shortlist có căn cứ từ Google Places, collector và thống kê Nearby được phép dùng. Giữ catalog sản phẩm ổn định. Đo UNKNOWN và coverage trước/sau.
+- [x] Thử truy vấn biến thể trong cap E0. So sánh E1a hiện tại, chỉ đổi phân loại và phân loại kèm truy vấn bổ sung trên cùng fixture. Giữ snapshot/replay và rollback độc lập với AI.
+- [x] Cho AI Suggest đề xuất ngưỡng một chiều cá nhân qua draft hiện có. Model diễn giải ngôn ngữ tự nhiên. Backend kiểm tra schema, giá trị và evidence. Participant review rồi lưu qua PUT với omit/giây/null. Giữ compatibility, actor-only, khóa vòng, latest receipt và ranking shadow.
+- [x] Đồng bộ OpenAPI, Doc 12, Doc 22 và hai file FE integration theo contract sau khi triển khai. Bàn giao fixture, test và báo cáo với mẫu số. Ghi N/A cho live/billing chưa xác minh.
+
+Gate kỹ thuật đã qua trên fixture. AI xác nhận và replay qua PostgreSQL/Redis Docker, kể cả lượt WAV và draft từ vòng trước. Phân loại lại raw Nearby, Text Search/Gemini live, billing và phê duyệt rollout vẫn mở.
+
+Mở rộng sau fixture E1: mode `diverse` thêm 16 lựa chọn từ migration 179237. Engine lập truy vấn và chấm theo các lựa chọn này trong cap hiện có. PostgreSQL/Redis Docker xác minh catalog → PUT → Places fixture → matched tag. Độ phủ thực và rollout tiếp tục chờ bằng chứng.
+
+#### 8.3.2. Hợp nhất catalog và taxonomy
+
+- [x] Auth dùng một catalog active chung cho FE, AI Suggest và PUT; giữ ID, cha/con, alias và dữ liệu preference.
+- [x] Bỏ config rollout taxonomy. Hai shape request cũ vẫn hợp lệ. Legacy chọn nhóm từ filter của organizer; group request suy nhóm từ snapshot. Mọi run mới dùng taxonomy hiện hành sau bước chọn nhóm.
+- [x] Kiểm thử replay, idempotency sau cập nhật, catalog và draft stale, và so sánh candidate legacy trước/sau trong cap E0. Giữ shadow E1b.
+- [x] Triển khai code có thể chạy với hai cột cũ trước khi áp migration append-only bỏ `e1Only`/`diverseOnly`. Kiểm chứng rollback, đồng bộ DBML, OpenAPI, Doc 12/22 và FE integration.
+
+Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đây chỉ mô tả baseline lịch sử. Runtime hiện dùng v4, exact retry và replay giữ snapshot cũ. Deploy production còn chờ tách release code tương thích và migration drop theo workflow hiện tại.
+
+**Deploy và rollback.** Workflow hiện chạy migration trước khi thay API. Phát hành code tương thích với schema đến 179237 trước, với artifact chưa chứa migration 179238. Sau khi mọi instance cũ đã dừng, phát hành migration 179238 để bỏ hai cột rollout. Nếu cần quay về code cũ sau khi drop, chạy down trước để phục hồi cột. Down khôi phục cờ theo seed ID 20–31 và 32–47. Lưu riêng metadata tùy chỉnh nếu cần khôi phục giá trị chính xác.
+
+**Kiểm chứng.** Fixture legacy với hai participant giữ 2/4 ứng viên, dispatch 4 Routes elements so với 8 elements của quy tắc tham chiếu v1, với cùng một Places request. Fixture và lệnh chạy nằm trong [hướng dẫn đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1).
 
 ### 8.4. E2 — Budget theo người, shadow trước
 

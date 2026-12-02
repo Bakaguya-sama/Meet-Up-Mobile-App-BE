@@ -3,6 +3,7 @@ import type {
   PlaceSearchPort,
 } from '../ports/place-search.port';
 import { RECOMMENDATION_CONFIG_DEV_V1 } from '../recommendation-config';
+import { planGroupCategories } from './group-category-plan';
 import { CandidateGenerator } from './candidate-generator';
 
 class ScriptedPlaceBoundary implements PlaceSearchPort {
@@ -58,7 +59,7 @@ describe('CandidateGenerator pagination', () => {
     });
 
     const result = await generator.generate({
-      categories: ['cafe', 'bar'],
+      jobs: planGroupCategories([], 3, 4, ['bar', 'coffee']).jobs,
       openingFilter: 'OPEN_AT_REQUEST_TIME',
       center: { latitude: 10.7, longitude: 106.7 },
       radiusMeters: 1000,
@@ -66,7 +67,7 @@ describe('CandidateGenerator pagination', () => {
 
     expect(
       result.map((item) => `${item.sourceCategory}:${item.sourcePage}`),
-    ).toEqual(['bar:1', 'cafe:1', 'bar:2', 'cafe:2']);
+    ).toEqual(['bar:1', 'coffee:1', 'bar:2', 'coffee:2']);
     expect(boundary.calls.map((call) => call.pageToken ?? null)).toEqual([
       null,
       null,
@@ -84,7 +85,7 @@ describe('CandidateGenerator pagination', () => {
     );
     await expect(
       generator.generate({
-        categories: ['cafe'],
+        jobs: planGroupCategories([], 3, 4, ['coffee']).jobs,
         openingFilter: 'ANY',
         center: { latitude: 10.7, longitude: 106.7 },
         radiusMeters: 1000,
@@ -105,7 +106,7 @@ describe('CandidateGenerator pagination', () => {
     });
     await expect(
       generator.generate({
-        categories: ['cafe'],
+        jobs: planGroupCategories([], 3, 4, ['coffee']).jobs,
         openingFilter: 'ANY',
         center: { latitude: 10.7, longitude: 106.7 },
         radiusMeters: 1000,
@@ -123,7 +124,7 @@ describe('CandidateGenerator pagination', () => {
     );
 
     await generator.generate({
-      categories: ['cafe'],
+      jobs: planGroupCategories([], 3, 4, ['coffee']).jobs,
       openingFilter: 'OPEN_AT_SCHEDULED_TIME',
       center: { latitude: 10.7, longitude: 106.7 },
       radiusMeters: 1000,

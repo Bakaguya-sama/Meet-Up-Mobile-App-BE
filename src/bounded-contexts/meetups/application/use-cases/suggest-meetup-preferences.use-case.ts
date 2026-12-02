@@ -176,6 +176,8 @@ export class SuggestMeetupPreferencesUseCase {
         effectivePreferences: effective,
         budgetVnd: participant.budgetVnd ?? null,
         budgetAction: 'keep',
+        maxTravelSeconds: participant.maxTravelSeconds ?? null,
+        travelLimitAction: 'keep',
         pendingBudgetQuestion: 'none',
         hasChanges: false,
         question: 'activity',
@@ -197,7 +199,7 @@ export class SuggestMeetupPreferencesUseCase {
         saved: false as const,
         replyText:
           mode === 'manual_fallback'
-            ? 'Bạn có thể tiếp tục bằng cách chọn sở thích và ngân sách thủ công.'
+            ? 'Bạn có thể tiếp tục bằng cách nhập sở thích, ngân sách và ngưỡng di chuyển thủ công.'
             : session.draft.question === 'activity' && activeTags.length
               ? 'Bạn muốn chọn hoạt động nào? Ví dụ: ' +
                 activeTags
@@ -210,6 +212,8 @@ export class SuggestMeetupPreferencesUseCase {
         effectivePreferences: session.draft.effectivePreferences,
         budgetVnd: session.draft.budgetVnd,
         budgetAction: session.draft.budgetAction,
+        maxTravelSeconds: session.draft.maxTravelSeconds ?? null,
+        travelLimitAction: session.draft.travelLimitAction ?? ('keep' as const),
         clarification: session.draft.question,
         ...(reason ? { fallbackReason: reason } : {}),
         ...(transcript ? { transcript } : {}),
@@ -227,6 +231,10 @@ export class SuggestMeetupPreferencesUseCase {
                 preferences: session.draft.preferences,
                 ...(session.draft.budgetAction !== 'keep'
                   ? { budgetVnd: session.draft.budgetVnd }
+                  : {}),
+                ...(session.draft.travelLimitAction &&
+                session.draft.travelLimitAction !== 'keep'
+                  ? { maxTravelSeconds: session.draft.maxTravelSeconds }
                   : {}),
                 aiSuggestionId: session.id,
                 aiSuggestionRevision: session.revision,
@@ -253,8 +261,8 @@ export class SuggestMeetupPreferencesUseCase {
           promptVersion: activeTags.some(
             (tag) => tag.parentActivityTagId != null,
           )
-            ? 'v3-hierarchy'
-            : 'v2',
+            ? 'v4-travel-limit-hierarchy'
+            : 'v4-travel-limit',
         });
       } catch {
         /* best-effort measurement only */
@@ -322,6 +330,11 @@ export class SuggestMeetupPreferencesUseCase {
             'Draft is from a different preference round',
           );
         session = loaded;
+        // Drafts created before travel support retain the actor's saved value.
+        if (session.draft.travelLimitAction === undefined) {
+          session.draft.travelLimitAction = 'keep';
+          session.draft.maxTravelSeconds = participant.maxTravelSeconds ?? null;
+        }
       }
       if (session.turns >= 5 || session.clarifications >= 3) {
         session.mode = 'manual_fallback';
@@ -336,15 +349,23 @@ export class SuggestMeetupPreferencesUseCase {
         session.draft.budgetAction = 'keep';
         session.draft.pendingBudgetQuestion = 'none';
         session.draft.hasChanges =
+          session.draft.travelLimitAction !== 'keep' ||
           draftVersion(session.draft.preferences) !==
-          draftVersion(
-            (participant.preferences ?? []).map(({ activityTagId, level }) => ({
-              activityTagId,
-              level,
-            })),
-          );
-        session.draft.question = session.draft.hasChanges ? 'none' : 'activity';
-        session.mode = session.draft.hasChanges ? 'proposal' : 'clarification';
+            draftVersion(
+              (participant.preferences ?? []).map(
+                ({ activityTagId, level }) => ({
+                  activityTagId,
+                  level,
+                }),
+              ),
+            );
+        if (session.draft.question !== 'travel_limit') {
+          session.draft.question = session.draft.hasChanges
+            ? 'none'
+            : 'activity';
+        }
+        session.mode =
+          session.draft.question === 'none' ? 'proposal' : 'clarification';
         await this.sessions.save(session, lease);
         record(session.mode);
         return render(session.mode);

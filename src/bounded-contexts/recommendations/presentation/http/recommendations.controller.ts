@@ -186,7 +186,8 @@ export class RecommendationsController {
         categoryMode: {
           type: 'string',
           enum: ['group_preferences'],
-          description: 'Pilot only. Omit for legacy filters.',
+          description:
+            'Infer groups from the accepted preference snapshot. Omit to use organizer filters.',
         },
         requestId: { type: 'string', format: 'uuid' },
         topK: { type: 'integer', minimum: 1, maximum: 5 },
@@ -199,9 +200,12 @@ export class RecommendationsController {
               minItems: 1,
               maxItems: 3,
               uniqueItems: true,
-              items: { type: 'string' },
+              items: {
+                type: 'string',
+                enum: ['restaurant', 'cafe', 'movie_theater', 'park', 'bar'],
+              },
               description:
-                'Required in legacy mode, forbidden in group_preferences.',
+                'Required in legacy mode, forbidden in group_preferences. Matches actual place types using the current taxonomy.',
             },
             openingFilter: {
               type: 'string',
@@ -215,7 +219,7 @@ export class RecommendationsController {
   })
   @ApiConflictResponse({
     description:
-      'CATEGORY_MODE_UNAVAILABLE, PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
+      'PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
   })
   @ApiOkResponse({
     description:
@@ -451,7 +455,18 @@ function recommendationRunSchema(): Extract<
               nullable: true,
               properties: {
                 participantId: { type: 'string', format: 'uuid' },
-                matchedTags: { type: 'array', items: { type: 'object' } },
+                matchedTags: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['tagCode', 'level', 'weight'],
+                    properties: {
+                      tagCode: { type: 'string' },
+                      level: { type: 'string', enum: ['high', 'normal', 'avoid'] },
+                      weight: { type: 'number' },
+                    },
+                  },
+                },
                 travelUtility: { type: 'number' },
                 preferenceUtility: { type: 'number' },
                 placeQualityUtility: { type: 'number' },

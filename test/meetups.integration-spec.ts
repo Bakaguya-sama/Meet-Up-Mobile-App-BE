@@ -1,3 +1,7 @@
+import { ActivityTagEntity } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/entities/activity-tag.typeorm-entity';
+import { TypeOrmUserPreferenceRepository } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/typeorm-user-preference-repository';
+import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
+import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
 import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
 import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
 import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
@@ -59,6 +63,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       ssl: databaseUrl?.includes('sslmode=require'),
       synchronize: false,
       entities: [
+        ActivityTagEntity,
         MeetupEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
@@ -82,6 +87,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         KeepLatestPreferenceConfirmation1792340000000,
         AddActivityTaxonomy1792350000000,
         AddMeetupTravelLimit1792360000000,
+        AddDiverseActivityTags1792370000000,
+        DropTaxonomyRolloutColumns1792380000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -138,6 +145,40 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       .where("event.payload->>'meetupId' = :id", { id })
       .getMany();
 
+  it('keeps the catalog and saved tags identical before and after dropping rollout metadata', async () => {
+    const meetupId = await create();
+    const [{ id: participantId }] = await db.query(
+      'SELECT id FROM meetup_participants WHERE meetup_id = $1 AND user_id = $2', [meetupId, alice],
+    );
+    await db.query(
+      'INSERT INTO meetup_participant_preferences (meetup_participant_id, activity_tag_id, updated_at) VALUES ($1, 36, NOW())',
+      [participantId],
+    );
+    const catalog = () => new TypeOrmUserPreferenceRepository(db.manager).findActiveActivityTags();
+    const current = await catalog();
+    expect(current).toHaveLength(29);
+    expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
+    await db.undoLastMigration();
+    try {
+      expect(await catalog()).toEqual(current);
+      expect(await db.query('SELECT e1_only, diverse_only FROM activity_tags WHERE id IN (1, 20, 36) ORDER BY id')).toEqual([
+        { e1_only: false, diverse_only: false },
+        { e1_only: true, diverse_only: false },
+        { e1_only: true, diverse_only: true },
+      ]);
+    } finally {
+      await db.runMigrations();
+    }
+    expect(await catalog()).toEqual(current);
+    try {
+      expect(await db.query(
+        'SELECT activity_tag_id FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [participantId],
+      )).toEqual([{ activity_tag_id: 36 }]);
+    } finally {
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [participantId]);
+    }
+  });
+
   it('backfills E1 limits as null and prevents lossy schema rollback', async () => {
     const meetupId = await create();
     const [{ id: participantId, max_travel_seconds: initial }] = await db.query(
@@ -185,6 +226,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // rollout columns
+    await db.undoLastMigration(); // diverse activity tags
     await db.undoLastMigration(); // travel limit
     await db.undoLastMigration(); // taxonomy
     await db.undoLastMigration();
@@ -205,6 +248,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // rollout columns
+      await db.undoLastMigration(); // diverse activity tags
       await db.undoLastMigration(); // travel limit
       await db.undoLastMigration(); // taxonomy
       await db.undoLastMigration();

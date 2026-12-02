@@ -97,7 +97,7 @@ Track proposal-to-confirmation rate, tag-edit rate, turns to confirmation, fallb
 
 ## Database rollout
 
-Apply migrations through `1792340000000-keep-latest-preference-confirmation` with `npm run migration:run` before deploying. Existing clients may omit budget. See the rollout and rollback steps in Doc 13 section 8.1.2. Migration 179234 keeps the receipt for participants with exactly one legacy receipt. Legacy receipts have no reliable commit order, so participants with multiple old receipts use GET to reconcile current state or start a new draft. Rollback restores the receipt table from the one remaining receipt per participant.
+The preference-round baseline ends with migration 179234. E1 adds migrations 179235–179238. Follow the [two-release deployment and rollback steps](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy). Existing clients may omit budget. See the rollout and rollback steps in Doc 13 section 8.1.2. Migration 179234 keeps the receipt for participants with exactly one legacy receipt. Legacy receipts have no reliable commit order, so participants with multiple old receipts use GET to reconcile current state or start a new draft. Rollback restores the receipt table from the one remaining receipt per participant.
 
 ## Recommendation improvement plan and observed Google sample (2026-11-27)
 
@@ -113,7 +113,7 @@ Redis admits one request in flight per actor and up to eight concurrent audio pa
 
 The HTTP suite uses the real PostgreSQL and Redis adapters plus a controlled suggestion provider. It covers SQL rollback, pre-commit Redis failure, simultaneous PUT, receipt replay after draft deletion, preference/profile/membership freshness and vote/finalize contention. The Redis suite covers actor and audio capacity, session expiry, and release fencing. Run the relevant suites with dedicated test URLs `PREFERENCE_TEST_DATABASE_URL` and `PREFERENCE_TEST_REDIS_URL`.
 
-`node -r dotenv/config -r ts-node/register src/scripts/preference-ai-benchmark.ts` validates two synthetic Vietnamese WAV fixtures and lists the planned scope without provider calls. Add `--live` to run Gemini. The 15 scenarios cover 17 planned turns, two audio turns, and two multi-turn scenarios. Audio was synthesized with eSpeak NG from the adjoining transcripts using the Northern and Southern Vietnamese voices. Fixture text is synthetic. Live results report attempted and planned denominators, outcome classes and model/prompt version. This small dataset measures regression behavior and does not establish product quality.
+`node -r dotenv/config -r ts-node/register src/scripts/preference-ai-benchmark.ts` validates two synthetic Vietnamese WAV fixtures and lists the planned scope without provider calls. Add `--live` to run Gemini. The updated benchmark covers 24 scenarios, 29 planned turns, three audio turns over two WAV files, and three multi-turn scenarios. Audio was synthesized with eSpeak NG from the adjoining transcripts using the Northern and Southern Vietnamese voices. Fixture text is synthetic. Live results report attempted and planned denominators, outcome classes and model/prompt version. This small dataset measures regression behavior and does not establish product quality.
 
 The live sample on 01/12/2026 with `gemini-2.5-flash-lite` and prompt `v2` matched 7/17 turn labels. Both turns of the text correction passed. The two audio turns returned one rate limit and one invalid extraction. Provider rate limits affected nine turns overall. Keep the default AI flag off until the team has evidence supporting rollout.
 
@@ -125,3 +125,27 @@ The API closes preference and budget writes when a recommendation run starts. Th
 ## E0 evidence scope
 
 The Nearby Search sample provides exploratory counts only. The E0 fixture runs the engine’s Text Search and Routes adapters against a controlled HTTP server and keeps the runtime field mask. It records logical requests and dispatched attempts/elements separately. Raw Google sample data is excluded from the E0 runtime, fixtures and exports. See the [E0 baseline report](recommendation_e0_baseline.md) for scope, sample limitations, and live Text Search coverage and billing status.
+
+## E1a shortlist and hierarchical AI draft (pilot)
+
+The local Nearby sample contains 1,000 places from 85 requests, with 107 distinct primary types. Counts below use primary type, so they differ from totals calculated using overlapping `types`. The sample informs the shortlist. Text Search coverage, SKU and local availability need their own evidence. [Google Places Table A](https://developers.google.com/maps/documentation/places/web-service/place-types#table-a) · [Text Search includedType](https://developers.google.com/maps/documentation/places/web-service/text-search#includedtype)
+
+| Product choice | Provider types to try | Local primary-type count | E1 disposition |
+|---|---|---:|---|
+| Cà phê | `coffee_shop`, `cafe` | 147, 22 | Broaden retrieval in the existing group and match `coffee`. |
+| Ăn uống → Quán mì / Quán lẩu / Nhà hàng gia đình | `noodle_shop`, `hot_pot_restaurant`, `family_restaurant` | 26, 14, 28 | Implement selectable children under `food`. Evaluate fallback to broad `restaurant`. |
+| Trung tâm thương mại | `shopping_mall` | 10 | Add a pilot retrieval group and reuse existing `mall` preference. |
+| Tráng miệng → Kem / Tiệm bánh | `ice_cream_shop`, `bakery`, optionally `dessert_shop` | 14, 4, 0 observed | Add a pilot group with bounded, targeted evaluation. |
+| Văn hóa → Bảo tàng / Phòng tranh | `museum`, `art_gallery` | 2 museums, 11 art galleries | Use synthetic fixtures first and sample specific areas before promotion. |
+| Vui chơi trong nhà → Bowling / Karaoke | `bowling_alley`, `karaoke` | 1, 0 observed | Use synthetic fixtures first and collect targeted Text Search evidence if approved. |
+
+Keep existing cinema, park and bar choices. Prioritize categories with a clear meetup use case. A type missing from this sample can be added to a synthetic fixture based on the official list. A local listing count does not establish runtime eligibility or justify more calls. Reuse the current collector when targeted sampling is approved. Extend its type/area/request cap options only if needed.
+
+Auth returns a single active catalog. A child tag is available while both the child and its parent are active. When active children exist, Gemini uses prompt `v4-travel-limit-hierarchy` with IDs, labels, aliases and parent IDs. The plain catalog uses `v4-travel-limit`. The public response remains schemaVersion 2 with additive fields. Manual pickers and AI use the same active `activityTagId` values. AI can propose multiple parents and children in one turn, retains untouched choices, and uses the child's tag when the sentence supports a specific choice. For broad input such as “muốn đi ăn”, proposing the parent is valid. Review and PUT remain mandatory. Catalog deactivation invalidates an uncommitted affected draft. Suggestion and confirmation telemetry record tag counts and whether the submitted tags were edited, without individual tag IDs or travel limits. Exact replay of the latest committed receipt keeps its existing behavior.
+
+AI Suggest đề xuất tag, ngân sách và ngưỡng đi một chiều của actor. Model nhận draft hiện tại và trả thao tác `keep/set/clear` với số giây hoặc null. Domain kiểm tra schema, miền 1–10800 giây và evidence trong lời nói hoặc transcript khi đặt/xóa. Kiểm tra evidence xác nhận trích dẫn có trong lượt đó. User review ngữ nghĩa trước khi lưu.
+Draft chưa có trường travel giữ ngưỡng đã lưu của actor khi tiếp tục phiên. Lượt chỉ sửa tag hoặc budget giữ thao tác travel trước đó. Suggest schemaVersion 2 thêm `maxTravelSeconds`, `travelLimitAction` và clarification `travel_limit`. PUT vẫn dùng omit để giữ, số giây để đặt và null để xóa. Receipt giữ payload hash và response đã commit. AI dùng config hiện tại và mặc định tắt. Shadow E1b chạy theo flag riêng. [Contract FE](fe-integration/fe-api-integration.md#review-ngưỡng-do-ai-đề-xuất) [Kế hoạch và gate](13_implementation_plan.md#831-bổ-sung-độ-phủ-taxonomy-và-ai-suggest-ngưỡng-di-chuyển)
+
+Migration 179237 mở rộng catalog diverse thêm 16 activity tags. AI vẫn lấy danh mục đang active từ Auth và dùng chung activityTagId với nhập tay.
+
+Doc 13 Mục 8.3.2 bỏ metadata rollout của activity tags. Draft chưa commit có thể stale nếu catalog active thực sự đổi. Chuyển schema bằng migration 179238 với cùng một catalog trả về giữ nguyên catalog fingerprint; exact replay của latest receipt và hợp đồng `maxTravelSeconds` giữ hành vi hiện tại. [Hợp nhất và deploy](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy)

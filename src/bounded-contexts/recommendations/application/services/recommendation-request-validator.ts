@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { CreateRecommendationRunRequest } from '../dto/recommendation-run.dto';
+import { LEGACY_CATEGORY_GROUPS } from './group-taxonomy';
 import type { RecommendationConfig } from '../recommendation-config';
 
 export interface ValidatedRecommendationRequest {
@@ -18,7 +19,6 @@ export function validateRecommendationRequest(
   input: CreateRecommendationRunRequest,
   meetupId: string,
   config: RecommendationConfig,
-  groupModeEnabled = false,
 ): ValidatedRecommendationRequest {
   if (!input.requestId) {
     throw new RecommendationError(
@@ -37,12 +37,6 @@ export function validateRecommendationRequest(
     );
   }
   const groupMode = input.categoryMode === 'group_preferences';
-  if (groupMode && !groupModeEnabled) {
-    throw new RecommendationError(
-      'CATEGORY_MODE_UNAVAILABLE',
-      'Group category mode is disabled',
-    );
-  }
   if (
     groupMode
       ? input.filters.categories !== undefined
@@ -66,27 +60,11 @@ export function validateRecommendationRequest(
       'Categories must be unique and within the configured limit',
     );
   }
-  const mappings = new Map(
-    config.categoryMappings.map((mapping) => [
-      mapping.internalCategory,
-      mapping,
-    ]),
-  );
   for (const category of categories) {
-    const mapping = mappings.get(category);
-    if (!mapping) {
+    if (!Object.hasOwn(LEGACY_CATEGORY_GROUPS, category)) {
       throw new RecommendationError(
         'INVALID_RECOMMENDATION_REQUEST',
         `Category ${category} is not supported by the active provider mapping`,
-      );
-    }
-    if (
-      input.filters.openingFilter === 'OPEN_AT_REQUEST_TIME' &&
-      !mapping.supportsOpenAtRequestTime
-    ) {
-      throw new RecommendationError(
-        'UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY',
-        `Category ${category} does not support open-at-request-time filtering`,
       );
     }
   }

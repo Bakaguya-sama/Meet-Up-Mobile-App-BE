@@ -27,7 +27,6 @@ import { RouteMatrixService } from '../services/route-matrix.service';
 import { MemberUtilityService } from '../services/member-utility.service';
 import { GroupRankerService } from '../services/group-ranker.service';
 import {
-  BASELINE_FEATURE_SCHEMA,
   FeatureBuilder,
   GROUP_FEATURE_SCHEMA,
 } from '../services/feature-builder';
@@ -54,9 +53,10 @@ import { MeetupMembershipReader } from '../../../meetups/application/public/meet
 import { RecommendationObservabilityService } from '../services/recommendation-observability.service';
 
 import {
-  GROUP_TAXONOMY_VERSION,
-  planGroupCategories,
-} from '../services/group-category-plan';
+  CURRENT_TAXONOMY_VERSION,
+  LEGACY_CATEGORY_GROUPS,
+} from '../services/group-taxonomy';
+import { planGroupCategories } from '../services/group-category-plan';
 import {
   measureTravelShadow,
   TRAVEL_SHADOW_VERSION,
@@ -85,7 +85,7 @@ export class CreateRecommendationRunUseCase {
     private readonly rounds?: MeetupPreferenceRounds,
     private readonly roundService?: RecommendationRoundService,
     private readonly providerPolicy?: ProviderBudgetPolicy,
-    private readonly e1?: { taxonomy: boolean; travelShadow: boolean },
+    private readonly travelShadowEnabled = false,
   ) {}
 
   async execute(
@@ -93,12 +93,7 @@ export class CreateRecommendationRunUseCase {
     meetupId: string,
     input: CreateRecommendationRunRequest,
   ) {
-    const request = validateRecommendationRequest(
-      input,
-      meetupId,
-      this.config,
-      true,
-    );
+    const request = validateRecommendationRequest(input, meetupId, this.config);
     const contextStarted = performance.now();
     const policy = this.providerPolicy;
     const policyVersion = policy
@@ -118,14 +113,21 @@ export class CreateRecommendationRunUseCase {
       membershipKey?: string,
     ) => {
       const context = await readContext();
-      const groupPlan = request.categoryMode
-        ? planGroupCategories(
-            context.roundPreferenceSnapshot ?? [],
-            this.config.maxRequiredCategories,
-            this.config.providerCallBudget,
-          )
-        : undefined;
-      const categories = groupPlan?.groups ?? request.requiredCategories;
+      const groupPlan = planGroupCategories(
+        context.roundPreferenceSnapshot ??
+          context.members.map((member) => ({
+            participantId: member.participantId,
+            tags: member.preferences,
+          })),
+        this.config.maxRequiredCategories,
+        this.config.providerCallBudget,
+        request.categoryMode
+          ? undefined
+          : request.requiredCategories.map(
+              (category) => LEGACY_CATEGORY_GROUPS[category],
+            ),
+      );
+      const categories = groupPlan.groups;
       const createdAt = this.now();
       const requestedAt = new Date(context.requestedAt);
       const scheduledAt = new Date(context.scheduledAt);
@@ -146,16 +148,14 @@ export class CreateRecommendationRunUseCase {
             ? {
                 membershipKey,
                 preferences: context.roundPreferenceSnapshot,
-                ...(this.e1?.travelShadow && {
+                ...(this.travelShadowEnabled && {
                   travelShadowVersion: TRAVEL_SHADOW_VERSION,
                 }),
-                ...(groupPlan && {
-                  retrievalPlan: {
-                    groups: groupPlan.groups,
-                    types: groupPlan.jobs.map((job) => job.includedType),
-                    fallback: groupPlan.fallback,
-                  },
-                }),
+                retrievalPlan: {
+                  groups: groupPlan.groups,
+                  types: groupPlan.jobs.map((job) => job.includedType),
+                  fallback: groupPlan.fallback,
+                },
               }
             : undefined,
         meetupId: request.meetupId,
@@ -168,12 +168,8 @@ export class CreateRecommendationRunUseCase {
         rankingStrategy: 'fair-pareto-v1',
         algorithmVersion: 'recommendation-engine-v2',
         configVersion: this.config.version,
-        featureSchemaVersion: groupPlan
-          ? GROUP_FEATURE_SCHEMA
-          : BASELINE_FEATURE_SCHEMA,
-        providerMappingVersion: groupPlan
-          ? GROUP_TAXONOMY_VERSION
-          : this.config.providerMappingVersion,
+        featureSchemaVersion: GROUP_FEATURE_SCHEMA,
+        providerMappingVersion: CURRENT_TAXONOMY_VERSION,
         providerRequestOptionsVersion: policyVersion
           ? `${PLACE_SEARCH_REQUEST_OPTIONS_VERSION}+${policyVersion}`
           : PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
@@ -222,19 +218,10 @@ export class CreateRecommendationRunUseCase {
       },
     );
     if (observedRound) await this.roundService?.recoverActive(request.meetupId);
-    const assertGroupModeAvailable = () => {
-      if (request.categoryMode && !this.e1?.taxonomy) {
-        throw new RecommendationError(
-          'CATEGORY_MODE_UNAVAILABLE',
-          'Group category mode is disabled',
-        );
-      }
-    };
     if (
       this.rounds &&
       !(await this.store.findByRequest(request.meetupId, request.requestId))
     ) {
-      assertGroupModeAvailable();
       locations = await this.contexts.prepareLocations(
         actorId,
         request.meetupId,
@@ -251,7 +238,6 @@ export class CreateRecommendationRunUseCase {
         request.requestId,
       );
       if (existing) return { kind: 'existing', persisted: existing };
-      assertGroupModeAvailable();
       return start();
     };
     const reservation = this.rounds
@@ -325,17 +311,15 @@ export class CreateRecommendationRunUseCase {
         context: Math.round(performance.now() - contextStarted),
       },
       exclusions: {},
-      ...(groupPlan && {
-        groupPlan: {
-          fallback: groupPlan.fallback,
-          jobs: groupPlan.jobs.length,
-          omittedGroups: groupPlan.omittedGroups,
-          omittedBranches: groupPlan.omittedBranches,
-          plannedGroups: groupPlan.groups.length,
-          coveredGroups: null,
-          unknownTypeCandidates: null,
-        },
-      }),
+      groupPlan: {
+        fallback: groupPlan.fallback,
+        jobs: groupPlan.jobs.length,
+        omittedGroups: groupPlan.omittedGroups,
+        omittedBranches: groupPlan.omittedBranches,
+        plannedGroups: groupPlan.groups.length,
+        coveredGroups: null,
+        unknownTypeCandidates: null,
+      },
     };
     let stage: keyof typeof measurement.stageLatencyMs = 'places';
     let stageStarted = performance.now();
@@ -353,11 +337,10 @@ export class CreateRecommendationRunUseCase {
     try {
       const raw = await this.candidates.generate(
         {
-          categories,
           openingFilter: request.openingFilter,
           center: context.searchCenter,
           radiusMeters: request.searchRadiusMeters,
-          jobs: groupPlan?.jobs,
+          jobs: groupPlan.jobs,
         },
         accounting,
       );
@@ -368,7 +351,6 @@ export class CreateRecommendationRunUseCase {
         context.searchCenter,
         request.searchRadiusMeters,
         categories,
-        !!groupPlan,
       );
       measurement.counts.unique =
         residualOutcome.eligible.length + residualOutcome.filtered.length;
@@ -512,7 +494,7 @@ export class CreateRecommendationRunUseCase {
         routeOutcome.effectiveK,
         seed,
       );
-      if (this.e1?.travelShadow) {
+      if (this.travelShadowEnabled) {
         measurement.travelShadow = measureTravelShadow({
           features,
           ranker: this.ranker,

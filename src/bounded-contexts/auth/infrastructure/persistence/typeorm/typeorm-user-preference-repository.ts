@@ -10,10 +10,7 @@ import { UserPreferenceTagEntity } from './entities/user-preference-tag.typeorm-
 import { UserPreferenceTypeOrmMapper } from './mappers/user-preference.typeorm-mapper';
 
 export class TypeOrmUserPreferenceRepository implements UserPreferenceStorePort {
-  constructor(
-    private readonly manager: EntityManager,
-    private readonly taxonomy = false,
-  ) {}
+  constructor(private readonly manager: EntityManager) {}
 
   async findByUserId(userId: string): Promise<UserPreference | null> {
     const row = await this.manager.findOne(UserPreferenceEntity, {
@@ -47,9 +44,7 @@ export class TypeOrmUserPreferenceRepository implements UserPreferenceStorePort 
 
   async findActiveActivityTags(): Promise<ActivityTagRecord[]> {
     const rows = await this.manager.find(ActivityTagEntity, {
-      where: this.taxonomy
-        ? { isActive: true }
-        : { isActive: true, e1Only: false },
+      where: { isActive: true },
       order: { id: 'ASC' },
     });
     const activeRoots = new Set(

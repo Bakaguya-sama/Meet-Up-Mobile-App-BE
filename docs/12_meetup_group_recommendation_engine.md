@@ -2185,3 +2185,19 @@ Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer ti�
 Generator vẫn dùng `providerCallBudget` cho số trang Places logic và planner dùng `routeElementLimit` cho từng batch. Application truyền một bộ đếm riêng cho mỗi run mới vào Places và Routes. Adapter ghi từng HTTP attempt và số elements trong payload Routes. Retry và chạy lại ma trận do traffic fallback dùng cùng bộ đếm. Trường `routeElementCount` trong snapshot giữ nghĩa số elements của ma trận kết quả cuối.
 
 Policy E0 bật theo cấu hình và kiểm tra cap, concurrency, deadline trước HTTP dispatch. Run chạm giới hạn dùng lỗi provider hiện có. Nếu bật policy, run lưu suffix `+provider-budget-v1` kèm các giá trị giới hạn trong provider request options version. Replay dùng snapshot và không phát sinh attempts. Xem [báo cáo baseline và cách tái lập](recommendation_e0_baseline.md).
+
+### E1 — từ sở thích cá nhân tới kế hoạch tìm địa điểm
+
+Luồng E1a có hai hướng. Từ snapshot sở thích accepted, engine tổng hợp mức quan tâm theo nhóm cha để chọn nhóm và nhánh tìm trong ngân sách E0. Khi Places trả kết quả, engine dùng `types` và `primaryType` để chuẩn hóa, dedup và xác định tag phù hợp. Ví dụ `food` chọn nhóm Ăn uống, `food_noodles` chọn nhánh Quán mì, provider type `noodle_shop` là một bằng chứng để suy ra nhánh và khớp tag. Các mã lưu trên API là activity tag của sản phẩm.
+
+Nhóm cha đếm mỗi người tối đa một lần. Nhánh chi tiết dùng mức ưu tiên của từng người, với quy tắc cùng trọng số cho organizer và participant. Thứ tự phá hòa ổn định. Khi cùng một candidate khớp cha và con, dùng lựa chọn khớp cụ thể nhất trên nhánh. Giữ nguồn query/page để audit và backlog nhánh bỏ qua vì cap. Chế độ cũ vẫn dùng filter do organizer gửi. Chế độ nhóm được yêu cầu tường minh, chụp cùng snapshot vòng và version policy. Xem [Doc 13 Mục 8.3](13_implementation_plan.md#83-e1--taxonomy-và-ngưỡng-di-chuyển-cá-nhân).
+
+E1b đưa ngưỡng cá nhân vào snapshot. Flag shadow bật đo trên cùng candidate/ETA. `tauSeconds` vẫn là tham số travel utility. Penalty đóng cửa chung được biểu diễn tường minh, tách khỏi điều chỉnh do vượt ngưỡng của từng member. Giữ routing và scoring phục vụ người dùng theo baseline cho đến khi qua gate.
+
+#### Hợp nhất taxonomy
+
+Mọi run mới dùng `google-group-taxonomy-v4-unified`. Auth cung cấp một catalog active cho FE, AI và PUT. Request legacy tiếp tục nhận `restaurant`, `cafe`, `movie_theater`, `park`, `bar` và ánh xạ lần lượt về `food`, `coffee`, `movie`, `park`, `bar` sau khi canonicalize và tính hash. Legacy ưu tiên truy vấn chính của các nhóm được yêu cầu rồi thêm nhánh được ủng hộ trong chính các nhóm đó nếu còn lượt. Legacy có thể phân trang. Group mode suy nhóm từ accepted snapshot, ưu tiên truy vấn chính, nhánh được ủng hộ, biến thể và phân trang. Cả hai dùng restriction bán kính, thời gian mở cửa và cap E0. Candidate-only search giữ contract riêng.
+
+Cả hai request phân loại theo primaryType nhận diện được trước rồi dùng types. Ứng viên thiếu loại hoặc xung đột được ghi UNKNOWN. Legacy áp dụng OR trên category thực tế trong nhóm đã yêu cầu. Candidate từ query đúng nhóm vẫn có thể bị loại nếu loại thực khác. Dedup theo canonical ID, lưu provenance. Matching chấm tag phù hợp cụ thể nhất trên mỗi nhóm, ưu tiên avoid/high/normal khi các tag con cùng khớp.
+
+Run cũ giữ version, rank và feature snapshots, bao gồm những mode E1 đã dùng trước chuyển đổi. Exact retry dùng canonical hash cũ. Replay dùng feature đã lưu, không truy vấn Places/Routes hay tính lại taxonomy. [Kế hoạch và gate](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy) · [Đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1)
