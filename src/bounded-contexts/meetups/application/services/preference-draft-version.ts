@@ -15,6 +15,7 @@ export function memberDraftVersion(
       member?.latestPreferenceConfirmationId ?? null,
     status: member?.status,
     budgetVnd: member?.budgetVnd ?? null,
+    maxTravelSeconds: member?.maxTravelSeconds ?? undefined,
     preferences: [...(member?.preferences ?? [])].sort(
       (a, b) => a.activityTagId - b.activityTagId,
     ),

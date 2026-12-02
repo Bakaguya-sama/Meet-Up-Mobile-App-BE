@@ -12,6 +12,10 @@ export class GetActivityTagsUseCase {
         code: t.code,
         displayName: t.displayName,
         isActive: t.isActive,
+        ...(t.parentActivityTagId != null
+          ? { parentActivityTagId: t.parentActivityTagId }
+          : {}),
+        ...(t.aliases?.length ? { aliases: t.aliases } : {}),
       }));
     });
   }

@@ -169,6 +169,10 @@ Các trọng số đặt trong cấu hình backend để nhóm có thể thử n
 
 ### UC-07 Gợi ý địa điểm cho nhóm
 
+**Chế độ pilot E1.** Trong chế độ suy ra category từ preference, organizer điều phối và khởi chạy, với cùng trọng số sở thích như mọi participant accepted. Trước lúc khóa vòng, mỗi người có thể chọn nhiều nhóm hoặc nhánh activity qua form hay AI rồi xác nhận. Engine chọn nhánh tìm từ snapshot của nhóm trong giới hạn provider. Client hiện tại vẫn dùng contract filter hiện hành. Xem [Doc 13 Mục 8.3](13_implementation_plan.md#83-e1--taxonomy-và-ngưỡng-di-chuyển-cá-nhân). Cùng một lượt nhập có thể chọn nhiều nhóm cha và nhiều nhánh con, mỗi lựa chọn có level riêng. Việc mở nhóm trên giao diện chỉ hiển thị các lựa chọn con. Khi vòng COLLECTING, mỗi người có thể nhập và sửa ngưỡng di chuyển riêng. Vòng LOCKED chặn cập nhật mới và giữ snapshot cho run đang hoạt động. E1b đo ngưỡng trong shadow. Budget tiếp tục lưu riêng theo thành viên.
+
+
+
 **Tác nhân:** Người tạo meetup; Google Maps Platform.
 **Điều kiện trước:** Có tối thiểu 2 thành viên và 2 vị trí còn hiệu lực; meetup chưa chốt.
 **Luồng chính:** Người tạo bấm tìm; backend đọc sở thích meetup, tính search-center medoid, lấy nơi ứng viên, chia Route Matrix theo batch khi cần, chấm điểm theo thuật toán có version và trả top 5. Candidate mở nhưng sắp đóng chịu soft penalty và có warning; candidate đóng tại `scheduledAt` bị loại.

@@ -114,6 +114,7 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
           activityTagId: { type: 'integer' },
           tagCode: { type: 'string' },
           displayName: { type: 'string' },
+          parentActivityTagId: { type: 'integer' },
         },
       },
     },

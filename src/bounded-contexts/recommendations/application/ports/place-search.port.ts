@@ -18,6 +18,7 @@ export interface PlaceCandidate {
   providerPlaceId: string;
   name: string;
   categories: string[];
+  primaryType?: string;
   latitude: number;
   longitude: number;
   formattedAddress?: string;
@@ -41,6 +42,7 @@ export interface PlaceSearchInput {
   openNow?: boolean;
   includeScheduledOpeningFields?: boolean;
   pageToken?: string;
+  includePrimaryType?: boolean;
 }
 
 export interface PlaceSearchPage {

@@ -5,6 +5,15 @@ type SchemaObject = ApiResponseSchemaHost['schema'];
 const uuid: SchemaObject = { type: 'string', format: 'uuid' };
 const date: SchemaObject = { type: 'string', format: 'date-time' };
 const nullableDate: SchemaObject = { ...date, nullable: true };
+const meetupTravelLimitSchema = {
+  type: 'integer' as const,
+  minimum: 1,
+  maximum: 10800,
+  nullable: true,
+  description:
+    'Actor-only travel limit in seconds. Omit to preserve; null to clear.',
+};
+
 export const inviteParticipantsSchema: SchemaObject = {
   type: 'object',
   required: ['inviteeIds'],
@@ -139,6 +148,7 @@ export const meetupDetailSchema: SchemaObject = {
           respondedAt: nullableDate,
           joinedAt: nullableDate,
           leftAt: nullableDate,
+          maxTravelSeconds: meetupTravelLimitSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,
@@ -212,6 +222,7 @@ export const setMeetupPreferencesBodySchema: SchemaObject = {
   required: ['preferences'],
   additionalProperties: false,
   properties: {
+    maxTravelSeconds: meetupTravelLimitSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -263,6 +274,7 @@ export const meetupMemberPreferenceSchema: SchemaObject = {
     meetupId: uuid,
     participantId: uuid,
     userId: uuid,
+    maxTravelSeconds: meetupTravelLimitSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -289,6 +301,7 @@ export const meetupPreferencesSummarySchema: SchemaObject = {
         properties: {
           participantId: uuid,
           userId: uuid,
+          maxTravelSeconds: meetupTravelLimitSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,

@@ -13,6 +13,9 @@ export interface ProviderBudgetPolicy {
 export type ProviderOperation = 'places' | 'routes';
 export type ProviderRequestProfile =
   | 'places-text-basic-mask'
+  | 'places-text-basic-mask-primary-type'
+  | 'places-text-current-opening-mask-primary-type'
+  | 'places-text-scheduled-opening-mask-primary-type'
   | 'places-text-current-opening-mask'
   | 'places-text-scheduled-opening-mask'
   | 'routes-drive-unaware'

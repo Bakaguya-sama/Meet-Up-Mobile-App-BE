@@ -29,6 +29,7 @@ export class SetMeetupMemberPreferenceUseCase {
     budgetVnd?: number | null,
     aiSuggestionId?: string,
     aiSuggestionRevision?: number,
+    maxTravelSeconds?: number | null,
   ): Promise<MeetupMemberPreferenceResponseDto> {
     actorId = actorId.toLowerCase();
     meetupId = meetupId.toLowerCase();
@@ -38,15 +39,17 @@ export class SetMeetupMemberPreferenceUseCase {
     ) {
       throw new MeetupError(
         'INVALID_INPUT',
-        'Pair aiSuggestionId with qaiSuggestionRevision',
+        'Pair aiSuggestionId with aiSuggestionRevision',
       );
     }
+    const orderedPreferences = [...preferences].sort(
+      (a, b) => a.activityTagId - b.activityTagId,
+    );
     const payloadHash = draftVersion({
       revision: aiSuggestionRevision,
-      preferences: [...preferences].sort(
-        (a, b) => a.activityTagId - b.activityTagId,
-      ),
+      preferences: orderedPreferences,
       budgetVnd,
+      maxTravelSeconds,
     });
     let draft: PreferenceDraftSession | null = null;
     let lease: string | null = null;
@@ -97,16 +100,6 @@ export class SetMeetupMemberPreferenceUseCase {
           const activeTags = (await this.fallbackPort.getActiveTags()).sort(
             (a, b) => a.id - b.id,
           );
-          const activeIds = new Set(activeTags.map((tag) => tag.id));
-          const inactive = preferences.find(
-            (item) => !activeIds.has(item.activityTagId),
-          );
-          if (inactive) {
-            throw new MeetupError(
-              'INVALID_INPUT',
-              `Activity tag ID ${inactive.activityTagId} does not exist or is inactive`,
-            );
-          }
           if (draft) {
             const current = meetup.snapshot();
             const member = current.participants.find(
@@ -142,11 +135,22 @@ export class SetMeetupMemberPreferenceUseCase {
               );
             }
           }
+          const activeIds = new Set(activeTags.map((tag) => tag.id));
+          const inactive = preferences.find(
+            (item) => !activeIds.has(item.activityTagId),
+          );
+          if (inactive) {
+            throw new MeetupError(
+              'INVALID_INPUT',
+              `Activity tag ID ${inactive.activityTagId} does not exist or is inactive`,
+            );
+          }
           meetup.setParticipantPreferences(
             actorId,
             preferences,
             budgetVnd,
             new Date(),
+            maxTravelSeconds,
           );
           const participant = meetup
             .snapshot()
@@ -156,6 +160,10 @@ export class SetMeetupMemberPreferenceUseCase {
             participantId: participant.id,
             userId: participant.userId,
             budgetVnd: participant.budgetVnd ?? null,
+            ...(participant.maxTravelSeconds != null ||
+            maxTravelSeconds === null
+              ? { maxTravelSeconds: participant.maxTravelSeconds ?? null }
+              : {}),
             ...(await resolveMeetupPreferences(
               participant,
               activeTags,
@@ -210,10 +218,17 @@ export class SetMeetupMemberPreferenceUseCase {
                 suggestionId: confirmed.id,
                 revision: confirmed.revision,
                 durationMs: Date.now() - confirmed.createdAt,
+                editedTags:
+                  draftVersion(orderedPreferences) !==
+                  draftVersion(
+                    [...confirmed.draft.preferences].sort(
+                      (a, b) => a.activityTagId - b.activityTagId,
+                    ),
+                  ),
               }
             : {}),
           usedAi: confirmed !== null,
-          finalTagIds: preferences.map((item) => item.activityTagId),
+          finalTagCount: preferences.length,
         });
       } catch {
         /* telemetry is best effort */

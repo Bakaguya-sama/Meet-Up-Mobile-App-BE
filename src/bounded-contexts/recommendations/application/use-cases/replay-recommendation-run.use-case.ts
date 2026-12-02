@@ -8,6 +8,12 @@ import { ExplanationBuilder } from '../services/explanation-builder';
 import type { MemberFeature } from '../services/member-utility.service';
 import { RecommendationObservabilityService } from '../services/recommendation-observability.service';
 
+import {
+  BASELINE_FEATURE_SCHEMA,
+  GROUP_FEATURE_SCHEMA,
+} from '../services/feature-builder';
+import { TRAVEL_SHADOW_VERSION } from '../services/travel-limit-shadow';
+
 /** Re-ranks immutable feature snapshots only; no external provider or mutation is allowed. */
 export class ReplayRecommendationRunUseCase {
   constructor(
@@ -47,6 +53,12 @@ export class ReplayRecommendationRunUseCase {
       !['fair-pareto-v1', 'recommendation-engine-v2'].includes(
         run.algorithmVersion,
       ) ||
+      ![BASELINE_FEATURE_SCHEMA, GROUP_FEATURE_SCHEMA].includes(
+        run.featureSchemaVersion,
+      ) ||
+      (run.roundPreferenceSnapshot?.travelShadowVersion != null &&
+        run.roundPreferenceSnapshot.travelShadowVersion !==
+          TRAVEL_SHADOW_VERSION) ||
       run.rankingStrategy !== 'fair-pareto-v1' ||
       run.configVersion !== this.config.version
     ) {

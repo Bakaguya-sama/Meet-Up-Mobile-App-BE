@@ -33,6 +33,9 @@ export class GetMeetupPreferencesSummaryQuery {
           participantId: p.id,
           userId: p.userId,
           budgetVnd: p.budgetVnd ?? null,
+          ...(p.maxTravelSeconds != null
+            ? { maxTravelSeconds: p.maxTravelSeconds }
+            : {}),
           status: p.status,
           source: resolved.hasExplicitMeetupPreference
             ? ('meetup_input' as const)

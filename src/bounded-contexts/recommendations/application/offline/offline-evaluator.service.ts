@@ -91,6 +91,7 @@ export class OfflineEvaluatorService {
         for (const impression of run.impressions) {
           const result = candidateRank.get(impression.canonicalCandidateKey);
           if (!result) continue;
+          const candidate = candidates.get(impression.canonicalCandidateKey);
           const label = this.labels.label(
             run.feedback.filter(
               (event) =>
@@ -113,8 +114,9 @@ export class OfflineEvaluatorService {
               run.memberFeatures.map((feature) => feature.participantId),
             ).size,
             category:
-              candidates.get(impression.canonicalCandidateKey)
-                ?.sourceCategories[0] ?? null,
+              candidate?.actualCategory ??
+              candidate?.sourceCategories[0] ??
+              null,
             impressionRank: result.finalRank,
             originalRank: impression.rank,
             label: label.label,

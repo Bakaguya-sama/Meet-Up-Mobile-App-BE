@@ -13,4 +13,13 @@ export class ActivityTagEntity {
 
   @Column('boolean', { name: 'is_active', default: true })
   isActive: boolean;
+
+  @Column('smallint', { name: 'parent_activity_tag_id', nullable: true })
+  parentActivityTagId: number | null;
+
+  @Column('text', { array: true, default: '{}' })
+  aliases: string[];
+
+  @Column('boolean', { name: 'e1_only', default: false })
+  e1Only: boolean;
 }

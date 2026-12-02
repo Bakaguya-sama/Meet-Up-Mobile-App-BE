@@ -16,6 +16,8 @@ export interface ActivityTagItem {
   code: string;
   displayName: string;
   isActive: boolean;
+  parentActivityTagId?: number;
+  aliases?: string[];
 }
 
 export interface ProfilePreferenceFallbackPort {

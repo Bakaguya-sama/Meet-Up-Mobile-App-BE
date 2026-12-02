@@ -32,6 +32,8 @@ export class ParticipantEntity implements ParticipantState {
   leftAt: Date | null;
   @Column('integer', { name: 'budget_vnd', nullable: true })
   budgetVnd: number | null;
+  @Column('integer', { name: 'max_travel_seconds', nullable: true })
+  maxTravelSeconds: number | null;
   @Column('jsonb', { name: 'latest_preference_confirmation', nullable: true })
   latestPreferenceConfirmation: Omit<
     PreferenceConfirmationReceipt,

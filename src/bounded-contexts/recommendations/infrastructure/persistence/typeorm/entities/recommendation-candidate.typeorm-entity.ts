@@ -63,6 +63,10 @@ export class RecommendationCandidateEntity {
   @Column('jsonb', { name: 'provider_types' }) providerTypes: string[];
   @Column('jsonb', { name: 'source_categories' }) sourceCategories: string[];
   @Column('jsonb', { name: 'source_pages' }) sourcePages: number[];
+  @Column('jsonb', { name: 'taxonomy_evidence', nullable: true })
+  taxonomyEvidence:
+    | import('../../../../domain/recommendation-run').CandidateTaxonomyEvidence
+    | null;
   @Column('varchar', { name: 'filter_status', length: 20 })
   filterStatus: RecommendationCandidateFilterStatus;
   @Column('varchar', { name: 'filter_reason', length: 100, nullable: true })

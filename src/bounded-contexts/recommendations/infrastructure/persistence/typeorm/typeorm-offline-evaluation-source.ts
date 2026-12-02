@@ -94,6 +94,7 @@ export class TypeOrmOfflineEvaluationSource implements OfflineEvaluationSource {
       candidates: (candidateMap.get(run.id) ?? []).map((value) => ({
         canonicalCandidateKey: value.canonicalCandidateKey,
         sourceCategories: value.sourceCategories,
+        actualCategory: value.taxonomyEvidence?.category,
         rating0To5: value.rating0To5,
         userRatingCount: value.userRatingCount,
         finalRank: value.finalRank,

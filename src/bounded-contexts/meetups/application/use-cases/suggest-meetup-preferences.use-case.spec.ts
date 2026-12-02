@@ -222,6 +222,8 @@ describe('AI preference draft lifecycle', () => {
       expect.objectContaining({
         usedAi: true,
         suggestionId: draft.suggestionId,
+        finalTagCount: payload.preferences.length,
+        editedTags: false,
       }),
     );
     f.sessions.load.mockRejectedValue(new Error('Redis offline'));

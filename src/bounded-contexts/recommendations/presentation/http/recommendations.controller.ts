@@ -178,9 +178,44 @@ export class RecommendationsController {
     required: false,
     description: 'UUID retained with the same request payload for retry',
   })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['topK', 'filters'],
+      properties: {
+        categoryMode: {
+          type: 'string',
+          enum: ['group_preferences'],
+          description: 'Pilot only. Omit for legacy filters.',
+        },
+        requestId: { type: 'string', format: 'uuid' },
+        topK: { type: 'integer', minimum: 1, maximum: 5 },
+        filters: {
+          type: 'object',
+          required: ['openingFilter', 'radiusMeters'],
+          properties: {
+            categories: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 3,
+              uniqueItems: true,
+              items: { type: 'string' },
+              description:
+                'Required in legacy mode, forbidden in group_preferences.',
+            },
+            openingFilter: {
+              type: 'string',
+              enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
+            },
+            radiusMeters: { type: 'integer', minimum: 1, maximum: 10000 },
+          },
+        },
+      },
+    },
+  })
   @ApiConflictResponse({
     description:
-      'PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
+      'CATEGORY_MODE_UNAVAILABLE, PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
   })
   @ApiOkResponse({
     description:
@@ -344,6 +379,8 @@ function recommendationRunSchema(): Extract<
         enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
       },
       openingEvaluatorVersion: { type: 'string' },
+      providerMappingVersion: { type: 'string' },
+      featureSchemaVersion: { type: 'string' },
       routingPreferenceRequested: {
         type: 'string',
         enum: ['TRAFFIC_UNAWARE', 'TRAFFIC_AWARE'],

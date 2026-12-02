@@ -327,6 +327,7 @@ export class MeetupsController {
       body.budgetVnd,
       body.aiSuggestionId,
       body.aiSuggestionRevision,
+      body.maxTravelSeconds,
     );
   }
 

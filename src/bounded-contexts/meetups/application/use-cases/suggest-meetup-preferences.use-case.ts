@@ -213,11 +213,14 @@ export class SuggestMeetupPreferencesUseCase {
         clarification: session.draft.question,
         ...(reason ? { fallbackReason: reason } : {}),
         ...(transcript ? { transcript } : {}),
-        availableTags: activeTags.map(({ id, code, displayName }) => ({
-          activityTagId: id,
-          tagCode: code,
-          displayName,
-        })),
+        availableTags: activeTags.map(
+          ({ id, code, displayName, parentActivityTagId }) => ({
+            ...(parentActivityTagId != null ? { parentActivityTagId } : {}),
+            activityTagId: id,
+            tagCode: code,
+            displayName,
+          }),
+        ),
         ...(ready
           ? {
               confirmation: {
@@ -243,13 +246,15 @@ export class SuggestMeetupPreferencesUseCase {
           suggestionId: session.id,
           usedAi,
           outcome,
-          suggestedTagIds: session.draft.effectivePreferences.map(
-            (p) => p.activityTagId,
-          ),
+          suggestedTagCount: session.draft.effectivePreferences.length,
           durationMs: Date.now() - startedAt,
           revision: session.revision,
           reason,
-          promptVersion: 'v2',
+          promptVersion: activeTags.some(
+            (tag) => tag.parentActivityTagId != null,
+          )
+            ? 'v3-hierarchy'
+            : 'v2',
         });
       } catch {
         /* best-effort measurement only */
@@ -371,11 +376,7 @@ export class SuggestMeetupPreferencesUseCase {
         message,
         audio,
         state: session.draft,
-        tags: activeTags.map(({ id, code, displayName }) => ({
-          id,
-          code,
-          displayName,
-        })),
+        tags: activeTags.map(({ isActive: _isActive, ...tag }) => tag),
       });
       const extraction = validatePreferenceExtraction(
         raw,

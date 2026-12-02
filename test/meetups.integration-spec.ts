@@ -1,3 +1,5 @@
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
 import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
 import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
 import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
@@ -78,6 +80,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         PreferenceConfirmationsAndRunFreshness1792320000000,
         PreferenceCollectionRounds1792330000000,
         KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -134,6 +138,46 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       .where("event.payload->>'meetupId' = :id", { id })
       .getMany();
 
+  it('backfills E1 limits as null and prevents lossy schema rollback', async () => {
+    const meetupId = await create();
+    const [{ id: participantId, max_travel_seconds: initial }] = await db.query(
+      'SELECT id, max_travel_seconds FROM meetup_participants WHERE meetup_id = $1 AND user_id = $2',
+      [meetupId, alice],
+    );
+    expect(initial).toBeNull();
+    const child = await db.query(
+      "SELECT id, parent_activity_tag_id FROM activity_tags WHERE code = 'food_noodles'",
+    );
+    expect(child).toEqual([{ id: 20, parent_activity_tag_id: 1 }]);
+    const set = (limit: number | null) => db.query(
+      'UPDATE meetup_participants SET max_travel_seconds = $2 WHERE id = $1', [participantId, limit],
+    );
+    await expect(set(10801)).rejects.toMatchObject({ driverError: { code: '23514' } });
+    const verifyRollbackGuard = async (migration: { down: (runner: ReturnType<DataSource['createQueryRunner']>) => Promise<void> }, message: string) => {
+      const runner = db.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      try {
+        await expect(migration.down(runner)).rejects.toThrow(message);
+      } finally {
+        await runner.rollbackTransaction();
+        await runner.release();
+      }
+    };
+    try {
+      await set(10800);
+      await verifyRollbackGuard(new AddMeetupTravelLimit1792360000000(), 'Preserve existing travel limits');
+      await db.query(
+        'INSERT INTO meetup_participant_preferences (meetup_participant_id, activity_tag_id, updated_at) VALUES ($1, 20, NOW())',
+        [participantId],
+      );
+      await verifyRollbackGuard(new AddActivityTaxonomy1792350000000(), 'Use the E1a flag to roll back');
+    } finally {
+      await set(null);
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [participantId]);
+    }
+  });
+
   it('migrates only unambiguous legacy confirmation receipts and restores them on down', async () => {
     const meetupId = await create();
     const single = randomUUID();
@@ -141,6 +185,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // travel limit
+    await db.undoLastMigration(); // taxonomy
     await db.undoLastMigration();
     await db.query(
       `INSERT INTO meetup_preference_confirmations (meetup_id, actor_id, suggestion_id, payload_hash, response)
@@ -159,6 +205,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // travel limit
+      await db.undoLastMigration(); // taxonomy
       await db.undoLastMigration();
       expect(await db.query(
         'SELECT actor_id, suggestion_id, response FROM meetup_preference_confirmations WHERE meetup_id = $1',

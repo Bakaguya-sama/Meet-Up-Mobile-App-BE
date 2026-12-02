@@ -62,8 +62,10 @@ export class GroupRankerService {
       );
       const etas = values.map((value) => value.etaSeconds);
       const closingPenalty =
+        values[0].sharedClosingPenalty ??
         values[0].memberUtility -
-        (values[0].rankingUtility ?? values[0].memberUtility);
+          (values[0].rankingUtility ?? values[0].memberUtility);
+      const personal = values.map((value) => value.personalTravelPenalty ?? 0);
       return {
         canonicalCandidateKey: key,
         finalRank: 0,
@@ -79,6 +81,9 @@ export class GroupRankerService {
         etaRangeSeconds: Math.max(...etas) - Math.min(...etas),
         memberRanks: memberRanks.get(key)!,
         closingPenalty,
+        averagePersonal:
+          personal.reduce((sum, value) => sum + value, 0) / values.length,
+        maxPersonal: Math.max(...personal),
       };
     });
     for (const candidate of metrics) {
@@ -95,19 +100,28 @@ export class GroupRankerService {
       ordered = [...metrics].sort(
         (a, b) =>
           a.avgEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.avgEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.averagePersonal -
+            (b.avgEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.averagePersonal) ||
           a.canonicalCandidateKey.localeCompare(b.canonicalCandidateKey),
       );
     } else if (strategy === 'min-max') {
       ordered = [...metrics].sort(
         (a, b) =>
           a.maxEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.maxEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.maxPersonal -
+            (b.maxEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.maxPersonal) ||
           a.avgEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.avgEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.averagePersonal -
+            (b.avgEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.averagePersonal) ||
           a.canonicalCandidateKey.localeCompare(b.canonicalCandidateKey),
       );
     } else {

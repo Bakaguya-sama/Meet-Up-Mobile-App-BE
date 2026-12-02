@@ -15,6 +15,7 @@ export interface ResolvedParticipantPreference {
   participantId: string;
   userId: string;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
   hasExplicitMeetupPreference: boolean;
   tags: ResolvedTagPreference[];
 }

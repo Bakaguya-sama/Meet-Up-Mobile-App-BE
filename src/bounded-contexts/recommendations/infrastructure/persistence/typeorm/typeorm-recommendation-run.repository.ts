@@ -22,7 +22,9 @@ import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox
 export class TypeOrmRecommendationRunRepository implements RecommendationRunStore {
   constructor(private readonly dataSource: DataSource) {}
 
-  private get manager() { return preferenceTransaction.getStore() ?? this.dataSource.manager; }
+  private get manager() {
+    return preferenceTransaction.getStore() ?? this.dataSource.manager;
+  }
 
   findByRequest(meetupId: string, requestId: string) {
     return this.findOne({ meetupId, requestId });
@@ -50,7 +52,9 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
     completion: RecommendationCompletion,
     completedAt: Date,
   ): Promise<RecommendationRunResult> {
-    const complete = async (manager: EntityManager): Promise<RecommendationRunResult> => {
+    const complete = async (
+      manager: EntityManager,
+    ): Promise<RecommendationRunResult> => {
       const run = await manager.findOne(RecommendationRunEntity, {
         where: { id: runId },
         lock: { mode: 'pessimistic_write' },
@@ -129,7 +133,9 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
       };
     };
     const existing = preferenceTransaction.getStore();
-    return existing ? complete(existing) : this.dataSource.transaction(complete);
+    return existing
+      ? complete(existing)
+      : this.dataSource.transaction(complete);
   }
 
   async fail(runId: string, failureCode: string, completedAt: Date) {
@@ -222,6 +228,9 @@ function cloneCandidate(candidate: RecommendationCandidateSnapshot) {
     providerTypes: [...candidate.providerTypes],
     sourceCategories: [...candidate.sourceCategories],
     sourcePages: [...candidate.sourcePages],
+    taxonomyEvidence: candidate.taxonomyEvidence
+      ? structuredClone(candidate.taxonomyEvidence)
+      : null,
     normalizedTags: [...candidate.normalizedTags],
     createdAt: new Date(candidate.createdAt),
     openingEvidence: candidate.openingEvidence

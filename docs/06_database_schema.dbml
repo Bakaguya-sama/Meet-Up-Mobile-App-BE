@@ -131,7 +131,10 @@
 
   Table activity_tags {
     id smallint [pk]
-    code varchar(50) [not null, unique] // food, coffee, movie, mall, park, entertainment
+    code varchar(50) [not null, unique] // stable product code
+    parent_activity_tag_id smallint [ref: > activity_tags.id, note: 'Nullable, two-tier catalog']
+    aliases text[] [not null, note: 'Optional Vietnamese catalog hints']
+    e1_only boolean [not null, default: false]
     display_name varchar(100) [not null]
     is_active boolean [not null, default: true]
   }
@@ -221,6 +224,7 @@
     joined_at timestamptz
     left_at timestamptz
     latest_preference_confirmation jsonb [note: 'Private receipt for the latest AI confirmation only.']
+    max_travel_seconds integer [note: 'Actor-only preference, nullable; CHECK 1..10800 seconds, pilot bound.']
     budget_vnd integer [note: 'Optional per-member meetup budget in VND; CHECK 0..2147483647 (PostgreSQL int32 range). Passed into recommendation context.']
 
     Indexes {
@@ -246,7 +250,7 @@
   Table recommendation_runs {
     preference_fingerprint char(64)
     preference_round integer [note: 'Null for historical runs without a round.']
-    round_preference_snapshot jsonb [note: 'Private effective tags and accepted membership snapshot.']
+    round_preference_snapshot jsonb [note: 'Private effective tags, actor limits, accepted membership, retrieval plan and optional shadow version.']
     id uuid [pk]
     meetup_id uuid [not null]
     request_id uuid [not null]
@@ -300,6 +304,7 @@
     provider_types jsonb [not null]
     source_categories jsonb [not null]
     source_pages jsonb [not null]
+    taxonomy_evidence jsonb [note: 'Private E1a actual types, provenance, exposure and food applicability. Null for baseline runs.']
     normalized_tags jsonb [not null, default: `'[]'::jsonb`]
     rating_0_to_5 double
     user_rating_count integer

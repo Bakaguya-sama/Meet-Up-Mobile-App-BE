@@ -8,6 +8,7 @@ export interface ValidatedRecommendationRequest {
   meetupId: string;
   topK: number;
   requiredCategories: string[];
+  categoryMode?: 'group_preferences';
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   searchRadiusMeters: number;
   payloadHash: string;
@@ -17,6 +18,7 @@ export function validateRecommendationRequest(
   input: CreateRecommendationRunRequest,
   meetupId: string,
   config: RecommendationConfig,
+  groupModeEnabled = false,
 ): ValidatedRecommendationRequest {
   if (!input.requestId) {
     throw new RecommendationError(
@@ -24,11 +26,39 @@ export function validateRecommendationRequest(
       'Idempotency-Key must be a UUID v4',
     );
   }
+  if (
+    !input.filters ||
+    (input.categoryMode !== undefined &&
+      input.categoryMode !== 'group_preferences')
+  ) {
+    throw new RecommendationError(
+      'INVALID_RECOMMENDATION_REQUEST',
+      'Invalid filters or category mode',
+    );
+  }
+  const groupMode = input.categoryMode === 'group_preferences';
+  if (groupMode && !groupModeEnabled) {
+    throw new RecommendationError(
+      'CATEGORY_MODE_UNAVAILABLE',
+      'Group category mode is disabled',
+    );
+  }
+  if (
+    groupMode
+      ? input.filters.categories !== undefined
+      : !input.filters.categories?.length
+  ) {
+    throw new RecommendationError(
+      'INVALID_RECOMMENDATION_REQUEST',
+      'Categories are required only in legacy mode',
+    );
+  }
+  const requested = input.filters.categories ?? [];
   const categories = [
-    ...new Set(input.filters.categories.map((value) => value.toLowerCase())),
+    ...new Set(requested.map((value) => value.toLowerCase())),
   ].sort();
   if (
-    categories.length !== input.filters.categories.length ||
+    categories.length !== requested.length ||
     categories.length > config.maxRequiredCategories
   ) {
     throw new RecommendationError(
@@ -71,7 +101,7 @@ export function validateRecommendationRequest(
   }
   const canonical = {
     topK: input.topK,
-    categories,
+    ...(groupMode ? { categoryMode: 'group_preferences' } : { categories }),
     openingFilter: input.filters.openingFilter,
     radiusMeters: input.filters.radiusMeters,
   };
@@ -80,6 +110,7 @@ export function validateRecommendationRequest(
     meetupId: meetupId.toLowerCase(),
     topK: input.topK,
     requiredCategories: categories,
+    ...(groupMode ? { categoryMode: input.categoryMode } : {}),
     openingFilter: input.filters.openingFilter,
     searchRadiusMeters: input.filters.radiusMeters,
     payloadHash: createHash('sha256')

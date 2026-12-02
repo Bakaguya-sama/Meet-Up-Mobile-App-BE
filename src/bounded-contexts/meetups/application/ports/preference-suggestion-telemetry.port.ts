@@ -7,7 +7,7 @@ export interface PreferenceSuggestionTelemetryPort {
     suggestionId: string;
     usedAi: boolean;
     outcome: 'proposal' | 'clarification' | 'manual_fallback';
-    suggestedTagIds: number[];
+    suggestedTagCount: number;
     durationMs: number;
     revision?: number;
     reason?: string;
@@ -16,7 +16,8 @@ export interface PreferenceSuggestionTelemetryPort {
   recordConfirmation(input: {
     suggestionId?: string;
     usedAi: boolean;
-    finalTagIds: number[];
+    finalTagCount: number;
+    editedTags?: boolean;
     durationMs?: number;
     revision?: number;
   }): void;

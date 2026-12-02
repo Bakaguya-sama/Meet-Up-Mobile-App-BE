@@ -11,7 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { Module, type INestApplication } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -109,7 +109,8 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'scheduledOpen'
     | 'scheduledClosed'
     | 'scheduledUnknown'
-    | 'multiple' = 'success';
+    | 'multiple'
+    | 'e1Taxonomy' = 'success';
   let routeRequestCount = 0;
   let beforeRouteResponse: (() => Promise<void>) | undefined;
   const placeRequestBodies: Array<Record<string, unknown>> = [];
@@ -121,8 +122,8 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
   const actorSessionId = randomUUID();
   const memberSessionId = randomUUID();
   const outsiderSessionId = randomUUID();
-  const actorParticipantId = randomUUID();
-  const memberParticipantId = randomUUID();
+  const actorParticipantId = `10000000${randomUUID().slice(8)}`;
+  const memberParticipantId = `20000000${randomUUID().slice(8)}`;
   const accessSecret = process.env.JWT_ACCESS_SECRET!;
 
   beforeAll(async () => {
@@ -141,7 +142,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           response.end(JSON.stringify({ error: 'unavailable' }));
           return;
         }
-        const parsed = JSON.parse(body) as { pageToken?: string };
+        const parsed = JSON.parse(body) as { pageToken?: string; includedType?: string };
         response.writeHead(200, { 'Content-Type': 'application/json' });
         if (isRoute) {
           routeRequestCount += 1;
@@ -182,6 +183,29 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
             ? incoming.headers['x-goog-fieldmask']
             : '',
         );
+        if (googleMode === 'e1Taxonomy') {
+          const places: Record<string, Array<[string, string, string[]]>> = {
+            restaurant: [
+              ['noodle-1', 'noodle_shop', ['noodle_shop', 'restaurant']],
+              ['family-1', 'family_restaurant', ['family_restaurant', 'restaurant']],
+            ],
+            noodle_shop: [
+              ['noodle-1', 'noodle_shop', ['restaurant', 'noodle_shop']],
+              ['noodle-2', 'ramen_restaurant', ['restaurant', 'ramen_restaurant']],
+            ],
+            hot_pot_restaurant: [['hotpot-1', 'hot_pot_restaurant', ['restaurant', 'hot_pot_restaurant']]],
+            cafe: [['coffee-1', 'coffee_shop', ['coffee_shop', 'cafe']]],
+            movie_theater: [['movie-1', 'movie_theater', ['movie_theater']]],
+            shopping_mall: [['mall-1', 'shopping_mall', ['shopping_mall']]],
+          };
+          response.end(JSON.stringify({ places: (places[parsed.includedType ?? ''] ?? [])
+            .map(([id, primaryType, types], index) => ({
+              id, displayName: { text: id }, primaryType, types,
+              location: { latitude: 10.701 + index * 0.0001, longitude: 106.701 },
+              businessStatus: 'OPERATIONAL',
+            })) }));
+          return;
+        }
         response.end(
           JSON.stringify({
             places:
@@ -248,15 +272,18 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     })
       .overrideProvider(PREFERENCE_SUGGESTION_PROVIDER)
       .useValue({
-        suggest: async () => ({
-          preferences: [
-            {
-              activityTagId: 5,
-              operation: 'set',
-              level: 'high',
-              evidence: 'cong vien',
-            },
-          ],
+        suggest: async (input: { message?: string; tags: Array<{ id: number; parentActivityTagId?: number }> }) => ({
+          preferences: input.message === 'Muốn ăn mì và xem phim'
+            ? [
+                { activityTagId: 20, operation: 'set', level: 'high', evidence: 'mì' },
+                { activityTagId: 3, operation: 'set', level: 'normal', evidence: 'xem phim' },
+              ]
+            : input.message === 'Đổi sang lẩu, bỏ mì'
+              ? [
+                  { activityTagId: 20, operation: 'remove', level: null, evidence: 'bỏ mì' },
+                  { activityTagId: 21, operation: 'set', level: 'high', evidence: 'lẩu' },
+                ]
+              : [{ activityTagId: 5, operation: 'set', level: 'high', evidence: 'cong vien' }],
           budget: { action: 'keep', amountVnd: null, evidence: '' },
           clarification: 'none',
           transcript: null,
@@ -445,6 +472,231 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       active_recommendation_run_id = NULL, preference_round = preference_round + 1 WHERE id = $1`,
       [meetupId],
     );
+  });
+
+  it('reproduces the E1 fixture across flags without exposing travel limits', async () => {
+    const taxonomy = process.env.RECOMMENDATION_E1_TAXONOMY_ENABLED === 'true';
+    const travelShadow = process.env.RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED === 'true';
+    const base = `/api/v1/meetups/${meetupId}`;
+    const runBase = `${base}/recommendation-runs`;
+    const actor = `Bearer ${await token()}`;
+    const member = `Bearer ${await token(memberId, memberSessionId)}`;
+    const preference = (authorization: string) => request(app.getHttpServer())
+      .put(`${base}/preferences`).set('Authorization', authorization);
+    const selected = (activityTagId: number, level: string) => ({ activityTagId, level });
+    const groupBody = { categoryMode: 'group_preferences', topK: 2,
+      filters: { openingFilter: 'ANY', radiusMeters: 1000 } };
+    const obs = app.get(RecommendationObservabilityService);
+    const spy = jest.spyOn(obs, 'recordPipeline');
+    try {
+      const catalog = await request(app.getHttpServer()).get('/api/v1/auth/activity-tags')
+        .set('Authorization', actor).expect(200);
+      const catalogRows = Array.isArray(catalog.body) ? catalog.body : catalog.body.tags;
+      expect(catalogRows.some((tag: { id: number }) => tag.id === 20)).toBe(taxonomy);
+      if (taxonomy) expect(catalogRows).toContainEqual(expect.objectContaining({
+        id: 20, parentActivityTagId: 1, displayName: 'Quán mì',
+      }));
+      for (const invalid of [0, -1, 1.5, 10801]) {
+        await preference(actor).send({ preferences: [], maxTravelSeconds: invalid }).expect(400);
+      }
+      await preference(actor).send({ preferences: [], maxTravelSeconds: 10800 }).expect(200);
+      await preference(actor).send({ preferences: [], maxTravelSeconds: null }).expect(200);
+      const ownTags = [selected(1, 'normal'), selected(3, 'normal'),
+        ...(taxonomy ? [selected(20, 'high'), selected(21, 'normal')] : [])];
+      const peerTags = [selected(1, 'normal'), selected(2, 'normal'), selected(4, 'normal')];
+      await preference(actor).send({ preferences: ownTags, maxTravelSeconds: 1, budgetVnd: 0 }).expect(200);
+      await preference(actor).send({ preferences: ownTags }).expect(200);
+      await preference(member).send({ preferences: peerTags }).expect(200);
+      const own = await request(app.getHttpServer()).get(`${base}/preferences`).set('Authorization', actor).expect(200);
+      expect(own.body).toMatchObject({ maxTravelSeconds: 1, budgetVnd: 0 });
+      const detail = await request(app.getHttpServer()).get(base).set('Authorization', member).expect(200);
+      expect(JSON.stringify(detail.body)).not.toContain('maxTravelSeconds');
+      const summary = await request(app.getHttpServer()).get(`${base}/preferences/summary`).set('Authorization', member).expect(200);
+      expect(JSON.stringify(summary.body)).not.toContain('maxTravelSeconds');
+      const unauthorized = await request(app.getHttpServer()).post(runBase).set('Authorization', member)
+        .set('Idempotency-Key', randomUUID()).send(groupBody);
+      expect(unauthorized.status).toBe(403);
+      await request(app.getHttpServer()).post(runBase).set('Authorization', actor)
+        .set('Idempotency-Key', randomUUID()).send({ ...groupBody, filters: { ...groupBody.filters, categories: ['cafe'] } }).expect(400);
+      if (!taxonomy) {
+        const disabled = await request(app.getHttpServer()).post(runBase).set('Authorization', actor)
+          .set('Idempotency-Key', randomUUID()).send(groupBody).expect(409);
+        expect(disabled.body.code).toBe('CATEGORY_MODE_UNAVAILABLE');
+      }
+      googleMode = 'e1Taxonomy';
+      const startIndex = placeRequestBodies.length;
+      const runRequest = taxonomy ? groupBody : {
+        topK: groupBody.topK,
+        filters: { ...groupBody.filters, categories: ['restaurant', 'cafe', 'movie_theater'] },
+      };
+      const key = randomUUID();
+      const start = await request(app.getHttpServer()).post(runBase).set('Authorization', actor)
+        .set('Idempotency-Key', key).send(runRequest).expect(200);
+      const runId = start.body.id as string;
+      expect(JSON.stringify(start.body)).not.toMatch(/maxTravelSeconds|budgetVnd|roundPreferenceSnapshot|taxonomyEvidence|travelShadow/);
+      const [measurement, accounting] = spy.mock.calls.at(-1)!;
+      if (taxonomy) {
+        expect(placeRequestBodies.slice(startIndex).map(item => item.includedType)).toEqual([
+          'restaurant', 'cafe', 'movie_theater', 'noodle_shop',
+        ]);
+        expect(placeFieldMasks.at(-1)).toContain('places.primaryType');
+        expect(measurement.groupPlan).toEqual({ fallback: false, jobs: 4, omittedGroups: 1, omittedBranches: 2, plannedGroups: 3, coveredGroups: 3, unknownTypeCandidates: 0 });
+        const rows = await db.query(
+          'SELECT provider_place_id, taxonomy_evidence, normalized_tags FROM recommendation_candidates WHERE run_id = $1 ORDER BY provider_place_id',
+          [runId],
+        ) as Array<{ provider_place_id: string; taxonomy_evidence: { queries: unknown[] }; normalized_tags: string[] }>;
+        expect(rows.map(row => row.provider_place_id)).toEqual(['coffee-1', 'family-1', 'movie-1', 'noodle-1', 'noodle-2']);
+        expect(rows[3].normalized_tags).toEqual(['food', 'food_noodles']);
+        expect(rows[3].taxonomy_evidence.queries).toHaveLength(2);
+        const matched = await db.query(
+          `SELECT feature.matched_tags FROM recommendation_member_features feature JOIN recommendation_candidates candidate ON feature.candidate_id = candidate.id
+           WHERE feature.run_id = $1 AND feature.participant_id = $2 AND candidate.provider_place_id = 'noodle-1'`,
+          [runId, actorParticipantId],
+        );
+        expect(matched).toEqual([{ matched_tags: [expect.objectContaining({ tagCode: 'food_noodles', level: 'high' })] }]);
+      } else {
+        expect(placeFieldMasks.at(-1)).not.toContain('places.primaryType');
+      }
+      if (travelShadow) {
+        expect(measurement.travelShadow).toMatchObject({
+          members: 2, known: 1, unknown: 1, baseline: { withKnownLimit: 1, overLimit: 1 },
+        });
+      } else {
+        expect(measurement.travelShadow).toBeUndefined();
+      }
+      await preference(actor).send({ preferences: ownTags, maxTravelSeconds: 60 }).expect(409);
+      const counters = [placeRequestBodies.length, routeRequestCount];
+      const settings = app.get(ConfigService).getOrThrow<{ taxonomy: boolean; travelShadow: boolean }>('recommendationE1');
+      const original = { ...settings };
+      try {
+        settings.taxonomy = false;
+        settings.travelShadow = false;
+        await request(app.getHttpServer()).get(`${runBase}/${runId}`).set('Authorization', actor).expect(200);
+        await request(app.getHttpServer()).post(runBase).set('Authorization', actor)
+          .set('Idempotency-Key', key).send(runRequest).expect(200).expect(start.body);
+        await request(app.getHttpServer()).post(`${runBase}/${runId}/replay`).set('Authorization', actor).expect(200);
+        if (taxonomy) {
+          await request(app.getHttpServer()).post(runBase).set('Authorization', actor)
+            .set('Idempotency-Key', randomUUID()).send(groupBody).expect(409)
+            .expect(({ body }) => expect(body.code).toBe('CATEGORY_MODE_UNAVAILABLE'));
+        }
+      } finally {
+        Object.assign(settings, original);
+      }
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(counters);
+      await db.query("UPDATE recommendation_runs SET feature_schema_version = 'unsupported-e1-fixture' WHERE id = $1", [runId]);
+      try {
+        const replay = await request(app.getHttpServer()).post(`${runBase}/${runId}/replay`).set('Authorization', actor);
+        expect(replay.status).toBe(409);
+        expect(replay.body.code).toBe('RECOMMENDATION_REPLAY_VERSION_MISMATCH');
+      } finally {
+        await db.query('UPDATE recommendation_runs SET feature_schema_version = $2 WHERE id = $1', [runId, measurement.featureSchemaVersion]);
+      }
+      const report = {
+        topK: (start.body as RecommendationRunHttpBody).results.map(result => result.candidate.providerPlaceId),
+        flags: { taxonomy, travelShadow }, counts: measurement.counts,
+        provider: accounting.snapshot(), groupPlan: measurement.groupPlan,
+        travelShadow: measurement.travelShadow,
+        mapping: measurement.providerMappingVersion, schema: measurement.featureSchemaVersion,
+      };
+      expect(JSON.stringify(report)).not.toMatch(/participantId|userId|maxTravelSeconds|budgetVnd|latitude|longitude/);
+      if (process.env.RECOMMENDATION_E1_REPORT === '1') {
+        process.stdout.write(`E1_FIXTURE_REPORT ${JSON.stringify(report)}\n`);
+      }
+      if (taxonomy) {
+        const fullRanking = (id: string) => db.query(
+          'SELECT canonical_candidate_key, final_rank FROM recommendation_candidates WHERE run_id = $1 ORDER BY final_rank',
+          [id],
+        );
+        const ranking = await fullRanking(runId);
+        await db.query('UPDATE meetup_sessions SET organizer_id = $2 WHERE id = $1', [meetupId, memberId]);
+        try {
+          await request(app.getHttpServer()).post(`${base}/preference-collection/reopen`)
+            .set('Authorization', member).send({ expectedRound: start.body.preferenceRound }).expect(200);
+          const newPlanStartsAt = placeRequestBodies.length;
+          const rerun = await request(app.getHttpServer()).post(runBase).set('Authorization', member)
+            .set('Idempotency-Key', randomUUID()).send(groupBody).expect(200);
+          expect(placeRequestBodies.slice(newPlanStartsAt)).toEqual(placeRequestBodies.slice(startIndex, newPlanStartsAt));
+          expect(await fullRanking(rerun.body.id as string)).toEqual(ranking);
+          const matchedInRun = (id: string) => db.query(
+            `SELECT candidate.provider_place_id, feature.matched_tags FROM recommendation_member_features feature
+              JOIN recommendation_candidates candidate ON feature.candidate_id = candidate.id
+              WHERE feature.run_id = $1`,
+            [id],
+          );
+          expect(await matchedInRun(runId)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ provider_place_id: 'family-1', matched_tags: [expect.objectContaining({ tagCode: 'food' })] }),
+            expect.objectContaining({ provider_place_id: 'coffee-1', matched_tags: [expect.objectContaining({ tagCode: 'coffee' })] }),
+            expect.objectContaining({ provider_place_id: 'movie-1', matched_tags: [expect.objectContaining({ tagCode: 'movie' })] }),
+          ]));
+          await request(app.getHttpServer()).post(`${base}/preference-collection/reopen`)
+            .set('Authorization', member).send({ expectedRound: rerun.body.preferenceRound }).expect(200);
+          const narrow = [selected(4, 'high'), selected(20, 'high'), selected(21, 'high')];
+          await preference(actor).send({ preferences: narrow }).expect(200);
+          await preference(member).send({ preferences: narrow }).expect(200);
+          const branchRun = await request(app.getHttpServer()).post(runBase).set('Authorization', member)
+            .set('Idempotency-Key', randomUUID()).send(groupBody).expect(200);
+          expect(await matchedInRun(branchRun.body.id)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ provider_place_id: 'mall-1', matched_tags: [expect.objectContaining({ tagCode: 'mall' })] }),
+            expect.objectContaining({ provider_place_id: 'hotpot-1', matched_tags: [expect.objectContaining({ tagCode: 'food_hot_pot' })] }),
+            expect.objectContaining({ provider_place_id: 'noodle-2', matched_tags: [expect.objectContaining({ tagCode: 'food_noodles' })] }),
+          ]));
+
+        } finally {
+          await db.query('UPDATE meetup_sessions SET organizer_id = $2 WHERE id = $1', [meetupId, actorId]);
+        }
+      }
+    } finally {
+      spy.mockRestore();
+      googleMode = 'success';
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
+      await db.query('UPDATE meetup_participants SET max_travel_seconds = NULL, budget_vnd = NULL WHERE id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
+    }
+  });
+
+  it('uses the active catalog for AI corrections, stale drafts, and the latest receipt', async () => {
+    const taxonomy = process.env.RECOMMENDATION_E1_TAXONOMY_ENABLED === 'true';
+    const base = `/api/v1/meetups/${meetupId}/preferences`;
+    const actor = `Bearer ${await token(memberId, memberSessionId)}`;
+    const suggest = (message: string, session?: { suggestionId: string; revision: number }) =>
+      request(app.getHttpServer()).post(`${base}/suggest`).set('Authorization', actor)
+        .send({ message, ...(session ? { suggestionId: session.suggestionId, revision: session.revision } : {}) }).expect(200);
+    const put = (payload: unknown) => request(app.getHttpServer()).put(base).set('Authorization', actor).send(payload as object);
+    const first = (await suggest('Muốn ăn mì và xem phim')).body;
+    if (!taxonomy) {
+      expect(first).toMatchObject({ mode: 'manual_fallback', fallbackReason: 'invalid_output' });
+      expect(first.confirmation).toBeUndefined();
+      return;
+    }
+    expect(first.mode).toBe('proposal');
+    expect(first.availableTags).toContainEqual(expect.objectContaining({ activityTagId: 20, parentActivityTagId: 1 }));
+    expect(first.preferences).toEqual([
+      { activityTagId: 3, level: 'normal' }, { activityTagId: 20, level: 'high' },
+    ]);
+    const edited = (await suggest('Đổi sang lẩu, bỏ mì', first)).body;
+    expect(edited.preferences).toEqual([
+      { activityTagId: 3, level: 'normal' }, { activityTagId: 21, level: 'high' },
+    ]);
+    await db.query('UPDATE activity_tags SET is_active = false WHERE id = 21');
+    try {
+      const stale = await put(edited.confirmation).expect(409);
+      expect(stale.body.code).toBe('PREFERENCE_DRAFT_STALE');
+      const correction = (await suggest('Đổi sang lẩu, bỏ mì')).body;
+      expect(correction).toMatchObject({ mode: 'manual_fallback', fallbackReason: 'invalid_output' });
+    } finally {
+      await db.query('UPDATE activity_tags SET is_active = true WHERE id = 21');
+    }
+    try {
+      const confirm = { ...edited.confirmation, maxTravelSeconds: 600 };
+      const saved = await put(confirm).expect(200);
+      expect(saved.body.maxTravelSeconds).toBe(600);
+      await put(confirm).expect(200).expect(saved.body);
+      await put(edited.confirmation).expect(409).expect(({ body }) =>
+        expect(body.code).toBe('PREFERENCE_DRAFT_CONFLICT'));
+    } finally {
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [memberParticipantId]);
+      await db.query('UPDATE meetup_participants SET max_travel_seconds = NULL, latest_preference_confirmation = NULL WHERE id = $1', [memberParticipantId]);
+    }
   });
 
   it('reproduces the E0 baseline and replays without provider work', async () => {
@@ -1557,6 +1809,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         preferences: draft.body.confirmation.preferences.map(
           (item: { activityTagId: number }) => ({ ...item, level: 'avoid' }),
         ),
+        maxTravelSeconds: 900,
       })
       .then((response) => response);
     try {
@@ -1580,6 +1833,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       expect(snapshot.preferences).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
+            maxTravelSeconds: 900,
             tags: expect.arrayContaining([
               { tagCode: 'park', level: 'avoid', source: 'meetup_input' },
             ]),
@@ -1625,15 +1879,19 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         start(key),
         start(randomUUID()),
         saveDraft(),
+        request(app.getHttpServer()).put(`${base}/preferences`)
+          .set('Authorization', authorization).send({ preferences: [], maxTravelSeconds: 1200 }),
+
       ]);
     };
     const first = await start(key).expect(200);
-    expect(during.map((response) => response.status)).toEqual([200, 409, 409]);
+    expect(during.map((response) => response.status)).toEqual([200, 409, 409, 409]);
     expect(during[0].body).toMatchObject({
       id: first.body.id,
       status: 'RUNNING',
     });
     expect(during[2].body.code).toBe('PREFERENCE_COLLECTION_CLOSED');
+    expect(during[3].body.code).toBe('PREFERENCE_COLLECTION_CLOSED');
     const vote = async (runId: string) => {
       const [place] = await db.query(
         'SELECT id FROM recommendation_places WHERE run_id = $1 LIMIT 1',

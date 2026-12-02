@@ -1,3 +1,4 @@
+import { matchGroupPreferences } from './group-category-plan';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { EligibleCandidate } from './candidate-filter';
 import type { MemberFeatureInput } from './member-utility.service';
@@ -8,8 +9,11 @@ export interface FeatureMember {
   preferences: Array<{ tagCode: string; level: 'high' | 'normal' | 'avoid' }>;
 }
 
+export const BASELINE_FEATURE_SCHEMA = 'recommendation-features-v1';
+export const GROUP_FEATURE_SCHEMA = 'recommendation-features-e1a-v1';
+
 export class FeatureBuilder {
-  readonly schemaVersion = 'recommendation-features-v1';
+  readonly schemaVersion = BASELINE_FEATURE_SCHEMA;
 
   build(
     members: FeatureMember[],
@@ -37,7 +41,12 @@ export class FeatureBuilder {
           etaSeconds: route.etaSeconds,
           distanceMeters: route.distanceMeters,
           staticDurationSeconds: route.staticDurationSeconds,
-          placeTags: [...candidate.normalizedTags],
+          placeTags: candidate.taxonomyEvidence
+            ? matchGroupPreferences(
+                candidate.normalizedTags,
+                member.preferences,
+              )
+            : [...candidate.normalizedTags],
           preferences: member.preferences.map((value) => ({ ...value })),
           rating0To5: candidate.rating0To5 ?? null,
           userRatingCount: candidate.userRatingCount ?? null,

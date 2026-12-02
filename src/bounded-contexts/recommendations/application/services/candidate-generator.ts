@@ -12,6 +12,7 @@ interface RetrievalState {
   nextPageToken?: string;
   page: number;
   exhausted: boolean;
+  candidates: RawCandidate[];
 }
 
 export class CandidateGenerator {
@@ -23,6 +24,7 @@ export class CandidateGenerator {
   async generate(
     input: {
       categories: string[];
+      jobs?: PlaceCategoryMapping[];
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
       radiusMeters: number;
@@ -35,25 +37,31 @@ export class CandidateGenerator {
         mapping,
       ]),
     );
-    const states: RetrievalState[] = [...input.categories]
-      .sort()
-      .map((category) => ({
-        mapping: mappings.get(category)!,
-        page: 0,
-        exhausted: false,
-      }));
+    const states: RetrievalState[] = (
+      input.jobs ??
+      [...input.categories].sort().map((category) => mappings.get(category)!)
+    ).map((mapping) => ({
+      mapping,
+      page: 0,
+      exhausted: false,
+      candidates: [],
+    }));
     const candidates: RawCandidate[] = [];
+    const unique = new Set<string>();
+    const count = () => (input.jobs ? unique.size : candidates.length);
     let calls = 0;
     while (
       calls < this.config.providerCallBudget &&
-      candidates.length < this.config.candidateTargetCount &&
+      (calls < (input.jobs?.length ?? 0) ||
+        count() < this.config.candidateTargetCount) &&
       states.some((state) => !state.exhausted)
     ) {
       for (const state of states) {
         if (
           state.exhausted ||
           calls >= this.config.providerCallBudget ||
-          candidates.length >= this.config.candidateTargetCount
+          (count() >= this.config.candidateTargetCount &&
+            (!input.jobs || state.page > 0))
         ) {
           continue;
         }
@@ -69,6 +77,7 @@ export class CandidateGenerator {
           ...(input.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
             ? { includeScheduledOpeningFields: true }
             : {}),
+          ...(input.jobs ? { includePrimaryType: true } : {}),
           ...(state.nextPageToken ? { pageToken: state.nextPageToken } : {}),
         };
         accounting?.recordLogical('places');
@@ -81,15 +90,27 @@ export class CandidateGenerator {
         state.page += 1;
         state.nextPageToken = page.nextPageToken;
         state.exhausted = !page.nextPageToken;
-        for (const candidate of page.candidates) {
-          if (candidates.length >= this.config.candidateMaxCount) break;
-          candidates.push({
+        const results = input.jobs
+          ? [...page.candidates].sort((left, right) =>
+              left.providerPlaceId.localeCompare(right.providerPlaceId),
+            )
+          : page.candidates;
+        for (const candidate of results) {
+          if (!input.jobs && candidates.length >= this.config.candidateMaxCount)
+            break;
+          const item: RawCandidate = {
             provider: candidate.provider ?? 'google-places',
             providerPlaceId: candidate.providerPlaceId,
             name: candidate.name,
             latitude: candidate.latitude,
             longitude: candidate.longitude,
             providerTypes: [...candidate.categories],
+            ...(input.jobs
+              ? {
+                  sourceBranch: state.mapping.includedType,
+                  primaryType: candidate.primaryType,
+                }
+              : {}),
             sourceCategory: state.mapping.internalCategory,
             sourcePage: state.page,
             businessStatus: candidate.businessStatus,
@@ -100,10 +121,34 @@ export class CandidateGenerator {
             regularOpeningHours: candidate.regularOpeningHours,
             timeZoneId: candidate.timeZoneId,
             utcOffsetMinutes: candidate.utcOffsetMinutes,
-          });
+          };
+          candidates.push(item);
+          if (input.jobs) {
+            state.candidates.push(item);
+            unique.add(`${item.provider}:${item.providerPlaceId}`);
+          }
         }
       }
     }
-    return candidates.slice(0, this.config.candidateMaxCount);
+    if (!input.jobs) return candidates.slice(0, this.config.candidateMaxCount);
+    const selected = new Set<string>();
+    const length = Math.max(
+      0,
+      ...states.map((state) => state.candidates.length),
+    );
+    for (
+      let index = 0;
+      index < length && selected.size < this.config.candidateMaxCount;
+      index++
+    ) {
+      for (const state of states) {
+        const candidate = state.candidates[index];
+        if (candidate && selected.size < this.config.candidateMaxCount)
+          selected.add(`${candidate.provider}:${candidate.providerPlaceId}`);
+      }
+    }
+    return candidates.filter((candidate) =>
+      selected.has(`${candidate.provider}:${candidate.providerPlaceId}`),
+    );
   }
 }

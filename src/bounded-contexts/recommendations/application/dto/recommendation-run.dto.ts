@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsDefined,
   IsIn,
   IsInt,
   IsOptional,
@@ -15,12 +16,13 @@ import {
 } from 'class-validator';
 
 export class RecommendationFiltersRequest {
+  @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(3)
   @ArrayUnique()
   @Matches(/^[a-z][a-z0-9_]{0,99}$/, { each: true })
-  categories: string[];
+  categories?: string[];
 
   @IsIn(['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'])
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
@@ -33,6 +35,10 @@ export class RecommendationFiltersRequest {
 
 export class CreateRecommendationRunRequest {
   @IsOptional()
+  @IsIn(['group_preferences'])
+  categoryMode?: 'group_preferences';
+
+  @IsOptional()
   @IsUUID('4')
   requestId?: string;
 
@@ -41,6 +47,7 @@ export class CreateRecommendationRunRequest {
   @Max(5)
   topK: number;
 
+  @IsDefined()
   @ValidateNested()
   @Type(() => RecommendationFiltersRequest)
   filters: RecommendationFiltersRequest;

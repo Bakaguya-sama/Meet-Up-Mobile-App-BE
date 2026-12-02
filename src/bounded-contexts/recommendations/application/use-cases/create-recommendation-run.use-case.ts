@@ -26,7 +26,11 @@ import { validateRecommendationRequest } from '../services/recommendation-reques
 import { RouteMatrixService } from '../services/route-matrix.service';
 import { MemberUtilityService } from '../services/member-utility.service';
 import { GroupRankerService } from '../services/group-ranker.service';
-import { FeatureBuilder } from '../services/feature-builder';
+import {
+  BASELINE_FEATURE_SCHEMA,
+  FeatureBuilder,
+  GROUP_FEATURE_SCHEMA,
+} from '../services/feature-builder';
 import {
   SCHEDULED_OPENING_EVALUATOR_VERSION,
   ScheduledOpeningEvaluator,
@@ -48,6 +52,15 @@ import {
 import type { WeatherContextPort } from '../ports/weather-context.port';
 import { MeetupMembershipReader } from '../../../meetups/application/public/meetup-membership-reader';
 import { RecommendationObservabilityService } from '../services/recommendation-observability.service';
+
+import {
+  GROUP_TAXONOMY_VERSION,
+  planGroupCategories,
+} from '../services/group-category-plan';
+import {
+  measureTravelShadow,
+  TRAVEL_SHADOW_VERSION,
+} from '../services/travel-limit-shadow';
 
 export class CreateRecommendationRunUseCase {
   constructor(
@@ -72,6 +85,7 @@ export class CreateRecommendationRunUseCase {
     private readonly rounds?: MeetupPreferenceRounds,
     private readonly roundService?: RecommendationRoundService,
     private readonly providerPolicy?: ProviderBudgetPolicy,
+    private readonly e1?: { taxonomy: boolean; travelShadow: boolean },
   ) {}
 
   async execute(
@@ -79,7 +93,12 @@ export class CreateRecommendationRunUseCase {
     meetupId: string,
     input: CreateRecommendationRunRequest,
   ) {
-    const request = validateRecommendationRequest(input, meetupId, this.config);
+    const request = validateRecommendationRequest(
+      input,
+      meetupId,
+      this.config,
+      true,
+    );
     const contextStarted = performance.now();
     const policy = this.providerPolicy;
     const policyVersion = policy
@@ -99,6 +118,14 @@ export class CreateRecommendationRunUseCase {
       membershipKey?: string,
     ) => {
       const context = await readContext();
+      const groupPlan = request.categoryMode
+        ? planGroupCategories(
+            context.roundPreferenceSnapshot ?? [],
+            this.config.maxRequiredCategories,
+            this.config.providerCallBudget,
+          )
+        : undefined;
+      const categories = groupPlan?.groups ?? request.requiredCategories;
       const createdAt = this.now();
       const requestedAt = new Date(context.requestedAt);
       const scheduledAt = new Date(context.scheduledAt);
@@ -116,7 +143,20 @@ export class CreateRecommendationRunUseCase {
         preferenceRound,
         roundPreferenceSnapshot:
           membershipKey && context.roundPreferenceSnapshot
-            ? { membershipKey, preferences: context.roundPreferenceSnapshot }
+            ? {
+                membershipKey,
+                preferences: context.roundPreferenceSnapshot,
+                ...(this.e1?.travelShadow && {
+                  travelShadowVersion: TRAVEL_SHADOW_VERSION,
+                }),
+                ...(groupPlan && {
+                  retrievalPlan: {
+                    groups: groupPlan.groups,
+                    types: groupPlan.jobs.map((job) => job.includedType),
+                    fallback: groupPlan.fallback,
+                  },
+                }),
+              }
             : undefined,
         meetupId: request.meetupId,
         requestId: request.requestId,
@@ -128,8 +168,12 @@ export class CreateRecommendationRunUseCase {
         rankingStrategy: 'fair-pareto-v1',
         algorithmVersion: 'recommendation-engine-v2',
         configVersion: this.config.version,
-        featureSchemaVersion: 'recommendation-features-v1',
-        providerMappingVersion: this.config.providerMappingVersion,
+        featureSchemaVersion: groupPlan
+          ? GROUP_FEATURE_SCHEMA
+          : BASELINE_FEATURE_SCHEMA,
+        providerMappingVersion: groupPlan
+          ? GROUP_TAXONOMY_VERSION
+          : this.config.providerMappingVersion,
         providerRequestOptionsVersion: policyVersion
           ? `${PLACE_SEARCH_REQUEST_OPTIONS_VERSION}+${policyVersion}`
           : PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
@@ -153,7 +197,14 @@ export class CreateRecommendationRunUseCase {
         routeElementCount: null,
       };
       const persisted = await this.store.create(run);
-      return { kind: 'new' as const, persisted, context, scheduledAt };
+      return {
+        kind: 'new' as const,
+        persisted,
+        context,
+        scheduledAt,
+        groupPlan,
+        categories,
+      };
     };
     let locations:
       | Awaited<ReturnType<RecommendationContextBuilder['prepareLocations']>>
@@ -171,10 +222,19 @@ export class CreateRecommendationRunUseCase {
       },
     );
     if (observedRound) await this.roundService?.recoverActive(request.meetupId);
+    const assertGroupModeAvailable = () => {
+      if (request.categoryMode && !this.e1?.taxonomy) {
+        throw new RecommendationError(
+          'CATEGORY_MODE_UNAVAILABLE',
+          'Group category mode is disabled',
+        );
+      }
+    };
     if (
       this.rounds &&
       !(await this.store.findByRequest(request.meetupId, request.requestId))
     ) {
+      assertGroupModeAvailable();
       locations = await this.contexts.prepareLocations(
         actorId,
         request.meetupId,
@@ -191,6 +251,7 @@ export class CreateRecommendationRunUseCase {
         request.requestId,
       );
       if (existing) return { kind: 'existing', persisted: existing };
+      assertGroupModeAvailable();
       return start();
     };
     const reservation = this.rounds
@@ -222,7 +283,7 @@ export class CreateRecommendationRunUseCase {
       this.assertIdempotent(run, actorId, request.payloadHash);
       return this.present(run, actorId, request.meetupId);
     }
-    const { context, scheduledAt } = reservation;
+    const { context, scheduledAt, groupPlan, categories } = reservation;
     const accounting =
       this.observability || this.providerPolicy
         ? new ProviderAccounting(this.providerPolicy, undefined, (attempt) =>
@@ -264,6 +325,17 @@ export class CreateRecommendationRunUseCase {
         context: Math.round(performance.now() - contextStarted),
       },
       exclusions: {},
+      ...(groupPlan && {
+        groupPlan: {
+          fallback: groupPlan.fallback,
+          jobs: groupPlan.jobs.length,
+          omittedGroups: groupPlan.omittedGroups,
+          omittedBranches: groupPlan.omittedBranches,
+          plannedGroups: groupPlan.groups.length,
+          coveredGroups: null,
+          unknownTypeCandidates: null,
+        },
+      }),
     };
     let stage: keyof typeof measurement.stageLatencyMs = 'places';
     let stageStarted = performance.now();
@@ -281,10 +353,11 @@ export class CreateRecommendationRunUseCase {
     try {
       const raw = await this.candidates.generate(
         {
-          categories: request.requiredCategories,
+          categories,
           openingFilter: request.openingFilter,
           center: context.searchCenter,
           radiusMeters: request.searchRadiusMeters,
+          jobs: groupPlan?.jobs,
         },
         accounting,
       );
@@ -294,7 +367,8 @@ export class CreateRecommendationRunUseCase {
         raw,
         context.searchCenter,
         request.searchRadiusMeters,
-        request.requiredCategories,
+        categories,
+        !!groupPlan,
       );
       measurement.counts.unique =
         residualOutcome.eligible.length + residualOutcome.filtered.length;
@@ -339,6 +413,15 @@ export class CreateRecommendationRunUseCase {
           (measurement.exclusions[reason] ?? 0) + 1;
       }
       measurement.counts.eligible = eligible.length;
+      if (measurement.groupPlan) {
+        measurement.groupPlan.coveredGroups = new Set(
+          eligible.flatMap((candidate) => candidate.matchedRequiredCategories),
+        ).size;
+        measurement.groupPlan.unknownTypeCandidates =
+          residualOutcome.filtered.filter(
+            ({ candidate }) => !candidate.normalizedTags.length,
+          ).length;
+      }
       measurement.counts.unknownOpening =
         request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
           ? eligible.filter(
@@ -429,6 +512,28 @@ export class CreateRecommendationRunUseCase {
         routeOutcome.effectiveK,
         seed,
       );
+      if (this.e1?.travelShadow) {
+        measurement.travelShadow = measureTravelShadow({
+          features,
+          ranker: this.ranker,
+          strategy: run.rankingStrategy,
+          topK: routeOutcome.effectiveK,
+          seed,
+          baseline: ranking,
+          limits: new Map(
+            context.members.map((member) => [
+              member.participantId,
+              member.maxTravelSeconds,
+            ]),
+          ),
+          closing: new Map(
+            eligible.map((candidate) => [
+              candidate.canonicalCandidateKey,
+              candidate.closingEvidence?.closingPenalty ?? 0,
+            ]),
+          ),
+        });
+      }
       const rankByKey = new Map(
         ranking.map((value) => [value.canonicalCandidateKey, value]),
       );
@@ -465,6 +570,7 @@ export class CreateRecommendationRunUseCase {
             providerTypes: [...candidate.providerTypes],
             sourceCategories: [...candidate.sourceCategories],
             sourcePages: [...candidate.sourcePages],
+            taxonomyEvidence: candidate.taxonomyEvidence,
             filterStatus: 'ELIGIBLE' as const,
             filterReason: null,
             createdAt: completedAt,
@@ -711,6 +817,7 @@ function filteredSnapshot(
     providerTypes: [...candidate.providerTypes],
     sourceCategories: [...candidate.sourceCategories],
     sourcePages: [...candidate.sourcePages],
+    taxonomyEvidence: candidate.taxonomyEvidence,
     filterStatus: 'FILTERED' as const,
     filterReason: reason,
     createdAt,

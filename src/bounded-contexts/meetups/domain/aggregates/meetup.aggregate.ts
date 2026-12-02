@@ -1,3 +1,4 @@
+import { MAX_TRAVEL_SECONDS } from '../value-objects/travel-limit';
 import { randomUUID } from 'node:crypto';
 import { MeetupError } from '../errors/meetup.error';
 
@@ -38,6 +39,7 @@ export interface ParticipantState {
   joinedAt: Date | null;
   leftAt: Date | null;
   budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
   latestPreferenceConfirmationId?: string;
   preferences?: ParticipantPreferenceState[];
 }
@@ -346,6 +348,7 @@ export class Meetup {
         joinedAt: null,
         leftAt: null,
         budgetVnd: previous?.budgetVnd ?? null,
+        maxTravelSeconds: previous?.maxTravelSeconds ?? null,
       };
       if (previous) Object.assign(previous, participant);
       else this.state.participants.push(participant);
@@ -601,6 +604,7 @@ export class Meetup {
     items: Array<{ activityTagId: number; level: PreferenceLevel }>,
     budgetVnd: number | null | undefined,
     now: Date,
+    maxTravelSeconds?: number | null,
   ): void {
     this.assertVisible(actorId);
     this.assertPreferenceCollectionOpen();
@@ -629,6 +633,19 @@ export class Meetup {
         'Budget must be between 0 and 2147483647 VND',
       );
     }
+    if (
+      maxTravelSeconds != null &&
+      (!Number.isInteger(maxTravelSeconds) ||
+        maxTravelSeconds < 1 ||
+        maxTravelSeconds > MAX_TRAVEL_SECONDS)
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Travel limit is outside the configured range',
+      );
+    }
+    if (maxTravelSeconds !== undefined)
+      participant.maxTravelSeconds = maxTravelSeconds;
     if (budgetVnd !== undefined) participant.budgetVnd = budgetVnd;
     participant.preferences = items.map((item) => ({
       activityTagId: item.activityTagId,

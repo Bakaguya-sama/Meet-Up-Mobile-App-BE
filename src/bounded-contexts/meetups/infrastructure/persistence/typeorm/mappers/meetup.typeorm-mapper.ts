@@ -36,6 +36,7 @@ export class MeetupTypeOrmMapper {
         joinedAt: p.joinedAt,
         leftAt: p.leftAt,
         budgetVnd: p.budgetVnd ?? null,
+        maxTravelSeconds: p.maxTravelSeconds ?? null,
         latestPreferenceConfirmationId:
           p.latestPreferenceConfirmation?.suggestionId,
         preferences: prefMap.get(p.id) ?? [],
@@ -59,6 +60,7 @@ export class MeetupTypeOrmMapper {
             joinedAt: p.joinedAt,
             leftAt: p.leftAt,
             budgetVnd: p.budgetVnd,
+            maxTravelSeconds: p.maxTravelSeconds,
           },
           { meetupId: state.id },
         ),

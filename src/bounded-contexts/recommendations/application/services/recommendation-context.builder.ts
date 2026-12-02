@@ -7,6 +7,7 @@ import type { MeetupPreferencePort } from '../ports/meetup-preference.port';
 export interface RecommendationMemberContext {
   participantId: string;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
   latitude: number;
   longitude: number;
   travelMode: 'TWO_WHEELER';
@@ -110,6 +111,7 @@ export class RecommendationContextBuilder {
         {
           tags: value.tags.map((tag) => ({ ...tag })),
           budgetVnd: value.budgetVnd,
+          maxTravelSeconds: value.maxTravelSeconds,
         },
       ]),
     );
@@ -132,6 +134,9 @@ export class RecommendationContextBuilder {
                 preferences:
                   preferencesByParticipant.get(member.participantId)?.tags ??
                   [],
+                maxTravelSeconds: preferencesByParticipant.get(
+                  member.participantId,
+                )?.maxTravelSeconds,
                 budgetVnd:
                   preferencesByParticipant.get(member.participantId)
                     ?.budgetVnd ?? null,
@@ -174,7 +179,11 @@ export class RecommendationContextBuilder {
       scheduledAt: scheduledAt.toISOString(),
       members,
       roundPreferenceSnapshot: effectivePreferences.map(
-        ({ participantId, tags }) => ({ participantId, tags }),
+        ({ participantId, tags, maxTravelSeconds }) => ({
+          participantId,
+          tags,
+          maxTravelSeconds,
+        }),
       ),
       preferenceFingerprint: this.preferences
         ? recommendationPreferenceFingerprint(effectivePreferences)

@@ -1,3 +1,5 @@
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
 import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
 import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
 import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
@@ -111,6 +113,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         PreferenceConfirmationsAndRunFreshness1792320000000,
         PreferenceCollectionRounds1792330000000,
         KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
         AddRecommendationTrafficWeatherContext1792160000000,
@@ -155,6 +159,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         'weather_evidence',
       ]),
     );
+    await db.undoLastMigration(); // travel limit
+    await db.undoLastMigration(); // taxonomy
     await db.undoLastMigration(); // latest confirmation on participant
     await db.undoLastMigration(); // preference collection rounds
     await db.undoLastMigration(); // preference confirmation / freshness
@@ -262,6 +268,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
   it('preserves pre-round meetup and recommendation rows across down/up', async () => {
     const historical = run({ preferenceFingerprint: 'a'.repeat(64) });
     await repository.create(historical);
+    await db.undoLastMigration(); // travel limit
+    await db.undoLastMigration(); // taxonomy
     await db.undoLastMigration(); // latest confirmation on participant
     await db.undoLastMigration(); // preference collection rounds
     expect(

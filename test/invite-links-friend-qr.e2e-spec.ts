@@ -1,3 +1,5 @@
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
 import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
 import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
 import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
@@ -126,6 +128,8 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         PreferenceConfirmationsAndRunFreshness1792320000000,
         PreferenceCollectionRounds1792330000000,
         KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,

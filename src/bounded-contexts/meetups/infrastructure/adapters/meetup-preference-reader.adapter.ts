@@ -34,6 +34,9 @@ export class TypeOrmMeetupPreferenceReader implements MeetupPreferenceReader {
             participantId: p.id,
             userId: p.userId,
             budgetVnd: p.budgetVnd ?? null,
+            ...(p.maxTravelSeconds != null
+              ? { maxTravelSeconds: p.maxTravelSeconds }
+              : {}),
             ...(await resolveMeetupPreferences(
               p,
               activeTags,

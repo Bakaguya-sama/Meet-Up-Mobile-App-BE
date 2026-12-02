@@ -1,3 +1,5 @@
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
 import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
 import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
 import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
@@ -135,6 +137,8 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
         PreferenceConfirmationsAndRunFreshness1792320000000,
         PreferenceCollectionRounds1792330000000,
         KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
         CreateRecommendationResults1792110000000,
         AddPublicHandleToUserAccounts1792130000000,
         AddChatFavoritesAndAdminAudit1792140000000,
@@ -153,6 +157,8 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
     await expectUnifiedSchema(true);
     // Undo the complete Step-5 tail as well, so this preserves the original
     // migration-cycle assertion for the unified-chat migration.
+    await db.undoLastMigration(); // travel limit
+    await db.undoLastMigration(); // taxonomy
     await db.undoLastMigration(); // latest confirmation on participant
     await db.undoLastMigration(); // preference collection rounds
     await db.undoLastMigration(); // preference confirmation / freshness

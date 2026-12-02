@@ -397,6 +397,9 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           roundService,
           config.get<ProviderBudgetPolicy>('recommendationProviderBudget') ??
             undefined,
+          config.get<{ taxonomy: boolean; travelShadow: boolean }>(
+            'recommendationE1',
+          ),
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,

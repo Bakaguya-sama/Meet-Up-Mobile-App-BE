@@ -99,6 +99,8 @@ export interface ActivityTagResponse {
   code: string;
   displayName: string;
   isActive: boolean;
+  parentActivityTagId?: number;
+  aliases?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -283,7 +285,9 @@ export interface MeetupParticipantResponse {
   respondedAt: ISODateTime | null;
   joinedAt: ISODateTime | null;
   leftAt: ISODateTime | null;
-  budgetVnd: number | null;
+  budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
+  preferences?: Array<MeetupPreferenceInput & { source: 'meetup_input'; updatedAt: ISODateTime }>;
 }
 
 export interface PreferenceCollectionState {
@@ -351,6 +355,7 @@ export interface MeetupPreferenceInput {
 export interface SetMeetupPreferencesRequest {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
   aiSuggestionId?: UUID;
   aiSuggestionRevision?: number;
 }
@@ -380,7 +385,7 @@ export interface SuggestMeetupPreferencesResponse {
   budgetAction: 'keep' | 'set' | 'clear';
   clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
   saved: false;
-  availableTags: Array<{ activityTagId: number; tagCode: string; displayName: string }>;
+  availableTags: Array<{ activityTagId: number; tagCode: string; displayName: string; parentActivityTagId?: number }>;
   transcript?: string;
   fallbackReason?: string;
   // Present only for proposal. PUT only after explicit user review/confirmation.
@@ -397,6 +402,7 @@ export interface MeetupMemberPreferenceResponse {
   participantId: UUID;
   userId: UUID;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
   hasExplicitMeetupPreference: boolean;
   tags: MeetupPreferenceTagResponse[];
 }
@@ -404,13 +410,16 @@ export interface MeetupMemberPreferenceResponse {
 export interface MeetupPreferenceSummaryResponse {
   meetupId: UUID;
   totalParticipants: number;
-  submittedCount: number;
-  fallbackCount: number;
   participants: Array<{
-    participantId: UUID; userId: UUID; budgetVnd: number | null; status: ParticipantStatus;
-    hasExplicitMeetupPreference: boolean;
-    source: 'meetup_input' | 'profile_fallback';
-    tags: MeetupPreferenceTagResponse[];
+    participantId: UUID;
+    userId: UUID;
+    status: ParticipantStatus;
+    // Fields below are present only on the authenticated actor's row.
+    budgetVnd?: number | null;
+    maxTravelSeconds?: number | null;
+    hasExplicitMeetupPreference?: boolean;
+    source?: 'meetup_input' | 'profile_fallback';
+    tags?: MeetupPreferenceTagResponse[];
   }>;
 }
 
@@ -449,11 +458,27 @@ export interface AcceptMeetupInviteResponse {
 export type OpeningFilter = 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 export type ContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
 
-export interface CreateRecommendationRunRequest {
+interface RecommendationRunRequestBase {
   requestId?: UUID;
   topK: number;
-  filters: { categories: string[]; openingFilter: OpeningFilter; radiusMeters: number };
 }
+
+interface RecommendationRunFilters {
+  openingFilter: OpeningFilter;
+  radiusMeters: number;
+}
+
+export interface LegacyRecommendationRunRequest extends RecommendationRunRequestBase {
+  categoryMode?: never;
+  filters: RecommendationRunFilters & { categories: string[] };
+}
+
+export interface GroupPreferenceRecommendationRunRequest extends RecommendationRunRequestBase {
+  categoryMode: 'group_preferences';
+  filters: RecommendationRunFilters & { categories?: never };
+}
+
+export type CreateRecommendationRunRequest = LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest;
 
 export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }
 
@@ -488,7 +513,9 @@ export interface RecommendationResultResponse {
   candidate: { canonicalCandidateKey:string;providerPlaceId:string;name:string };
   memberEtas: Array<{participantId:UUID;etaSeconds:number}>;
   viewerFeature: null | {
-    participantId:UUID;matchedTags:unknown[];travelUtility:number;
+    participantId: UUID;
+    matchedTags: Array<{ tagCode: string; level: PreferenceLevel; weight: number }>;
+    travelUtility: number;
     preferenceUtility:number;placeQualityUtility:number;memberUtility:number;
   };
   explanation: RecommendationExplanationResponse;
@@ -501,6 +528,8 @@ export interface RecommendationRunResponse {
   failureCode: string | null;
   requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
   openingFilter: OpeningFilter; openingEvaluatorVersion: string;
+  providerMappingVersion: string;
+  featureSchemaVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   routingPreferenceEffective: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';

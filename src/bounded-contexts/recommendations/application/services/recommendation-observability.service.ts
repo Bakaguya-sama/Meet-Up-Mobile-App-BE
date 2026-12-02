@@ -8,6 +8,16 @@ import type { RetentionResult } from '../ports/recommendation-snapshot-retention
 export interface RecommendationPipelineMeasurement {
   outcome: 'completed' | 'failed';
   failureCode?: string;
+  groupPlan?: {
+    fallback: boolean;
+    jobs: number;
+    omittedGroups: number;
+    omittedBranches: number;
+    plannedGroups: number;
+    coveredGroups: number | null;
+    unknownTypeCandidates: number | null;
+  };
+  travelShadow?: import('./travel-limit-shadow').TravelShadowMeasurement;
   groupSize: '2_to_4' | '5_to_9' | '10_plus';
   algorithmVersion: string;
   configVersion: string;

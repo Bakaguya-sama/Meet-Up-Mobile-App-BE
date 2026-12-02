@@ -56,6 +56,34 @@ describe('Gemini preference provider resilience', () => {
       }),
     ).resolves.toEqual(echo);
   });
+  it('uses the active hierarchical catalog and keeps the extraction schema', async () => {
+    const tag = {
+      id: 20,
+      code: 'food_noodles',
+      displayName: 'Quán mì',
+      parentActivityTagId: 1,
+      aliases: ['mì'],
+    };
+    request.mockResolvedValueOnce(response()).mockResolvedValueOnce(response());
+    const adapter = new GeminiPreferenceSuggestionAdapter('test-key', 'model');
+    await adapter.suggest(input);
+    await adapter.suggest({ ...input, tags: [tag] });
+    const [legacy, pilot] = request.mock.calls.map(([, options]) =>
+      JSON.parse(String(options?.body)),
+    );
+    expect(pilot.generationConfig.responseSchema).toEqual(
+      legacy.generationConfig.responseSchema,
+    );
+    const payload = JSON.parse(pilot.contents[0].parts[0].text);
+    expect(payload.catalog).toEqual([tag]);
+    expect(pilot.systemInstruction.parts[0].text).toContain(
+      'không tự thêm cha',
+    );
+    expect(legacy.systemInstruction.parts[0].text).not.toContain(
+      'không tự thêm cha',
+    );
+  });
+
   it('retries one transient response under a shared deadline', async () => {
     request
       .mockResolvedValueOnce(

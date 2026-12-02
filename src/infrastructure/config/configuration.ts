@@ -63,6 +63,11 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
+  recommendationE1: {
+    taxonomy: process.env.RECOMMENDATION_E1_TAXONOMY_ENABLED === 'true',
+    travelShadow:
+      process.env.RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED === 'true',
+  },
   recommendationProviderBudget:
     process.env.RECOMMENDATION_PROVIDER_BUDGET_ENABLED === 'true'
       ? {

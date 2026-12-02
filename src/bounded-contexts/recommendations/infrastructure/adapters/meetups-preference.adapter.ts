@@ -9,6 +9,9 @@ export class MeetupsPreferenceAdapter implements MeetupPreferencePort {
     return values.map((value) => ({
       participantId: value.participantId,
       budgetVnd: value.budgetVnd,
+      ...(value.maxTravelSeconds != null
+        ? { maxTravelSeconds: value.maxTravelSeconds }
+        : {}),
       tags: value.tags.map((tag) => ({
         tagCode: tag.tagCode,
         level: tag.level,

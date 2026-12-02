@@ -1,3 +1,4 @@
+import { MAX_TRAVEL_SECONDS } from '../../domain/value-objects/travel-limit';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -148,6 +149,12 @@ export class SetMeetupPreferencesRequest {
   @Min(0)
   @Max(2147483647)
   budgetVnd?: number | null;
+
+  @ValidateIf((_, value: unknown) => value != null)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_TRAVEL_SECONDS)
+  maxTravelSeconds?: number | null;
 
   @ValidateIf((_, value: unknown) => value !== undefined)
   @Transform(({ value }: { value: unknown }) =>

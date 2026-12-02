@@ -20,6 +20,7 @@ export interface MeetupMemberPreferenceResponseDto {
   participantId: string;
   userId: string;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
   hasExplicitMeetupPreference: boolean;
   tags: MeetupMemberPreferenceTagDto[];
 }
@@ -28,6 +29,7 @@ export interface ParticipantPreferenceSummaryItemDto {
   participantId: string;
   userId: string;
   budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
   status: ParticipantStatus;
   hasExplicitMeetupPreference?: boolean;
   source?: PreferenceSource;
@@ -88,6 +90,9 @@ function toParticipant(state: ParticipantState, actorId: string) {
     ...(state.userId.toLowerCase() === actorId
       ? {
           budgetVnd: state.budgetVnd ?? null,
+          ...(state.maxTravelSeconds != null
+            ? { maxTravelSeconds: state.maxTravelSeconds }
+            : {}),
           preferences: (state.preferences ?? []).map((p) => ({
             activityTagId: p.activityTagId,
             level: p.level,

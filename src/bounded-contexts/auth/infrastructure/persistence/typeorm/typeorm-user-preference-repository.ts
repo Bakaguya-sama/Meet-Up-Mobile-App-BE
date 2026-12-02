@@ -10,7 +10,10 @@ import { UserPreferenceTagEntity } from './entities/user-preference-tag.typeorm-
 import { UserPreferenceTypeOrmMapper } from './mappers/user-preference.typeorm-mapper';
 
 export class TypeOrmUserPreferenceRepository implements UserPreferenceStorePort {
-  constructor(private readonly manager: EntityManager) {}
+  constructor(
+    private readonly manager: EntityManager,
+    private readonly taxonomy = false,
+  ) {}
 
   async findByUserId(userId: string): Promise<UserPreference | null> {
     const row = await this.manager.findOne(UserPreferenceEntity, {
@@ -44,14 +47,31 @@ export class TypeOrmUserPreferenceRepository implements UserPreferenceStorePort 
 
   async findActiveActivityTags(): Promise<ActivityTagRecord[]> {
     const rows = await this.manager.find(ActivityTagEntity, {
-      where: { isActive: true },
+      where: this.taxonomy
+        ? { isActive: true }
+        : { isActive: true, e1Only: false },
       order: { id: 'ASC' },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      code: r.code,
-      displayName: r.displayName,
-      isActive: r.isActive,
-    }));
+    const activeRoots = new Set(
+      rows
+        .filter((row) => row.parentActivityTagId == null)
+        .map((row) => row.id),
+    );
+    return rows
+      .filter(
+        (row) =>
+          row.parentActivityTagId == null ||
+          activeRoots.has(row.parentActivityTagId),
+      )
+      .map((r) => ({
+        id: r.id,
+        code: r.code,
+        displayName: r.displayName,
+        isActive: r.isActive,
+        ...(r.parentActivityTagId != null
+          ? { parentActivityTagId: r.parentActivityTagId }
+          : {}),
+        ...(r.aliases?.length ? { aliases: r.aliases } : {}),
+      }));
   }
 }

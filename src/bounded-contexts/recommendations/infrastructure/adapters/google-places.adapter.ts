@@ -45,6 +45,7 @@ interface GooglePlace {
   id?: unknown;
   displayName?: { text?: unknown };
   types?: unknown;
+  primaryType?: unknown;
   location?: { latitude?: unknown; longitude?: unknown };
   formattedAddress?: unknown;
   rating?: unknown;
@@ -101,11 +102,14 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
         'Google Places API is not configured',
       );
     }
-    const profile = input.includeScheduledOpeningFields
+    const maskProfile = input.includeScheduledOpeningFields
       ? 'places-text-scheduled-opening-mask'
       : input.openNow
         ? 'places-text-current-opening-mask'
         : 'places-text-basic-mask';
+    const profile = input.includePrimaryType
+      ? (`${maskProfile}-primary-type` as const)
+      : maskProfile;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
         if (attempt > 1) await accounting?.waitBeforeRetry();
@@ -126,6 +130,7 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
                 'X-Goog-Api-Key': this.apiKey,
                 'X-Goog-FieldMask': [
                   ...BASE_FIELD_MASK,
+                  ...(input.includePrimaryType ? ['places.primaryType'] : []),
                   ...(input.openNow === true
                     ? ['places.currentOpeningHours.openNow']
                     : []),
@@ -232,6 +237,9 @@ function toCandidate(
       : {}),
     ...(includeScheduledOpeningFields
       ? scheduledOpeningFields(place, retrievedAt)
+      : {}),
+    ...(typeof place.primaryType === 'string'
+      ? { primaryType: place.primaryType }
       : {}),
     ...(isBusinessStatus(place.businessStatus)
       ? { businessStatus: place.businessStatus }

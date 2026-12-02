@@ -36,8 +36,11 @@ export interface RecommendationRun {
   preferenceRound?: number | null;
   roundPreferenceSnapshot?: {
     membershipKey: string;
+    travelShadowVersion?: string;
+    retrievalPlan?: { groups: string[]; types: string[]; fallback: boolean };
     preferences: Array<{
       participantId: string;
+      maxTravelSeconds?: number | null;
       tags: Array<{ tagCode: string; level: string; source: string }>;
     }>;
   } | null;
@@ -62,6 +65,14 @@ export interface RecommendationRun {
 
 export type RecommendationCandidateFilterStatus = 'ELIGIBLE' | 'FILTERED';
 
+export interface CandidateTaxonomyEvidence {
+  category: string;
+  primaryTypes: string[];
+  queries: Array<{ group: string; branch: string; page: number }>;
+  exposure: 'OUTDOOR' | 'INDOOR' | 'UNKNOWN';
+  foodApplicability: 'APPLICABLE' | 'NOT_APPLICABLE' | 'UNKNOWN';
+}
+
 export interface RecommendationCandidateSnapshot {
   id: string;
   runId: string;
@@ -74,6 +85,7 @@ export interface RecommendationCandidateSnapshot {
   providerTypes: string[];
   sourceCategories: string[];
   sourcePages: number[];
+  taxonomyEvidence?: CandidateTaxonomyEvidence | null;
   filterStatus: RecommendationCandidateFilterStatus;
   filterReason: string | null;
   createdAt: Date;
