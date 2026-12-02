@@ -1,3 +1,10 @@
+import { performance } from 'node:perf_hooks';
+import {
+  ProviderAccounting,
+  PROVIDER_BUDGET_VERSION,
+  type ProviderBudgetPolicy,
+} from '../services/provider-accounting';
+import type { RecommendationPipelineMeasurement } from '../services/recommendation-observability.service';
 import { MeetupPreferenceRounds } from '../../../meetups/application/public/meetup-preference-rounds';
 import { RecommendationRoundService } from '../services/recommendation-round.service';
 import { randomUUID } from 'node:crypto';
@@ -64,6 +71,7 @@ export class CreateRecommendationRunUseCase {
     private readonly observability?: RecommendationObservabilityService,
     private readonly rounds?: MeetupPreferenceRounds,
     private readonly roundService?: RecommendationRoundService,
+    private readonly providerPolicy?: ProviderBudgetPolicy,
   ) {}
 
   async execute(
@@ -72,6 +80,18 @@ export class CreateRecommendationRunUseCase {
     input: CreateRecommendationRunRequest,
   ) {
     const request = validateRecommendationRequest(input, meetupId, this.config);
+    const contextStarted = performance.now();
+    const policy = this.providerPolicy;
+    const policyVersion = policy
+      ? [
+          PROVIDER_BUDGET_VERSION,
+          policy.placesAttempts,
+          policy.routesAttempts,
+          policy.routeElements,
+          policy.concurrency,
+          policy.deadlineMs,
+        ].join('.')
+      : null;
     const runId = randomUUID();
     const prepare = async (
       readContext: () => ReturnType<RecommendationContextBuilder['build']>,
@@ -110,7 +130,9 @@ export class CreateRecommendationRunUseCase {
         configVersion: this.config.version,
         featureSchemaVersion: 'recommendation-features-v1',
         providerMappingVersion: this.config.providerMappingVersion,
-        providerRequestOptionsVersion: PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
+        providerRequestOptionsVersion: policyVersion
+          ? `${PLACE_SEARCH_REQUEST_OPTIONS_VERSION}+${policyVersion}`
+          : PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
         preferenceFingerprint: context.preferenceFingerprint ?? null,
         openingFilter: request.openingFilter,
         openingEvaluatorVersion: SCHEDULED_OPENING_EVALUATOR_VERSION,
@@ -201,19 +223,81 @@ export class CreateRecommendationRunUseCase {
       return this.present(run, actorId, request.meetupId);
     }
     const { context, scheduledAt } = reservation;
-    try {
-      const raw = await this.candidates.generate({
+    const accounting =
+      this.observability || this.providerPolicy
+        ? new ProviderAccounting(this.providerPolicy, undefined, (attempt) =>
+            this.observability?.recordProviderAttempt(run.id, attempt),
+          )
+        : undefined;
+    const measurement: RecommendationPipelineMeasurement = {
+      outcome: 'failed',
+      groupSize:
+        (context.acceptedMemberCount ?? context.members.length) < 5
+          ? '2_to_4'
+          : (context.acceptedMemberCount ?? context.members.length) < 10
+            ? '5_to_9'
+            : '10_plus',
+      algorithmVersion: run.algorithmVersion,
+      configVersion: run.configVersion,
+      providerMappingVersion: run.providerMappingVersion,
+      featureSchemaVersion: run.featureSchemaVersion,
+      policyInput: {
         categories: request.requiredCategories,
         openingFilter: request.openingFilter,
-        center: context.searchCenter,
-        radiusMeters: request.searchRadiusMeters,
-      });
+        requestedK: request.topK,
+      },
+      counts: {
+        acceptedMembers: context.acceptedMemberCount ?? null,
+        validMembers: context.members.length,
+        raw: null,
+        unique: null,
+        eligible: null,
+        routable: null,
+        displayed: null,
+        unknownOpening: null,
+        missingRating: null,
+        routeFailures: null,
+      },
+      dispersion: context.dispersion ?? null,
+      fallbacks: [],
+      stageLatencyMs: {
+        context: Math.round(performance.now() - contextStarted),
+      },
+      exclusions: {},
+    };
+    let stage: keyof typeof measurement.stageLatencyMs = 'places';
+    let stageStarted = performance.now();
+    const endStage = () => {
+      measurement.stageLatencyMs[stage] ??= Math.round(
+        performance.now() - stageStarted,
+      );
+    };
+    const startStage = (next: typeof stage) => {
+      endStage();
+      stage = next;
+      stageStarted = performance.now();
+    };
+    let completedRun: RecommendationRunResult;
+    try {
+      const raw = await this.candidates.generate(
+        {
+          categories: request.requiredCategories,
+          openingFilter: request.openingFilter,
+          center: context.searchCenter,
+          radiusMeters: request.searchRadiusMeters,
+        },
+        accounting,
+      );
+      measurement.counts.raw = raw.length;
+      startStage('filter');
       const residualOutcome = filterCandidatesWithAudit(
         raw,
         context.searchCenter,
         request.searchRadiusMeters,
         request.requiredCategories,
       );
+      measurement.counts.unique =
+        residualOutcome.eligible.length + residualOutcome.filtered.length;
       const openingPolicy =
         request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
           ? applyScheduledOpeningPolicy(
@@ -240,6 +324,30 @@ export class CreateRecommendationRunUseCase {
         this.weather,
       );
       const eligible = weatherPolicy.candidates;
+      if (
+        weatherPolicy.effectivePolicy !== this.weatherPolicy ||
+        weatherPolicy.warnings.includes('WEATHER_FILTER_RELAXED')
+      ) {
+        measurement.fallbacks.push('weather');
+      }
+      for (const { reason } of [
+        ...residualOutcome.filtered,
+        ...openingPolicy.filtered,
+        ...weatherPolicy.filtered,
+      ]) {
+        measurement.exclusions[reason] =
+          (measurement.exclusions[reason] ?? 0) + 1;
+      }
+      measurement.counts.eligible = eligible.length;
+      measurement.counts.unknownOpening =
+        request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
+          ? eligible.filter(
+              (candidate) => candidate.scheduledOpeningStatus === 'UNKNOWN',
+            ).length
+          : null;
+      measurement.counts.missingRating = eligible.filter(
+        (candidate) => candidate.rating0To5 == null,
+      ).length;
       if (!eligible.length) {
         throw new RecommendationError(
           'NO_ELIGIBLE_CANDIDATES',
@@ -252,6 +360,7 @@ export class CreateRecommendationRunUseCase {
           'Recommendation ranking services are not configured',
         );
       }
+      startStage('routes');
       const routeOutcome = await this.routes.calculate(
         context.members.map((member) => ({
           participantId: member.participantId,
@@ -265,7 +374,20 @@ export class CreateRecommendationRunUseCase {
           longitude: candidate.longitude,
         })),
         request.topK,
+        accounting,
       );
+      measurement.counts.routable = routeOutcome.candidates.length;
+      if (eligible.length > routeOutcome.candidates.length)
+        measurement.exclusions.NO_ROUTE =
+          eligible.length - routeOutcome.candidates.length;
+      if (
+        routeOutcome.effectiveRoutingPreference !==
+        routeOutcome.requestedRoutingPreference
+      ) {
+        measurement.fallbacks.push('traffic');
+      }
+      measurement.counts.routeFailures = routeOutcome.failures.length;
+      startStage('ranking');
       const eligibleByKey = new Map(
         eligible.map((candidate) => [
           candidate.canonicalCandidateKey,
@@ -475,6 +597,7 @@ export class CreateRecommendationRunUseCase {
         weatherPolicyEffective: weatherPolicy.effectivePolicy,
         readyEventId: randomUUID(),
       };
+      startStage('persist');
       const completed = this.roundService
         ? await this.roundService.complete(run, completion, completedAt)
         : await this.store.complete(run.id, completion, completedAt);
@@ -484,8 +607,12 @@ export class CreateRecommendationRunUseCase {
           'Recommendation run expired',
         );
 
+      completedRun = completed;
+      measurement.outcome = 'completed';
+      measurement.counts.displayed = completed.places.filter(
+        (place) => place.rank <= (completed.effectiveK ?? 0),
+      ).length;
       this.observability?.recordCompleted(completed);
-      return this.present(completed, actorId, request.meetupId);
     } catch (error) {
       const code =
         error instanceof RecommendationError
@@ -494,13 +621,23 @@ export class CreateRecommendationRunUseCase {
       if (this.roundService)
         await this.roundService.fail(run, code, this.now());
       else await this.store.fail(run.id, code, this.now());
+      measurement.failureCode = code;
+      if (code === 'NO_ROUTABLE_CANDIDATES') {
+        measurement.counts.routable = 0;
+        measurement.exclusions.NO_ROUTE = measurement.counts.eligible ?? 0;
+      }
       this.observability?.recordFailure(code);
       if (error instanceof RecommendationError) throw error;
       throw new RecommendationError(
         'PLACE_SEARCH_UNAVAILABLE',
         'Place search failed',
       );
+    } finally {
+      endStage();
+      if (accounting)
+        this.observability?.recordPipeline(measurement, accounting);
     }
+    return this.present(completedRun, actorId, request.meetupId);
   }
 
   private async present(

@@ -1,3 +1,8 @@
+import {
+  ProviderBudgetExceeded,
+  type ProviderAccounting,
+} from '../../application/services/provider-accounting';
+import { providerHttpAttempt } from './provider-http-attempt';
 import { Injectable } from '@nestjs/common';
 import type {
   NormalizedOpeningHours,
@@ -79,82 +84,107 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async search(input: PlaceSearchInput): Promise<PlaceCandidate[]> {
-    return (await this.searchPage(input)).candidates;
+  async search(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceCandidate[]> {
+    return (await this.searchPage(input, accounting)).candidates;
   }
 
-  async searchPage(input: PlaceSearchInput): Promise<PlaceSearchPage> {
+  async searchPage(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceSearchPage> {
     if (!this.apiKey) {
       throw new RecommendationError(
         'PLACE_SEARCH_UNAVAILABLE',
         'Google Places API is not configured',
       );
     }
-    let lastError: unknown;
+    const profile = input.includeScheduledOpeningFields
+      ? 'places-text-scheduled-opening-mask'
+      : input.openNow
+        ? 'places-text-current-opening-mask'
+        : 'places-text-basic-mask';
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
-        const response = await this.request(this.endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': this.apiKey,
-            'X-Goog-FieldMask': [
-              ...BASE_FIELD_MASK,
-              ...(input.openNow === true
-                ? ['places.currentOpeningHours.openNow']
-                : []),
-              ...(input.includeScheduledOpeningFields
-                ? SCHEDULED_OPENING_FIELD_MASK
-                : []),
-            ].join(','),
+        if (attempt > 1) await accounting?.waitBeforeRetry();
+        const { response, data } = await providerHttpAttempt(
+          accounting,
+          {
+            operation: 'places',
+            profile,
+            elements: 0,
+            retry: attempt > 1,
+            timeoutMs: this.timeoutMs,
           },
-          body: JSON.stringify({
-            textQuery: input.query,
-            includedType: input.includedType ?? input.query,
-            strictTypeFiltering: true,
-            pageSize: 20,
-            ...(input.pageToken ? { pageToken: input.pageToken } : {}),
-            ...(input.openNow === true ? { openNow: true } : {}),
-            locationBias: {
-              circle: {
-                center: {
-                  latitude: input.latitude,
-                  longitude: input.longitude,
-                },
-                radius: input.radiusMeters,
+          (signal) =>
+            this.request(this.endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': this.apiKey,
+                'X-Goog-FieldMask': [
+                  ...BASE_FIELD_MASK,
+                  ...(input.openNow === true
+                    ? ['places.currentOpeningHours.openNow']
+                    : []),
+                  ...(input.includeScheduledOpeningFields
+                    ? SCHEDULED_OPENING_FIELD_MASK
+                    : []),
+                ].join(','),
               },
-            },
-          }),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+              body: JSON.stringify({
+                textQuery: input.query,
+                includedType: input.includedType ?? input.query,
+                strictTypeFiltering: true,
+                pageSize: 20,
+                ...(input.pageToken ? { pageToken: input.pageToken } : {}),
+                ...(input.openNow === true ? { openNow: true } : {}),
+                locationBias: {
+                  circle: {
+                    center: {
+                      latitude: input.latitude,
+                      longitude: input.longitude,
+                    },
+                    radius: input.radiusMeters,
+                  },
+                },
+              }),
+              signal,
+            }),
+          async (response) => {
+            const payload = (await response.json()) as GoogleTextSearchResponse;
+            const retrievedAt = this.now();
+            return {
+              candidates: (payload.places ?? [])
+                .map((place) =>
+                  toCandidate(
+                    place,
+                    input.includeScheduledOpeningFields === true,
+                    retrievedAt,
+                  ),
+                )
+                .filter(
+                  (candidate): candidate is PlaceCandidate =>
+                    candidate !== null,
+                ),
+              ...(typeof payload.nextPageToken === 'string' &&
+              payload.nextPageToken.length > 0
+                ? { nextPageToken: payload.nextPageToken }
+                : {}),
+            };
+          },
+        );
         if (!response.ok) {
           if (response.status < 500 && response.status !== 429) break;
           throw new Error(`Google Places HTTP ${response.status}`);
         }
-        const payload = (await response.json()) as GoogleTextSearchResponse;
-        const retrievedAt = this.now();
-        return {
-          candidates: (payload.places ?? [])
-            .map((place) =>
-              toCandidate(
-                place,
-                input.includeScheduledOpeningFields === true,
-                retrievedAt,
-              ),
-            )
-            .filter(
-              (candidate): candidate is PlaceCandidate => candidate !== null,
-            ),
-          ...(typeof payload.nextPageToken === 'string' &&
-          payload.nextPageToken.length > 0
-            ? { nextPageToken: payload.nextPageToken }
-            : {}),
-        };
+        return data!;
       } catch (error) {
-        lastError = error;
+        if (error instanceof ProviderBudgetExceeded) throw error;
       }
     }
-    void lastError;
     throw new RecommendationError(
       'PLACE_SEARCH_UNAVAILABLE',
       'Google Places could not search for candidate places',

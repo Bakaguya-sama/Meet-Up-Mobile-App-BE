@@ -1,3 +1,4 @@
+import { RecommendationObservabilityService } from '../src/bounded-contexts/recommendations/application/services/recommendation-observability.service';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -380,6 +381,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       `INSERT INTO meetup_participants (id, meetup_id, user_id, status, invited_by_id, responded_at, joined_at) VALUES ($1, $2, $3, 'accepted', $3, NOW(), NOW()), ($4, $2, $5, 'accepted', $3, NOW(), NOW())`,
       [actorParticipantId, meetupId, actorId, memberParticipantId, memberId],
     );
+  }
+
+  async function refreshFixtureLocations() {
     const recordedAt = new Date().toISOString();
     await redis.set(
       `meetup-location:${meetupId}:${actorId}`,
@@ -435,11 +439,157 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
   });
 
   beforeEach(async () => {
+    await refreshFixtureLocations();
     await db.query(
       `UPDATE meetup_sessions SET preference_collection_status = 'COLLECTING',
       active_recommendation_run_id = NULL, preference_round = preference_round + 1 WHERE id = $1`,
       [meetupId],
     );
+  });
+
+  it('reproduces the E0 baseline and replays without provider work', async () => {
+    googleMode = 'multiple';
+    const authorization = `Bearer ${await token()}`;
+    const base = `/api/v1/meetups/${meetupId}/recommendation-runs`;
+    const telemetry = jest.spyOn(
+      app.get(RecommendationObservabilityService),
+      'recordPipeline',
+    );
+    try {
+      const start = await request(app.getHttpServer())
+        .post(base)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send(body())
+        .expect(200);
+      expect(
+        start.body.results.map(
+          (item: { candidate: { providerPlaceId: string } }) =>
+            item.candidate.providerPlaceId,
+        ),
+      ).toEqual(expect.arrayContaining(['cafe-1', 'cafe-2']));
+      if (process.env.RECOMMENDATION_PROVIDER_BUDGET_ENABLED === 'true') {
+        expect(start.body.providerRequestOptionsVersion).toMatch(
+          /\+provider-budget-v1\./,
+        );
+      }
+      const beforeReplay = [placeRequestBodies.length, routeRequestCount];
+      const replay = await request(app.getHttpServer())
+        .post(`${base}/${start.body.id}/replay`)
+        .set('Authorization', authorization);
+      expect(replay.body).toMatchObject({
+        providerCalls: 0,
+        replayConsistent: true,
+      });
+      expect(replay.status).toBe(200);
+      // Exercise the legacy algorithm label on this synthetic snapshot.
+      await db.query(
+        "UPDATE recommendation_runs SET algorithm_version = 'fair-pareto-v1' WHERE id = $1",
+        [start.body.id],
+      );
+      try {
+        await request(app.getHttpServer())
+          .post(`${base}/${start.body.id}/replay`)
+          .set('Authorization', authorization)
+          .expect(200)
+          .expect(({ body: legacy }) =>
+            expect(legacy).toMatchObject({
+              providerCalls: 0,
+              fullRankFingerprint: replay.body.fullRankFingerprint,
+            }),
+          );
+      } finally {
+        await db.query(
+          'UPDATE recommendation_runs SET algorithm_version = $2 WHERE id = $1',
+          [start.body.id, start.body.algorithmVersion],
+        );
+      }
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(
+        beforeReplay,
+      );
+      expect(telemetry).toHaveBeenCalledTimes(1);
+      const [measurement, accounting] = telemetry.mock.calls[0];
+      expect(measurement).toMatchObject({
+        outcome: 'completed',
+        counts: {
+          validMembers: 2,
+          raw: 3,
+          unique: 3,
+          eligible: 3,
+          routable: 3,
+          displayed: 2,
+        },
+      });
+      expect(accounting.snapshot()).toMatchObject({
+        attempts: { places: 1, routes: 1 },
+        logical: { places: 1, routes: 1 },
+        routeElements: 6,
+      });
+      const publicReport = { ...measurement, provider: accounting.snapshot() };
+      expect(JSON.stringify(publicReport)).not.toMatch(
+        /latitude|longitude|budgetVnd|participantId|userId|cafe-1/,
+      );
+      if (process.env.RECOMMENDATION_E0_REPORT === '1') {
+        process.stdout.write(
+          `E0_FIXTURE_REPORT ${JSON.stringify(publicReport)}\n`,
+        );
+      }
+    } finally {
+      telemetry.mockRestore();
+      googleMode = 'success';
+    }
+  });
+
+  it('records provider attempts for a failed run and does not restart it on retry', async () => {
+    googleMode = 'routeFailure';
+    const authorization = `Bearer ${await token()}`;
+    const key = randomUUID();
+    const telemetry = jest.spyOn(
+      app.get(RecommendationObservabilityService),
+      'recordPipeline',
+    );
+    const send = () =>
+      request(app.getHttpServer())
+        .post(`/api/v1/meetups/${meetupId}/recommendation-runs`)
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', key)
+        .send(body());
+    try {
+      await send().expect(503);
+      await send()
+        .expect(200)
+        .expect(({ body: run }) => {
+          expect(run).toMatchObject({
+            status: 'FAILED',
+            failureCode: 'ROUTE_MATRIX_UNAVAILABLE',
+          });
+        });
+      expect(telemetry).toHaveBeenCalledTimes(1);
+      const [measurement, accounting] = telemetry.mock.calls[0];
+      expect(measurement).toMatchObject({
+        outcome: 'failed',
+        counts: { raw: 1, eligible: 1, displayed: null },
+      });
+      const attemptsCapped =
+        process.env.RECOMMENDATION_PROVIDER_BUDGET_ENABLED === 'true' &&
+        process.env.RECOMMENDATION_ROUTES_HTTP_ATTEMPTS === '1';
+      const attempts = attemptsCapped ? 1 : 2;
+      expect(accounting.snapshot()).toMatchObject({
+        logical: { places: 1, routes: 1 },
+        attempts: { places: 1, routes: attempts },
+        routeElements: 2 * attempts,
+        outcomes: { success: 1, server_error: attempts },
+        blocked: attemptsCapped ? { attempt_limit: 1 } : {},
+      });
+      if (process.env.RECOMMENDATION_E0_REPORT === '1') {
+        process.stdout.write(
+          `E0_FIXTURE_FAILURE ${JSON.stringify({ ...measurement, provider: accounting.snapshot() })}\n`,
+        );
+      }
+    } finally {
+      telemetry.mockRestore();
+      googleMode = 'success';
+    }
   });
 
   it('confirms an AI draft via HTTP, retries a rolled-back write and replays the receipt without Redis', async () => {

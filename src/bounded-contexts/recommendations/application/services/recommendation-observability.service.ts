@@ -1,10 +1,63 @@
+import type {
+  ProviderAccounting,
+  ProviderAttemptMeasurement,
+} from './provider-accounting';
 import type { RecommendationRunResult } from '../../domain/recommendation-run';
 import type { RetentionResult } from '../ports/recommendation-snapshot-retention.port';
+
+export interface RecommendationPipelineMeasurement {
+  outcome: 'completed' | 'failed';
+  failureCode?: string;
+  groupSize: '2_to_4' | '5_to_9' | '10_plus';
+  algorithmVersion: string;
+  configVersion: string;
+  providerMappingVersion: string;
+  featureSchemaVersion: string;
+  policyInput: {
+    categories: string[];
+    openingFilter: string;
+    requestedK: number;
+  };
+  counts: {
+    acceptedMembers: number | null;
+    validMembers: number;
+    raw: number | null;
+    unique: number | null;
+    eligible: number | null;
+    routable: number | null;
+    displayed: number | null;
+    unknownOpening: number | null;
+    missingRating: number | null;
+    routeFailures: number | null;
+  };
+  fallbacks: Array<'traffic' | 'weather'>;
+  dispersion: 'within_1km' | 'within_5km' | 'over_5km' | null;
+  stageLatencyMs: Partial<
+    Record<
+      'context' | 'places' | 'filter' | 'routes' | 'ranking' | 'persist',
+      number
+    >
+  >;
+  exclusions: Partial<
+    Record<
+      | 'CLOSED_PERMANENTLY'
+      | 'OUTSIDE_RADIUS'
+      | 'CATEGORY_MISMATCH'
+      | 'SCHEDULED_CLOSED'
+      | 'WEATHER_UNSUITABLE'
+      | 'NO_ROUTE',
+      number
+    >
+  >;
+}
 
 export type RecommendationMetricName =
   | 'recommendation_run_success_total'
   | 'recommendation_run_failure_total'
   | 'recommendation_route_elements_total'
+  | 'recommendation_provider_http_attempts_total'
+  | 'recommendation_provider_route_elements_dispatched_total'
+  | 'recommendation_provider_http_outcomes_total'
   | 'recommendation_route_complete_candidates_total'
   | 'recommendation_end_to_end_latency_ms'
   | 'recommendation_explanation_coverage_total'
@@ -93,6 +146,45 @@ export class RecommendationObservabilityService {
     });
   }
 
+  recordProviderAttempt(
+    runId: string,
+    attempt: ProviderAttemptMeasurement,
+  ): void {
+    const labels = { profile: attempt.profile };
+    if (attempt.outcome) {
+      this.increment('recommendation_provider_http_outcomes_total', {
+        ...labels,
+        outcome: attempt.outcome,
+      });
+    } else {
+      this.increment('recommendation_provider_http_attempts_total', {
+        ...labels,
+        retry: String(attempt.retry),
+      });
+      if (attempt.elements > 0) {
+        this.increment(
+          'recommendation_provider_route_elements_dispatched_total',
+          labels,
+          attempt.elements,
+        );
+      }
+    }
+    this.log('recommendation_provider_attempt', { runId, ...attempt });
+  }
+
+  recordPipeline(
+    measurement: RecommendationPipelineMeasurement,
+    provider: ProviderAccounting,
+  ): void {
+    this.log('recommendation_pipeline', {
+      ...measurement,
+      provider: {
+        ...provider.snapshot(),
+        retrievedCandidates: provider.retrievedCandidates,
+      },
+    });
+  }
+
   recordFailure(code: string, labels: Record<string, string> = {}): void {
     this.increment('recommendation_run_failure_total', { ...labels, code });
   }
@@ -146,9 +238,16 @@ export class RecommendationObservabilityService {
   }
 
   private log(event: string, fields: Record<string, unknown>): void {
-    this.logSink(
-      JSON.stringify({ event, ...(redact(fields) as Record<string, unknown>) }),
-    );
+    try {
+      this.logSink(
+        JSON.stringify({
+          event,
+          ...(redact(fields) as Record<string, unknown>),
+        }),
+      );
+    } catch {
+      // Observability delivery is best effort and must not change the run outcome.
+    }
   }
 }
 
@@ -158,7 +257,7 @@ export function redact(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, child]) => [
         key,
-        /token|secret|password|authorization|latitude|longitude|coordinate|matchedtags|memberfeature|requestbody|aipayload/i.test(
+        /token|secret|password|authorization|latitude|longitude|coordinate|matchedtags|memberfeature|requestbody|aipayload|providerpayload|budgetvnd|maxtravelseconds|preferencefingerprint|preferences|userid|actorid|participantid/i.test(
           key,
         )
           ? '[REDACTED]'

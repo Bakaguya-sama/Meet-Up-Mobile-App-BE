@@ -1,3 +1,4 @@
+import type { ProviderBudgetPolicy } from './application/services/provider-accounting';
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -394,6 +395,8 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           observability,
           rounds,
           roundService,
+          config.get<ProviderBudgetPolicy>('recommendationProviderBudget') ??
+            undefined,
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,

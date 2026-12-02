@@ -1,3 +1,4 @@
+import type { ProviderAccounting } from '../services/provider-accounting';
 import type { NormalizedOpeningHours } from '../../domain/opening-hours';
 export type {
   NormalizedOpeningHours,
@@ -48,6 +49,12 @@ export interface PlaceSearchPage {
 }
 
 export interface PlaceSearchPort {
-  search(input: PlaceSearchInput): Promise<PlaceCandidate[]>;
-  searchPage(input: PlaceSearchInput): Promise<PlaceSearchPage>;
+  search(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceCandidate[]>;
+  searchPage(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceSearchPage>;
 }

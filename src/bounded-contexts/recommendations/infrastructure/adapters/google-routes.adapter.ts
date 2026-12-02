@@ -1,3 +1,9 @@
+import {
+  ProviderBudgetExceeded,
+  type ProviderAccounting,
+  type ProviderRequestProfile,
+} from '../../application/services/provider-accounting';
+import { providerHttpAttempt } from './provider-http-attempt';
 import { Injectable } from '@nestjs/common';
 import type {
   RouteBatchRequest,
@@ -44,38 +50,63 @@ export class GoogleRoutesAdapter implements RouteMatrixPort {
     private readonly endpoint = ROUTE_MATRIX_URL,
   ) {}
 
-  async calculateBatch(input: RouteBatchRequest): Promise<RouteBatchResult> {
+  async calculateBatch(
+    input: RouteBatchRequest,
+    accounting?: ProviderAccounting,
+  ): Promise<RouteBatchResult> {
     if (!this.apiKey) {
       throw new RecommendationError(
         'ROUTE_MATRIX_UNAVAILABLE',
         'Google Routes API is not configured',
       );
     }
+    const mode = input.travelMode === 'DRIVE' ? 'drive' : 'two-wheeler';
+    const traffic =
+      input.routingPreference === 'TRAFFIC_AWARE' ? 'aware' : 'unaware';
+    const profile: ProviderRequestProfile = `routes-${mode}-${traffic}`;
+    const elements = input.origins.length * input.destinations.length;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
-        const response = await this.request(this.endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': this.apiKey,
-            'X-Goog-FieldMask': FIELD_MASK,
+        if (attempt > 1) await accounting?.waitBeforeRetry();
+        const { response, data } = await providerHttpAttempt(
+          accounting,
+          {
+            operation: 'routes',
+            profile,
+            elements,
+            retry: attempt > 1,
+            timeoutMs: this.timeoutMs,
           },
-          body: JSON.stringify({
-            origins: input.origins.map(toWaypoint),
-            destinations: input.destinations.map(toWaypoint),
-            travelMode: input.travelMode,
-            routingPreference: input.routingPreference,
-          }),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+          (signal) =>
+            this.request(this.endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': this.apiKey,
+                'X-Goog-FieldMask': FIELD_MASK,
+              },
+              body: JSON.stringify({
+                origins: input.origins.map(toWaypoint),
+                destinations: input.destinations.map(toWaypoint),
+                travelMode: input.travelMode,
+                routingPreference: input.routingPreference,
+              }),
+              signal,
+            }),
+          async (response) => {
+            const payload: unknown = await response.json();
+            if (!Array.isArray(payload))
+              throw new Error('Invalid route response');
+            return normalize(payload as GoogleRouteElement[], input);
+          },
+        );
         if (!response.ok) {
           if (response.status < 500 && response.status !== 429) break;
           throw new Error(`Google Routes HTTP ${response.status}`);
         }
-        const payload = (await response.json()) as GoogleRouteElement[];
-        if (!Array.isArray(payload)) throw new Error('Invalid route response');
-        return normalize(payload, input);
-      } catch {
+        return data!;
+      } catch (error) {
+        if (error instanceof ProviderBudgetExceeded) throw error;
         // The bounded retry loop handles timeout, network, 429 and 5xx failures.
       }
     }

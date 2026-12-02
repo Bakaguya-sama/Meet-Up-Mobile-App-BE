@@ -1,3 +1,7 @@
+import {
+  ProviderBudgetExceeded,
+  type ProviderAccounting,
+} from './provider-accounting';
 import type {
   RouteDestination,
   RouteFailure,
@@ -36,6 +40,7 @@ export class RouteMatrixService {
     origins: RouteOrigin[],
     destinations: RouteDestination[],
     requestedK: number,
+    accounting?: ProviderAccounting,
   ): Promise<RouteMatrixOutcome> {
     if (!Number.isInteger(requestedK) || requestedK <= 0) {
       throw new RecommendationError(
@@ -49,16 +54,22 @@ export class RouteMatrixService {
         destinations,
         requestedK,
         this.requestedRoutingPreference,
+        accounting,
       );
     } catch (error) {
-      if (this.requestedRoutingPreference !== 'TRAFFIC_AWARE')
+      if (
+        error instanceof ProviderBudgetExceeded ||
+        this.requestedRoutingPreference !== 'TRAFFIC_AWARE'
+      )
         throw routeError(error);
+      accounting?.recordTrafficFallback();
       try {
         const fallback = await this.calculateWithPreference(
           origins,
           destinations,
           requestedK,
           'TRAFFIC_UNAWARE',
+          accounting,
         );
         return {
           ...fallback,
@@ -78,6 +89,7 @@ export class RouteMatrixService {
     destinations: RouteDestination[],
     requestedK: number,
     routingPreference: RoutingPreference,
+    accounting?: ProviderAccounting,
   ): Promise<RouteMatrixOutcome> {
     const batches = this.planner
       .plan(origins, destinations)
@@ -85,7 +97,10 @@ export class RouteMatrixService {
     const featureByPair = new Map<string, RouteFeature>();
     const failureByPair = new Map<string, RouteFailure>();
     for (const batch of batches) {
-      const result = await this.provider.calculateBatch(batch);
+      accounting?.recordLogical('routes');
+      const result = accounting
+        ? await this.provider.calculateBatch(batch, accounting)
+        : await this.provider.calculateBatch(batch);
       for (const feature of result.features) {
         validateFeature(feature);
         insertUnique(featureByPair, pairKey(feature), feature);

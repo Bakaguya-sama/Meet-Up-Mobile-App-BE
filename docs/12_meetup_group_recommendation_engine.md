@@ -2179,3 +2179,9 @@ Meetup bắt đầu ở vòng 1 với trạng thái `COLLECTING`. Tạo recommen
 Run `COMPLETED` giữ vòng khóa. Vote và finalize kiểm tra dưới khóa meetup rằng run thuộc vòng hiện tại, đang active, schedule và membership còn khớp, đồng thời áp dụng quyền, deadline và candidate hiện có. Thay đổi profile sau snapshot chỉ được dùng khi tạo run mới. Run không có round từ trước migration được đọc làm lịch sử với `STALE_CONTEXT`. Reopen giữ dữ liệu input và vote cũ, tăng round và loại run cũ khỏi quyết định mới.
 
 Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer tiếp tục chạy/reopen. Recovery ghi `FAILED` với `RECOMMENDATION_RUN_TIMEOUT` và mở lại cùng round nếu run vẫn active. Worker hoàn tất muộn bị từ chối. Provider lỗi cũng mở lại cùng round. Client giữ nguyên idempotency key khi retry để tìm lại run cũ, dùng key mới sau khi đọc lại trạng thái và muốn tạo lần chạy khác.
+
+### E0 — đo provider attempts theo run
+
+Generator vẫn dùng `providerCallBudget` cho số trang Places logic và planner dùng `routeElementLimit` cho từng batch. Application truyền một bộ đếm riêng cho mỗi run mới vào Places và Routes. Adapter ghi từng HTTP attempt và số elements trong payload Routes. Retry và chạy lại ma trận do traffic fallback dùng cùng bộ đếm. Trường `routeElementCount` trong snapshot giữ nghĩa số elements của ma trận kết quả cuối.
+
+Policy E0 bật theo cấu hình và kiểm tra cap, concurrency, deadline trước HTTP dispatch. Run chạm giới hạn dùng lỗi provider hiện có. Nếu bật policy, run lưu suffix `+provider-budget-v1` kèm các giá trị giới hạn trong provider request options version. Replay dùng snapshot và không phát sinh attempts. Xem [báo cáo baseline và cách tái lập](recommendation_e0_baseline.md).

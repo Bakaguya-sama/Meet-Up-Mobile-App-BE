@@ -22,6 +22,8 @@ export interface RecommendationContext {
   requestedAt: string;
   scheduledAt: string;
   members: RecommendationMemberContext[];
+  acceptedMemberCount?: number;
+  dispersion?: 'within_1km' | 'within_5km' | 'over_5km';
   preferenceFingerprint?: string;
   roundPreferenceSnapshot?: NonNullable<
     import('../../domain/recommendation-run').RecommendationRun['roundPreferenceSnapshot']
@@ -155,8 +157,19 @@ export class RecommendationContextBuilder {
         'Meetup temporal context is invalid',
       );
     }
+    const searchCenter = medoid(members);
+    const farthestKm =
+      Math.max(...members.map((member) => haversine(member, searchCenter))) /
+      1000;
     return {
       meetupId: meetup.meetupId,
+      acceptedMemberCount: acceptedMembers.length,
+      dispersion:
+        farthestKm <= 1
+          ? 'within_1km'
+          : farthestKm <= 5
+            ? 'within_5km'
+            : 'over_5km',
       requestedAt: requestedAt.toISOString(),
       scheduledAt: scheduledAt.toISOString(),
       members,
@@ -166,7 +179,7 @@ export class RecommendationContextBuilder {
       preferenceFingerprint: this.preferences
         ? recommendationPreferenceFingerprint(effectivePreferences)
         : undefined,
-      searchCenter: medoid(members),
+      searchCenter,
     };
   }
 }

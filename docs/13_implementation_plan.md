@@ -1279,7 +1279,7 @@ Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 
 
 ### 8.1. Phạm vi, trạng thái và dependency
 
-Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Tất cả checkbox dưới đây đều là việc mới **chưa hoàn thành**.
+Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Các checkbox trong mỗi mục ghi trạng thái theo bằng chứng của giai đoạn đó.
 
 Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 multi-center → E4 category/group → E5 future ETA`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
 
@@ -1348,14 +1348,18 @@ Quyết định ngày 01/12/2026 thay quy tắc tại 8.1.1 về chỉnh prefere
 
 **Công việc**
 
-1. [ ] Ghi baseline algorithm/config/mapping/feature flags; dùng fixture synthetic để xác nhận kết quả, replay và privacy; kiểm tra các test hiện có trước khi thay đổi.
-2. [ ] Thiết kế metrics cho mỗi run: số member hợp lệ và quy mô tham dự được phép dùng, dispersion bucket, category, raw/unique/eligible/routable/displayed, missing/unknown, lý do loại và fallback, latency từng bước, số HTTP attempt gồm retry, status và SKU/ước tính cost. Không log tọa độ, raw budget/threshold hay provider payload; giới hạn cardinality.
-3. [ ] Tách accounting: Places logical calls và HTTP attempts; Routes requests, billable elements theo từng attempt/SKU, timeout và retry; `routeElementLimit` từng batch không phải cap tổng. Thiết kế cap tổng run, concurrency/deadline, chính sách fail hoặc fallback khi vượt; không để retry vượt cap. Ghi metrics thực tế, kể cả call lỗi có thể bị tính phí; cost chỉ là ước tính đến khi đối chiếu billing.
-4. [ ] Phân tích có phép: 1.000 ID duy nhất, 85 Nearby requests; 378 có cả price fields; restaurant 238/332 và cafe 129/177 theo `types` có thể chồng lấp. Rạp 0/4 là sample quá nhỏ; thiếu group/parking do không request. Mẫu có selection bias và không đại diện engine Text Search. Xem Doc 22; không dùng file làm runtime index hoặc gán ground truth.
-5. [ ] Kiểm tra terms và retention trước lưu, chia sẻ, tái sử dụng hoặc tạo derived dataset Google; làm synthetic fixtures/nguồn được cấp phép. Đo field coverage qua luồng Text Search thực tế được phép, theo category, geographic segment và SKU; không thu thập hàng loạt nếu chưa có cơ sở sử dụng hợp lệ.
-6. [ ] Chốt kế hoạch đánh giá trước khi chạy: phân đoạn, định nghĩa numerator/denominator, cỡ mẫu, khoảng tin cậy, missing, latency/cost/fairness guardrail, thresholds và người quyết định. Offline relevance chỉ trên impressed set; không coi candidate chưa hiển thị là negative.
+1. [x] Ghi baseline algorithm/config/mapping/feature flags; dùng fixture synthetic để xác nhận kết quả, replay và privacy; kiểm tra các test hiện có trước khi thay đổi.
+2. [x] Thiết kế metrics cho mỗi run: số member hợp lệ và quy mô tham dự được phép dùng, dispersion bucket, category, raw/unique/eligible/routable/displayed, missing/unknown, lý do loại và fallback, latency từng bước, số HTTP attempt gồm retry, status và SKU/ước tính cost. Không log tọa độ, raw budget/threshold hay provider payload; giới hạn cardinality.
+3. [x] Tách accounting: Places logical calls và HTTP attempts; Routes requests, billable elements theo từng attempt/SKU, timeout và retry; `routeElementLimit` từng batch không phải cap tổng. Thiết kế cap tổng run, concurrency/deadline, chính sách fail hoặc fallback khi vượt; không để retry vượt cap. Ghi metrics thực tế, kể cả call lỗi có thể bị tính phí; cost chỉ là ước tính đến khi đối chiếu billing.
+4. [x] Phân tích có phép: 1.000 ID duy nhất, 85 Nearby requests; 378 có cả price fields; restaurant 238/332 và cafe 129/177 theo `types` có thể chồng lấp. Rạp 0/4 là sample quá nhỏ; thiếu group/parking do không request. Mẫu có selection bias và không đại diện engine Text Search. Xem Doc 22; không dùng file làm runtime index hoặc gán ground truth.
+5. [x] Hoàn thành nhánh fixture synthetic và ghi điều kiện quyền sử dụng, field mask và retention cho lần đo Text Search thật. Live coverage, SKU xác nhận, giá và billing đang **N/A** trong phạm vi fixture. Lần đo live cần phạm vi được phép và phê duyệt trước.
+6. [x] Chốt kế hoạch đánh giá trước khi chạy: phân đoạn, định nghĩa numerator/denominator, cỡ mẫu, khoảng tin cậy, missing, latency/cost/fairness guardrail, thresholds và người quyết định. Offline relevance chỉ trên impressed set; không coi candidate chưa hiển thị là negative.
 
 **Exit gate E0:** baseline có thể tái hiện trên fixture và kiểm tra version cũ; report đo được coverage và cả HTTP retry/route elements, không lộ dữ liệu cá nhân; test accounting dùng fake gồm timeout/429/retry/cap; có kế hoạch đánh giá và hướng xử lý provider content hợp lệ. Thiếu dữ liệu production thì ghi `N/A`, không tuyên bố chất lượng. **Không đạt:** metrics che retry, coi 625 là tổng budget, hoặc dùng sample bị lệch làm đại diện.
+
+**Bằng chứng E0 ngày 02/12/2026:** [báo cáo baseline và lệnh tái lập](recommendation_e0_baseline.md). Run synthetic thành công có 3 raw/unique/eligible/routable và 2 displayed. Lỗi Routes ghi 2 attempts/4 elements. Khi bật cap một attempt, fixture ghi 1 attempt/2 elements và chặn retry. Replay xác minh snapshot PostgreSQL, cả label legacy trong fixture, với 0 provider calls. Policy mặc định tắt, khi bật ghi version và giá trị cap theo run. Giữ chế độ baseline và contract API hiện tại.
+
+**Trạng thái:** đạt exit gate kỹ thuật E0 trên fixture. Typecheck, build, unit 352/352, integration 46/46, E2E 87/87 và E2E bật cap 2/2 đều đạt. Live quality/coverage/billing và ngưỡng rollout đang N/A hoặc chờ duyệt. Các gate E1–E5 áp dụng riêng.
 
 ### 8.3. E1 — Taxonomy và ngưỡng di chuyển cá nhân
 

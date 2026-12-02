@@ -146,6 +146,55 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
+  RECOMMENDATION_PROVIDER_BUDGET_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  RECOMMENDATION_PLACES_HTTP_ATTEMPTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_ROUTES_HTTP_ATTEMPTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_ROUTES_TOTAL_ELEMENTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_PROVIDER_CONCURRENCY: Joi.number()
+    .integer()
+    .min(1)
+    .max(32)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_PROVIDER_DEADLINE_MS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
   RECOMMENDATION_RETENTION_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')

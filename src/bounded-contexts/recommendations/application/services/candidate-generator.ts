@@ -1,3 +1,4 @@
+import type { ProviderAccounting } from './provider-accounting';
 import type { PlaceSearchPort } from '../ports/place-search.port';
 import type { OpeningFilter } from '../ports/place-search.port';
 import type {
@@ -19,12 +20,15 @@ export class CandidateGenerator {
     private readonly config: RecommendationConfig,
   ) {}
 
-  async generate(input: {
-    categories: string[];
-    openingFilter: OpeningFilter;
-    center: { latitude: number; longitude: number };
-    radiusMeters: number;
-  }): Promise<RawCandidate[]> {
+  async generate(
+    input: {
+      categories: string[];
+      openingFilter: OpeningFilter;
+      center: { latitude: number; longitude: number };
+      radiusMeters: number;
+    },
+    accounting?: ProviderAccounting,
+  ): Promise<RawCandidate[]> {
     const mappings = new Map(
       this.config.categoryMappings.map((mapping) => [
         mapping.internalCategory,
@@ -53,7 +57,7 @@ export class CandidateGenerator {
         ) {
           continue;
         }
-        const page = await this.places.searchPage({
+        const query = {
           query: state.mapping.textQuery,
           includedType: state.mapping.includedType,
           latitude: input.center.latitude,
@@ -66,7 +70,13 @@ export class CandidateGenerator {
             ? { includeScheduledOpeningFields: true }
             : {}),
           ...(state.nextPageToken ? { pageToken: state.nextPageToken } : {}),
-        });
+        };
+        accounting?.recordLogical('places');
+        const page = accounting
+          ? await this.places.searchPage(query, accounting)
+          : await this.places.searchPage(query);
+        if (accounting)
+          accounting.retrievedCandidates += page.candidates.length;
         calls += 1;
         state.page += 1;
         state.nextPageToken = page.nextPageToken;

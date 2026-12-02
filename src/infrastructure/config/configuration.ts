@@ -63,6 +63,22 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
+  recommendationProviderBudget:
+    process.env.RECOMMENDATION_PROVIDER_BUDGET_ENABLED === 'true'
+      ? {
+          placesAttempts: Number(
+            process.env.RECOMMENDATION_PLACES_HTTP_ATTEMPTS,
+          ),
+          routesAttempts: Number(
+            process.env.RECOMMENDATION_ROUTES_HTTP_ATTEMPTS,
+          ),
+          routeElements: Number(
+            process.env.RECOMMENDATION_ROUTES_TOTAL_ELEMENTS,
+          ),
+          concurrency: Number(process.env.RECOMMENDATION_PROVIDER_CONCURRENCY),
+          deadlineMs: Number(process.env.RECOMMENDATION_PROVIDER_DEADLINE_MS),
+        }
+      : null,
   recommendationRetention: {
     enabled: process.env.RECOMMENDATION_RETENTION_ENABLED === 'true',
   },

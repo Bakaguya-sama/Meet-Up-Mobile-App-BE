@@ -47,3 +47,7 @@ Unit fixtures cover three-member mixed-category exposure, participant vote versu
 The large synthetic integration matrix is deterministic and contains 120 completed runs: 40 each for group sizes 2, 3, and 5; six candidates per run across `cafe`, `restaurant`, `park`, `bar`, and `movie_theater`; 2,400 member-feature rows; and 2,000 impressions. It spans three algorithm/config segments and January/February/March time windows. These rows validate data lineage and metric semantics only; they are not evidence for an LTR or production promotion decision.
 
 This release does not collect GPS or real-world data. Fixture data is sufficient for implementation validation. Meaningful product comparison and any future LTR promotion require consented beta feedback with sufficient coverage across group size, category, and region, followed by Product, Tech Lead, and Security/Privacy approval.
+
+## E0 pipeline and cost evidence
+
+Run the fixture commands in the [E0 baseline report](recommendation_e0_baseline.md) for aggregate pipeline counts and dispatched Places/Routes attempts and elements. The existing offline evaluator still measures historical relevance over the impressed set. Its stored route element count covers the effective matrix; it is not used to estimate total dispatched work. Compare quality and cost side by side using these separate sources. Keep a provider billing reconciliation and any live sampling scope as separate evidence.
