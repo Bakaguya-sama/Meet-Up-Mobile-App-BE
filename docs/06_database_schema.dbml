@@ -1,6 +1,8 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
+  // Current schema. Planned scheduling polls, nullable confirmed time, schedule revision,
+  // reminder state and Moments tables are described in docs/13_implementation_plan.md, section 9.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'

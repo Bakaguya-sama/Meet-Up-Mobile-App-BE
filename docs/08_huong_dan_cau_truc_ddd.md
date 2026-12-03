@@ -416,6 +416,10 @@ Aggregate là ranh giới nhất quán trong một transaction. Không tải m�
 
 ### 6.2 State machine của Meetup
 
+Kế hoạch lịch hẹn đặt trạng thái bình chọn/đã có giờ bên cạnh vòng đời meetup hiện tại. Context Meetups sở hữu chuyển trạng thái lịch. Context Recommendations nhận giờ đã chốt qua port và kiểm tra hiệu lực của lượt gợi ý. Xem [roadmap lịch hẹn](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine) trước khi mở rộng mô hình bên dưới.
+
+Sau cải tiến engine, thao tác tự rời cũng áp dụng ở `selected` và dùng lại membership `left`. Notifications xử lý job nhắc theo phiên bản lịch và đọc danh sách thành viên qua contract. Khoảnh khắc sở hữu bài/media/tương tác, liên kết meetup bằng ID và đọc quyền membership/friendship qua public port thay vì thêm nội dung bài vào aggregate Meetup. [Các mốc nhắc lịch và Khoảnh khắc](13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp)
+
 ```mermaid
 stateDiagram-v2
     [*] --> draft

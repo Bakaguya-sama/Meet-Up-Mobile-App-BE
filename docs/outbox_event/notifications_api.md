@@ -22,6 +22,8 @@ Mọi endpoint yêu cầu `Authorization: Bearer <accessToken>`.
 
 Outbox worker chỉ gửi push sau khi transaction nghiệp vụ đã commit. BullMQ retry tối đa 5 lần với exponential backoff; `attempt_count`, `last_error` và trạng thái outbox ghi lại lần giao hàng. Lỗi Firebase chỉ được đổi thành thông báo tổng quát trước khi đi vào outbox để không lộ thông tin token/provider.
 
+**Mở rộng đã lập kế hoạch.** Push chốt/đổi giờ và job nhắc theo phiên bản lịch sẽ dùng pipeline hiện có. Trước khi gửi nhắc, worker kiểm tra lại trạng thái meetup, lịch và membership. Tên event và payload mới được bổ sung khi triển khai. [Các bước và exit gate](../13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp)
+
 Khi Firebase trả `messaging/registration-token-not-registered` hoặc `messaging/invalid-registration-token`, token bị revoke và event vẫn có thể hoàn tất; retry sẽ không giúp token không còn hợp lệ. Các lỗi khác được ném lại để worker retry.
 
 Payload deep-link chỉ gồm:

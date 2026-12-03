@@ -6,6 +6,10 @@ Tài liệu này là điểm đồng bộ kỹ thuật cho hai developer backend
 
 ## 1. Phân ranh giới hiện tại
 
+**Lịch hẹn sau cải tiến engine.** Phía Meetup sở hữu poll, link preview khi chưa có giờ và thao tác sửa lịch. Phía Recommendations kiểm tra giờ đã chốt, ghi snapshot/revision, trả trạng thái hết hiệu lực và chỉ chạy provider khi host yêu cầu tạo lượt mới. Rà soát chung các race giữa lưu giờ, bắt đầu run và vote/chốt, cùng luồng mở lại vòng sở thích khi cập nhật gợi ý. Các payload dưới đây mô tả tích hợp hiện hành. Bàn giao contract mới theo [Doc 13 Mục 9](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine).
+
+**Các mốc tiếp theo.** Meetup phát thay đổi lịch/membership sau commit. Notifications và Locations kiểm tra lại trạng thái hiện tại tại lúc gửi nhắc hoặc fanout vị trí. Khi làm Khoảnh khắc, dùng contract membership và friendship/block để kiểm quyền, dùng storage riêng tư cho tệp. Mốc bàn giao thực hiện lần lượt theo [Doc 13 Mục 9.5–9.9](13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp).
+
 | Khu vực                                 | Chủ sở hữu | Thành phần chính               | Quy tắc tích hợp                                                                           |
 | --------------------------------------- | ---------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
 | Auth, profile, privacy                  | Backend 1  | `auth`                         | Export public application service/port; không để context khác đọc TypeORM repository Auth. |

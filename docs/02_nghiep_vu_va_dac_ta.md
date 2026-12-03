@@ -67,6 +67,26 @@ Hệ thống dùng một thuật toán cố định: cân bằng Avg ETA, Max ET
 5. Chế độ `friends` yêu cầu bạn bè đã chấp nhận; `selected_friends` còn yêu cầu người xem thuộc danh sách được chọn, kể cả khi xem qua meetup. Chế độ `meetup_only` chỉ cho thành viên `accepted` của meetup còn hoạt động; mọi truy cập theo meetup đều phải kiểm tra thành viên ở backend. Vị trí gần đúng được làm tròn phía backend trước khi trả/phát.
 6. Khi hết TTL, rời/hủy/kết thúc meetup hoặc tắt cờ chia sẻ trong hồ sơ, vị trí không còn được phát và bị xóa khỏi cache.
 
+### 3.6 Chọn giờ hẹn và cập nhật gợi ý địa điểm
+
+**Phạm vi sau cải tiến engine.** Host chọn **Hẹn ngay một giờ** hoặc **Bình chọn giờ rảnh** khi tạo meetup. Hẹn ngay ghi `scheduledAt`. Bình chọn tạo từ hai thời điểm khác nhau, có hạn trước lựa chọn sớm nhất. `scheduledAt` chỉ được ghi khi host chốt một lựa chọn còn ở tương lai sau deadline. Thành viên đã tham gia có thể chọn nhiều giờ, sửa hoặc bỏ chọn trước hạn. Tổng số phản hồi theo giờ giúp host quyết định. Host vẫn có thể chọn khi chưa có ai phản hồi.
+
+Giờ hẹn, hạn mời, hạn bình chọn giờ và hạn vote địa điểm có ý nghĩa riêng. Trước khi chốt giờ, link mời vẫn cho xem trước với trạng thái **Đang chọn giờ** hoặc **Chờ host chốt giờ**. Người vào muộn được tham gia nếu link và hạn mời còn hiệu lực. Người chưa phản hồi hoặc chọn giờ khác vẫn là thành viên nếu đã tham gia.
+
+Sau khi có giờ chính thức, host bấm **Tìm địa điểm**. Nếu host đổi giờ trước khi chốt quán, lưu giờ mới ngay. Nếu có lượt gợi ý theo giờ cũ, đánh dấu lượt đó hết hiệu lực để vote/chốt. Giữ thành viên, sở thích và lịch sử. Host chỉ tạo lượt mới khi bấm **Cập nhật gợi ý**. Bước này bắt đầu từ tìm địa điểm ứng viên trong cùng meetup và vòng vote quán mới bắt đầu trên lượt mới. MVP khóa đổi giờ từ khi chốt địa điểm. [Roadmap và exit gate](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
+
+### 3.7 Thông báo lịch và báo không tham gia
+
+Push thông báo khi chốt hoặc đổi giờ mở chi tiết với trạng thái mới nhất. Sau khi chốt điểm hẹn, hệ thống nhắc trước 30 phút nếu còn ngoài cửa sổ nhắc. Lần nhắc được bỏ qua nếu lịch đã đổi, meetup bị hủy/kết thúc hoặc giờ gặp đã qua. Danh sách nhận được kiểm tra lúc gửi.
+
+Thành viên đã tham gia có thể báo **Không tham gia nữa** sau khi chốt địa điểm. Người rời chuyển sang `left`, host thấy số thành viên cập nhật và địa điểm đã chốt được giữ. Người rời mất quyền đọc/gửi vị trí theo meetup, quyền nhận nhắc và quyền vào album theo membership. Chia sẻ với bạn bè và lịch sử chat tuân theo chính sách riêng đang áp dụng. Link mời mở chỉ cho biết ai thực sự tham gia. Trạng thái chưa phản hồi/từ chối dành cho lời mời đích danh.
+
+### 3.8 Khoảnh khắc và newsfeed
+
+Tab **Khoảnh khắc** là album riêng của meetup. Thành viên đủ quyền đăng bài có chữ, tệp hoặc cả hai và mở lại album từ lịch sử. Tác giả có thể xóa bài của mình. Mốc đầu hỗ trợ nhiều ảnh. Sau đó mở newsfeed và tương tác, rồi bổ sung video dùng cùng mô hình attachment.
+
+Quyền mặc định là **Chỉ thành viên meetup**. Khi có newsfeed, tác giả có thể mở rộng từng bài cho **Thành viên và bạn bè của tôi**. Người đủ quyền có thể xem, thích, bình luận và chia sẻ link bài. Link bài và media áp dụng cùng điều kiện quyền. Bạn bè được xem bài có quyền theo bài, còn quyền vào chi tiết meetup hay album được kiểm tra riêng. [Thứ tự triển khai](13_implementation_plan.md#97-album-khoảnh-khắc-riêng-theo-meetup)
+
 ## 4. Quy tắc nghiệp vụ
 
 | Mã | Quy tắc |
@@ -97,6 +117,12 @@ Hệ thống dùng một thuật toán cố định: cân bằng Avg ETA, Max ET
 | BR-24 | Sau khi vote/chốt, không tính lại feature và không cần endpoint feature mới. Thành viên dùng `runId` của kết quả vote/finalize để gọi lại GET recommendation run; backend dựng response theo actor từ snapshot bất biến. Người ngoài, người chỉ được mời hoặc bị từ chối không được đọc run. |
 | BR-25 | Link mời meetup chỉ do organizer tạo/thu hồi, phải có hạn dùng không vượt `invitationDeadlineAt`, không chứa meetup ID nhạy cảm trong token và chỉ lưu `token_hash`. Một link hiệu lực được nhiều actor khác nhau dùng; cùng actor accept lại là idempotent và không tăng `useCount`. `POST` tạo link với `revokePrevious=true` atomically thu hồi mọi link hiệu lực trước khi tạo link mới. Accept yêu cầu đăng nhập và tuân state/deadline của meetup. |
 | BR-26 | QR hồ sơ chỉ mở preview tối thiểu rồi dùng luồng gửi friend request hiện có; không tự kết bạn khi scan. `public_handle` unique/nullable ở `user_accounts`; preview và request QR dùng handle hoặc QR session token, không trả/nhận internal user ID. QR tạm thời dùng token entropy cao và Redis TTL. Cả hai loại đều áp dụng luật self/duplicate/block/rate-limit của friendship và không chứa email, số điện thoại, tọa độ hoặc access token. |
+| BR-27 | Kế hoạch sau cải tiến engine. Poll và quyền tham gia là hai việc độc lập. Chỉ thành viên `accepted` được trả lời trước hạn. Host chốt một lựa chọn còn ở tương lai sau hạn, kể cả khi chưa có phản hồi. Chỉ tạo recommendation run khi có giờ hẹn chính thức. |
+| BR-28 | Kế hoạch sau cải tiến engine. Thao tác đổi giờ riêng của host được phép trước khi chốt địa điểm, kể cả khi đã hết hạn mời. Các hạn phải phù hợp với giờ mới. Lưu giờ làm lượt cũ hết hiệu lực ngay, kể cả lượt đang chạy. Chỉ thao tác chủ động **Cập nhật gợi ý** tạo lượt mới. Giữ phiếu cũ theo lượt để xem lại. Quy tắc sửa thông tin khác theo BR-07. |
+| BR-29 | Kế hoạch sau cải tiến engine. Thông báo giờ đã chốt/đổi gửi sau commit. Lần nhắc theo phiên bản lịch chỉ gửi khi meetup vẫn có địa điểm đã chốt và giờ gặp còn ở tương lai. Chỉ gửi cho thành viên `accepted` tại thời điểm lấy người nhận. |
+| BR-30 | Kế hoạch sau cải tiến engine. Thành viên `accepted` có thể tự rời meetup ở `selected`. Áp dụng lại trạng thái `left` và thời điểm rời. Quyền đọc/gửi vị trí theo meetup bị thu hồi và địa điểm cuối giữ nguyên. Link cũ không cấp lại quyền tham gia cho người đã rời. |
+| BR-31 | Kế hoạch sau cải tiến engine. Quyền album được kiểm tra theo membership dù meetup đã kết thúc. Chỉ tác giả xóa bài của mình. Bài nhiều tệp chỉ xuất hiện khi tất cả tệp sẵn sàng. |
+| BR-32 | Kế hoạch sau cải tiến engine. Newsfeed, bình luận, lượt thích, link bài và media đều kiểm tra quyền theo bài và trạng thái tình bạn/chặn hiện tại. Chia sẻ link không mở rộng đối tượng xem. Mỗi người có tối đa một lượt thích trên một bài. |
 
 ## 5. Công thức xếp hạng đơn giản
 
@@ -274,6 +300,34 @@ Sau khi có kết quả, API vote/finalize trả `runId` và candidate được 
 **Ngoại lệ:** QR tắt/hết hạn/thu hồi, tự quét, đã có friendship/pending request, bị block hoặc rate limit.
 **Kết quả:** Tạo pending friend request hoặc trả trạng thái quan hệ hiện có; không lưu ảnh QR và không nhúng dữ liệu cá nhân nhạy cảm vào mã.
 
+### UC-18 Bình chọn và chốt giờ hẹn
+
+**Điều kiện:** Host tạo meetup với nhiều giờ. Người biểu quyết đã tham gia. Host duyệt tổng phản hồi và chốt sau hạn bình chọn. Trong thời gian chờ, thành viên có thể tham gia và nhập sở thích theo luồng hiện có.
+
+**Kết quả:** Xác định một `scheduledAt` và mở thao tác **Tìm địa điểm**. Nếu hết hạn và mọi lựa chọn đều đã qua, hệ thống báo chưa có giờ hợp lệ và không tạo lượt gợi ý.
+
+### UC-19 Đổi giờ và cập nhật gợi ý
+
+**Điều kiện:** Có giờ hẹn chính thức, địa điểm chưa chốt và host có quyền. Nếu hạn mời hoặc hạn vote địa điểm xung đột với giờ mới, host phải chỉnh hạn tương ứng hoặc chọn giờ phù hợp.
+
+**Kết quả:** Giờ mới hiển thị ngay. Chỉ khi host bấm **Cập nhật gợi ý**, hệ thống bắt đầu từ bước tìm ứng viên theo giờ mới. Khi chưa có lượt gợi ý nào, nút vẫn là **Tìm địa điểm**. Nếu hạn vote địa điểm đã qua, host đặt lại hoặc bỏ hạn trước khi mở vòng vote mới.
+
+### UC-20 Nhận thông báo và nhắc giờ hẹn
+
+**Luồng chính** — Khi host chốt hoặc đổi giờ, thành viên mở push vào chi tiết có giờ mới. Khi đã chốt quán, app nhắc trước buổi gặp. Meetup hủy, kết thúc hoặc job có phiên bản lịch cũ thì bỏ lần nhắc.
+
+### UC-21 Báo không tham gia sau khi chốt
+
+**Luồng chính** — Thành viên xác nhận rời khi meetup đã có điểm hẹn. Host thấy danh sách cập nhật. App và backend dừng trao đổi vị trí theo meetup cho người rời, kể cả khi bản đồ đang mở.
+
+### UC-22 Đăng và xem lại Khoảnh khắc
+
+**Luồng chính** — Thành viên đăng bài chữ, ảnh hoặc nhiều tệp theo mốc hỗ trợ. Xem lại qua chi tiết hoặc lịch sử meetup. Tác giả có thể xóa bài. Upload lỗi giữ bài ngoài danh sách cho tới khi tất cả tệp sẵn sàng.
+
+### UC-23 Xem và tương tác bài trên newsfeed
+
+**Luồng chính** — Tác giả chọn đối tượng xem. Người có quyền mở bài, thích, bình luận hoặc chia sẻ link. Khi mở link, hệ thống kiểm tra quyền hiện tại của người nhận.
+
 ## 7. Dữ liệu cần lưu
 
 | Nhóm | Dữ liệu chính | Nơi lưu |
@@ -281,6 +335,8 @@ Sau khi có kết quả, API vote/finalize trả `runId` và candidate được 
 | Tài khoản | User, refresh token, profile, trạng thái khóa | PostgreSQL |
 | Quan hệ | Friendship, lời mời bạn bè, `user_accounts.public_handle` ổn định (unique/nullable) | PostgreSQL |
 | Meetup | Meetup, MeetupMember, MeetupMemberPreference, Vote, PlaceSnapshot, FavoritePlace, ChatMessage, hash/token metadata của link mời | PostgreSQL |
+| Lịch hẹn, kế hoạch sau engine | Giờ đã chốt, phiên bản lịch, poll, lựa chọn giờ, phiếu giờ, trạng thái giao nhắc | PostgreSQL, BullMQ cho job nhắc |
+| Khoảnh khắc, kế hoạch sau engine | Bài liên kết meetup, metadata tệp, quyền theo bài, lượt thích và bình luận | PostgreSQL cho metadata. Storage riêng tư cho ảnh/video |
 | Profile | UserPreference dùng để điền sẵn preference meetup | PostgreSQL |
 | Quyền | PrivacySetting, thời hạn chia sẻ | PostgreSQL |
 | Context mở rộng | Opt-in nearby nằm trong PrivacySetting; pair inside/outside + cooldown và AI explanation cache đã ẩn dữ liệu nhạy cảm | Redis TTL; radius canonical 3000 m, không tạo bảng nearby/AI cache |

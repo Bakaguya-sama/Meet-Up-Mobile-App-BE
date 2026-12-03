@@ -1,5 +1,7 @@
 # Contract realtime, outbox và notification
 
+**Mở rộng đã lập kế hoạch.** Thay đổi lịch và rời sau khi chốt đi qua outbox/realtime sau commit. Quyền fanout khi người dùng đang mở bản đồ được kiểm thử ở mốc rời meetup. Bảng contract bên dưới phản ánh hành vi đã triển khai. [Roadmap hiện hành](../13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp)
+
 ## Quy ước chung
 
 - Mọi integration event đều dùng tên có phiên bản, ví dụ `VoteUpdated.v1`.

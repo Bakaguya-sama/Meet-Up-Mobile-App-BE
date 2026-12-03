@@ -40,6 +40,16 @@
 | Sở thích | Profile khác lựa chọn meetup | Điểm dùng preference trong meetup, profile chỉ có nhãn `profile_fallback` khi chưa chọn |
 | Sở thích meetup | Thay đổi tag `high`, `normal`, `avoid` | Thứ hạng thay đổi theo preference meetup; profile chỉ dùng khi chưa chọn |
 
+## Demo lịch hẹn sau cải tiến engine
+
+1. Host tạo meetup một giờ, thành viên vào qua link và host chủ động tìm địa điểm theo giờ đã ghi.
+2. Host tạo poll nhiều giờ. Thành viên vào qua link, chọn nhiều giờ và sửa trước hạn. Sau hạn, host chốt một giờ và bấm **Tìm địa điểm**. Một tài khoản khác vẫn có thể vào khi link còn hiệu lực nhưng màn hình bình chọn giờ chỉ đọc.
+3. Nhóm vote quán theo lượt 18:00. Host lưu giờ mới 21:00. Cả nhóm thấy giờ mới và lượt cũ hết hiệu lực. Backend từ chối vote/chốt theo lượt cũ và chưa tạo lượt mới. Host bấm **Cập nhật gợi ý** để thấy danh sách mới, quán không phù hợp với 21:00 được đánh giá lại, và phiếu cũ không tính vào vòng mới.
+4. Kiểm thử đổi giờ khi run đang chạy, đổi về giờ ban đầu, retry lưu hoặc tìm địa điểm, cập nhật thất bại, và từ chối sửa giờ sau khi chốt quán. Đo số run và lượt gọi provider. [Exit gate chi tiết](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
+5. Mở chi tiết từ push chốt/đổi giờ. Mô phỏng job nhắc cũ còn trong queue sau khi lịch đổi, meetup hủy hoặc kết thúc. Xác minh job bỏ gửi. Retry cùng phiên bản và kiểm người đã rời tại thời điểm gửi. [Exit gate thông báo](13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp)
+6. Sau khi chốt quán, một thành viên báo bận khi bản đồ đang mở. Host thấy số người giảm, địa điểm giữ nguyên. Kiểm không còn nhận/gửi vị trí theo meetup từ socket cũ hoặc socket mới, không nhận nhắc và không vào lại bằng link cũ. Kiểm riêng cài đặt chia sẻ bạn bè. [Exit gate rời meetup](13_implementation_plan.md#96-báo-không-tham-gia-sau-khi-chốt-địa-điểm)
+7. Đăng bài chữ và bài nhiều ảnh. Giả lập một tệp upload lỗi, retry, xóa bài và mở lại album từ lịch sử. Kiểm quyền album/media của thành viên, người ngoài, người rời và người bị loại. Khi có newsfeed, kiểm bạn bè được phép và ca hủy kết bạn/chặn khi mở link. Khi có video, kiểm lỗi xử lý, phát và dọn dữ liệu. [Exit gate Khoảnh khắc](13_implementation_plan.md#97-album-khoảnh-khắc-riêng-theo-meetup)
+
 ## Dữ liệu cần ghi trong lúc test
 
 Không lưu lịch sử GPS thật vào báo cáo. Chỉ lưu số liệu tổng hợp: thời điểm gửi/nhận event, số event mỗi chế độ, số request Places/Routes/AI, kết quả request bị chặn vì privacy, số gợi ý bạn ở gần đã bị giới hạn, thời gian trả recommendation và tỉ lệ test pass. Dùng tài khoản thử nghiệm và xóa dữ liệu sau buổi demo.

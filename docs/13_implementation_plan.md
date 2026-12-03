@@ -16,6 +16,7 @@
 6. [Bảng đối chiếu function → bước](#6-bảng-đối-chiếu-function--bước)
 7. [Quyết định đã chốt và câu hỏi còn mở](#7-quyết-định-đã-chốt-và-câu-hỏi-còn-mở)
 8. [Lộ trình cải tiến recommendation 2026-11-27](#8-lộ-trình-cải-tiến-recommendation-2026-11-27)
+9. [Lịch hẹn và bình chọn giờ sau cải tiến engine](#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
 
 ## 1. Mục tiêu và phạm vi
 
@@ -1455,3 +1456,94 @@ Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đâ
 - [ ] Mỗi phase cập nhật Doc 12 (thuật toán/version), Doc 22 khi đổi budget/Places, evaluator khi đổi feature/metrics, OpenAPI/FE handoff khi đổi contract, DBML + migration khi đổi schema; workbook chỉ cập nhật khi nhóm quyết định quản trị backlog mới.
 - [ ] Release dùng flag mặc định off → fixture/staging → shadow → rollout có giới hạn; theo dõi coverage/fairness/ETA/error/latency/attempts/elements/cost, cảnh báo và rollback. Giữ run cũ bất biến, không tái tính âm thầm; ghi thay đổi effective version và stale policy.
 - [ ] Gate cuối là evidence thực tế, không phải việc đã viết code: nếu threshold, permission provider hoặc dữ liệu chưa đủ, ghi rõ `blocked/not promoted` cho phase liên quan và tiếp tục các phần độc lập.
+
+## 9. Gói mở rộng Meetup sau cải tiến engine
+
+Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao là 9.1–9.4 lịch hẹn và cập nhật gợi ý → 9.5 thông báo và nhắc lịch → 9.6 báo không tham gia sau khi chốt → 9.7 album riêng → 9.8 newsfeed → 9.9 video. Một meetup tiếp tục có một điểm hẹn chính. Xem [tóm tắt tính năng](23_meetup_scheduling_summary.md) và [phạm vi thiết kế FE](24_meetup_scheduling_fe_design.md).
+
+**Trạng thái** — Đã thống nhất phạm vi, chưa triển khai. Xếp sau bàn giao Mục 8. Mốc đầu vào là engine E0–E5 đã có kết quả gate được ghi nhận và pipeline dùng cho release đã ổn định. Experiment chưa đạt gate tiếp tục theo chính sách fallback của Mục 8. Hạng mục này dùng pipeline đã được phép chạy, kể cả khi future ETA còn tắt.
+
+**Phân công đề xuất** — Backend Meetup phụ trách lịch, quyền, deadline, poll và lưu dữ liệu. Backend Recommendations phụ trách kiểm tra giờ trước khi tạo lượt, tính hiệu lực của run và đường chạy cập nhật gợi ý. FE thiết kế bằng dữ liệu mẫu theo [hướng dẫn giao diện](24_meetup_scheduling_fe_design.md), sau đó tích hợp theo hợp đồng đã kiểm chứng. Xem [nghiệp vụ](02_nghiep_vu_va_dac_ta.md#36-chọn-giờ-hẹn-và-cập-nhật-gợi-ý-địa-điểm) và [backlog PB-29/PB-35](04_product_backlog.md).
+
+### 9.1. Dữ liệu lịch và tương thích
+
+1. [ ] Chốt hợp đồng tạo meetup theo hai nhánh. Một giờ lưu thẳng vào `scheduledAt`. Từ hai lựa chọn trở lên tạo poll trong cùng transaction và cho `scheduledAt` rỗng đến khi chốt giờ. Kiểm tra thời gian có múi giờ và so sánh theo thời điểm tuyệt đối.
+2. [ ] Thêm migration theo mô hình `meetup_time_polls`, `meetup_time_options`, `meetup_time_votes`. Ràng buộc lựa chọn cùng poll, phiếu theo cặp thành viên và lựa chọn, và lựa chọn không trùng thời điểm trong poll. Phân biệt ba deadline. Hạn bình chọn giờ sớm hơn mọi lựa chọn. Hạn nhận thành viên và hạn vote địa điểm được kiểm tra với giờ chính thức khi chốt/đổi giờ. Khi xung đột, host chỉnh các hạn liên quan trong cùng thao tác hoặc chọn giờ khác.
+3. [ ] Kiểm kê nơi đọc `scheduledAt` trước khi bật nhánh nhiều giờ: danh sách, chi tiết, link preview, notification/event hiện có, truy vấn sắp tới/lịch sử, finish và public port cho Recommendations. Luồng đọc phải thể hiện rõ **đang chọn giờ**. Cập nhật độc giả trước khi cho ghi dữ liệu giờ rỗng. Giữ đường tương thích cho meetup cũ và client hiện tại hoặc giới hạn rollout theo năng lực client đã xác minh.
+
+**Exit gate 9.1** — Migration và rollout/rollback thử trên dữ liệu trộn cũ/mới. Meetup cũ và luồng một giờ còn tương thích. Tạo poll và rollback cùng meetup nhất quán. Tất cả đường đọc xử lý meetup chưa có giờ, kể cả preview công khai, với cùng giới hạn dữ liệu cá nhân hiện có.
+
+### 9.2. Bình chọn giờ và host chốt giờ
+
+1. [ ] Cho thành viên `accepted` chọn, sửa hoặc bỏ lựa chọn trước hạn, kể cả người vào bằng link. Kiểm tra membership, thời gian trên server và ID lựa chọn trong transaction. Việc join và trả lời poll là hai thao tác độc lập.
+2. [ ] Thêm thao tác host chốt một lựa chọn sau hạn. Cho chọn giờ hợp lệ còn ở tương lai khi số phản hồi bằng 0. Ghi `scheduledAt` và đóng poll cùng transaction. Trả trạng thái hết hạn nếu mọi lựa chọn đã qua. Đổi giờ sau khi chốt poll dùng thao tác sửa giờ, giữ lịch sử poll đã đóng.
+3. [ ] Chặn mọi đường tạo run cần giờ hẹn trước khi mở vòng sở thích, giữ ngân sách hoặc gọi provider. Bảo vệ cả trường hợp client gọi API trực tiếp. Tạo lượt gợi ý là thao tác riêng do host chủ động sau khi có giờ.
+
+**Exit gate 9.2** — E2E qua link và lời mời đích danh đạt. Các ca quyền, nhiều lựa chọn, sửa/xóa phản hồi, retry, đúng biên deadline, xung đột vote–chốt, hai thiết bị chốt đồng thời, không có phản hồi, và vào muộn trong hạn mời đều được kiểm chứng. Chặn tạo run trước khi chốt giờ với **0 lời gọi Places/Routes**. Chốt giờ cũng tạo **0 lời gọi** tự động.
+
+### 9.3. Lưu giờ mới và cập nhật gợi ý theo yêu cầu
+
+1. [ ] Cho host đổi giờ qua thao tác lịch riêng khi meetup chưa chốt địa điểm. Đọc và ghi dưới khóa meetup dùng chung với vote/finalize. Việc đổi giờ vẫn có thể thực hiện khi hết hạn mời. Giữ điều kiện của thao tác sửa chung với thông tin khác. Cùng một thời điểm tuyệt đối thì xử lý như no-op. MVP khóa sửa giờ ở trạng thái `selected` và các trạng thái đã đóng.
+2. [ ] Lưu giờ và đánh dấu ngữ cảnh run cũ hết hiệu lực trong cùng transaction. Dùng revision lịch trong snapshot và kiểm tra hiệu lực để xử lý cả `18:00 → 21:00 → 18:00`. Đường đọc trả giờ mới ngay; vote/finalize từ chối run cũ, kể cả run hoàn tất muộn. Không gọi provider hoặc tạo run trong thao tác đổi giờ. Lưu lịch sử run/vote và ngữ cảnh lịch cũ theo chính sách hiện có.
+3. [ ] Sau khi host bấm **Cập nhật gợi ý**, dùng lại cơ chế khóa/mở vòng sở thích. Nếu đang có run, chờ nó kết thúc hoặc hết hạn theo cơ chế hiện hành; kết quả cũ vẫn mất hiệu lực trong lúc chờ. Khi sẵn sàng, mở vòng mới nếu vòng cũ đã khóa, giữ dữ liệu sở thích/ngân sách và tạo run theo giờ mới nhất. Kiểm tra revision khi nhận lệnh để double-tap hoặc request đến muộn không mở thêm vòng. Dùng request ID mới cho lượt mới và giữ cùng ID khi retry cùng thao tác. Nếu hạn vote quán đã qua, host cần đặt lại hoặc bỏ hạn trước khi bắt đầu vòng vote mới.
+4. [ ] Chạy pipeline từ bước tìm ứng viên trên meetup hiện tại. Để policy của engine đã phát hành quyết định giờ mở cửa, closing risk, weather và ETA theo giờ mới. Giữ cap/retry/fallback theo Mục 8, không thêm đường tái sử dụng Places/Routes riêng cho MVP. Giữ `runId` mới và bắt đầu bộ phiếu chọn quán mới.
+
+**Exit gate 9.3** — Test tình huống chưa có run, có run đã vote, run đang chạy, đổi giờ lặp và đổi về giờ ban đầu, deep link đến run cũ, nhiều thiết bị lưu/chốt đồng thời và retry/double-tap. Xác minh đổi giờ tạo **0 run và 0 lời gọi provider**, run cũ bị chặn ở server, và một lần cập nhật hợp lệ tạo đúng một run với snapshot giờ mới nhất. Fixture đổi 18:00 sang 21:00 cho thấy quán đóng cửa bị đánh giá lại. Test run mới lỗi nhưng giờ mới vẫn được lưu, vòng sở thích có thể phục hồi theo cơ chế hiện có, và phiếu cũ không tính sang run mới.
+
+### 9.4. Bàn giao và phát hành
+
+1. [ ] Cập nhật OpenAPI, DBML, handoff BE, tài liệu FE integration và thông số backlog sau khi hợp đồng được triển khai, với dữ liệu thử và kịch bản rollback. Đưa trạng thái UI và bản copy vào review trên hai vai trò theo Doc 24.
+2. [ ] Chạy lint, build, unit, integration PostgreSQL và E2E bằng provider fixture. Demo hai luồng trên Android, bao gồm link mở, gợi ý hết hiệu lực và phiên mới sau khi host bấm. Kiểm request/revision trong log để xác minh không phát sinh chi phí provider từ thao tác lưu giờ.
+3. [ ] Diễn tập tắt nhánh tạo poll trong khi vẫn có meetup đang bình chọn. Giữ đường đọc và xử lý an toàn poll đã tồn tại. Bản backend yêu cầu giờ khác `null` chỉ có thể quay lại sau khi đã xử lý dữ liệu đang chờ theo phương án rollback đã thử.
+
+**Exit gate 9.4** — Đạt các gate 9.1–9.3, có bằng chứng Android và rollback. Chỉ bật nhánh nhiều giờ khi các màn hình được phát hành để đọc và xử lý đầy đủ meetup chưa có giờ.
+
+### 9.5. Thông báo lịch và nhắc trước buổi gặp
+
+**Phụ thuộc** — 9.4, transactional outbox, BullMQ và FCM. Backend Meetup phát sự kiện theo thay đổi nghiệp vụ. Backend phụ trách thông báo lên lịch, xử lý retry và gửi FCM.
+
+1. [ ] Phát sự kiện sau commit cho giờ vừa chốt và giờ đã đổi. Nội dung phân biệt hai trường hợp. Payload deep link về chi tiết meetup. FE tải lại trạng thái hiện tại khi mở từ push. Tránh gửi thêm push cập nhật chung cho cùng một thao tác đổi giờ.
+2. [ ] Sau khi chốt địa điểm, dùng outbox để đăng ký một job nhắc trước 30 phút theo `meetupId` và revision lịch. Nếu chốt trong cửa sổ 30 phút, dùng push chốt địa điểm và bỏ lần nhắc riêng. Đặt khóa và lưu trạng thái giao để retry/worker chạy đồng thời không chủ động gửi lại lần nhắc đã giao thành công.
+3. [ ] Tại thời điểm gửi, đọc trạng thái meetup, giờ hiện tại, revision và danh sách `accepted`. Bỏ job khi revision đã cũ, meetup hủy/kết thúc, địa điểm chưa chốt hoặc giờ gặp đã qua. Loại người đã `left` hoặc bị loại. Dùng cơ chế đọc lại làm lớp bảo vệ khi job cũ vẫn còn trong queue.
+
+**Exit gate 9.5** — Kiểm chứng push chốt giờ, đổi giờ và hủy mở đúng màn hình. Hai lần xử lý cùng sự kiện chỉ đăng ký một job. Job cũ bị bỏ qua khi lịch đổi hoặc meetup bị hủy/kết thúc. Ca chốt sát giờ dùng một push chốt địa điểm. Worker retry bình thường và không gửi cho thành viên đã rời tại thời điểm lấy người nhận. Khi 9.6 hoàn tất, xác minh lại ca rời sau khi chốt bằng E2E.
+
+### 9.6. Báo không tham gia sau khi chốt địa điểm
+
+**Phụ thuộc** — 9.5, membership và quyền vị trí realtime hiện có. Backend Meetup sở hữu chuyển trạng thái. Backend vị trí và thông báo kiểm tra quyền theo membership mới.
+
+1. [ ] Mở thao tác tự rời cho thành viên `accepted` ở `selected`. Giữ các ràng buộc khác của host và các trạng thái đã đóng. Tái sử dụng `left`, `leftAt` và sự kiện thay đổi thành viên, với xử lý an toàn khi gửi lại lệnh. Giữ địa điểm và snapshot của lượt đã chốt.
+2. [ ] Sau commit, cập nhật số người cho host và thông báo trạng thái cho phiên của người rời. Thu hồi quyền đọc/gửi vị trí theo meetup, kể cả kết nối mở từ trước. App dừng gửi theo phiên meetup và xóa marker liên quan. Kiểm quyền phía server cho các yêu cầu và fanout tiếp theo. Chế độ chia sẻ với bạn bè tuân cài đặt riêng.
+3. [ ] Áp dụng `left` cho việc nhận nhắc lịch và quyền vào album theo tư cách thành viên. Luồng tham gia lại bằng link cũ tiếp tục bị chặn. Rà soát quyền chat/lịch sử theo chính sách hiện hành của từng tính năng.
+
+**Exit gate 9.6** — Android demo rời khi đã chốt và bản đồ đang mở. Host thấy số người giảm, địa điểm đã chọn giữ nguyên. Tài khoản đã rời không gửi/nhận vị trí theo meetup từ kết nối cũ hoặc mới, không nhận nhắc lịch và không vào lại bằng link cũ. Kiểm thử quyền của host, retry, kết thúc/hủy đồng thời và chia sẻ vị trí với bạn bè theo cài đặt riêng.
+
+### 9.7. Album Khoảnh khắc riêng theo meetup
+
+**Phụ thuộc** — 9.6, quyền thành viên, lịch sử meetup và storage riêng tư. Bàn giao album riêng trước khi mở newsfeed.
+
+1. [ ] Tạo `moment_posts` liên kết meetup và tác giả, lưu nội dung/caption, quyền xem và thời điểm đăng/xóa. Tạo `moment_attachments` cho từng tệp với thứ tự, loại, khóa lưu trữ và metadata. Bản đầu hỗ trợ bài chữ, nhiều ảnh hoặc cả hai. Dữ liệu bài được đọc từ tab Khoảnh khắc và từ lịch sử của meetup đã kết thúc.
+2. [ ] Thành viên `accepted` có quyền đọc/đăng, kể cả khi mở lại meetup đã kết thúc. Người đăng xóa bài của mình. Thành viên đã rời/bị loại mất quyền album theo membership. Kiểm quyền ở chi tiết bài, danh sách và trước khi cấp URL tài nguyên riêng tư có hạn.
+3. [ ] Đặt giới hạn số tệp, dung lượng và loại ảnh, kiểm tra phía server. Chỉ công bố bài khi toàn bộ tệp đã sẵn sàng. Xử lý retry mà không nhân đôi bài hoặc ảnh. Khi upload lỗi một phần hoặc bài bị xóa, dọn tệp bằng cơ chế có retry và ẩn bài đã xóa ngay khỏi các đường đọc.
+
+**Exit gate 9.7** — Demo bài chữ, bài nhiều ảnh, đăng lại sau lỗi, xóa bài và mở album từ lịch sử. Kiểm tra người ngoài, người chỉ được mời, người đã rời và người bị loại không đọc được bài hay xin URL mới. Upload lỗi giữa chừng không làm xuất hiện bài dở dang và tệp thừa được dọn. URL đã cấp hết hạn theo chính sách lưu trữ.
+
+### 9.8. Newsfeed và tương tác bạn bè
+
+**Phụ thuộc** — 9.7, friendship/block. Album và feed hiển thị cùng bài đăng.
+
+1. [ ] Mặc định bài chỉ dành cho thành viên meetup. Tác giả chọn theo từng bài nếu muốn mở rộng tới bạn bè của mình. Kiểm tra tình bạn hiện tại và quyền chặn ở feed, chi tiết bài, media và thao tác tương tác. Feed có phân trang ổn định. Bạn bè được xem bài chỉ thấy nội dung được chia sẻ, quyền mở meetup hoặc album vẫn kiểm tra riêng.
+2. [ ] Thêm `moment_reactions` và `moment_comments`. Một lượt thích mỗi tài khoản mỗi bài. Kiểm quyền khi đọc/ghi tương tác. Chia sẻ qua link bài dùng cùng quy tắc quyền khi người nhận mở link.
+3. [ ] Đồng bộ UI album/feed khi bài bị xóa hoặc quyền xem đổi. Xác định quyền xóa bình luận và điểm tiếp nhận báo cáo trước khi phát hành tương tác cho bạn bè.
+
+**Exit gate 9.8** — Cùng một bài xuất hiện đúng ở album và feed, like/comment nhất quán giữa hai màn hình. Bạn của tác giả xem được bài được mở rộng. Tài khoản ngoài phạm vi, bị chặn hoặc đã hủy kết bạn mất quyền tương ứng, kể cả khi mở link trực tiếp hoặc yêu cầu ảnh. Bài bị xóa hoặc thu hẹp quyền biến mất khỏi feed của người mất quyền.
+
+### 9.9. Video trong Khoảnh khắc
+
+**Phụ thuộc** — 9.8 và luồng nhiều tệp đã ổn định. Dùng lại mô hình attachment và kiểm quyền media của album/feed.
+
+1. [ ] Xác nhận hỗ trợ video ở storage. Thống nhất giới hạn số tệp, dung lượng, thời lượng và định dạng. Thiết kế thumbnail, trạng thái tải/đang xử lý/sẵn sàng/lỗi và cách thử lại.
+2. [ ] Cho bài chứa video hoặc kết hợp ảnh/video theo giới hạn. Chỉ công bố bài khi toàn bộ tệp sẵn sàng. Dọn video và thumbnail nếu bài bị xóa hoặc upload thất bại. Kiểm quyền khi phát và khi cấp URL media.
+3. [ ] Bàn giao contract FE sau khi BE triển khai từng mốc. Đính kèm fixture, kết quả kiểm thử quyền, giới hạn thực tế và cách tắt riêng video khi cần rollback.
+
+**Exit gate 9.9** — Android demo bài có nhiều tệp ảnh/video, phát video trong album và feed, thử lại sau mạng lỗi, từ chối tệp vượt giới hạn và xóa tài nguyên. Các gate quyền theo 9.7–9.8 vẫn đạt. Khi tắt video, album bài chữ và ảnh tiếp tục hoạt động theo kịch bản release đã kiểm thử.

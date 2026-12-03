@@ -10,6 +10,8 @@
 >
 > Phạm vi: online recommendation phiên bản đầu và kiến trúc mở rộng cho offline learning / learning-to-rank
 
+**Tích hợp lịch hẹn sau cải tiến engine.** Meetup cho bình chọn nhiều giờ, còn mỗi lượt gợi ý tiếp tục nhận đúng một `scheduledAt` đã chốt. Khi host lưu giờ mới, lượt cũ mất hiệu lực để vote/chốt. Engine chỉ chạy lại khi host chủ động cập nhật gợi ý. Lượt mới bắt đầu từ bước tìm ứng viên và chạy theo pipeline được phép dùng tại thời điểm đó. Kế hoạch triển khai revision lịch, ranh giới vòng sở thích và kiểm thử nằm trong [Doc 13 Mục 9](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine).
+
 ## Mục lục
 
 1. [Tổng quan](#1-tổng-quan)
