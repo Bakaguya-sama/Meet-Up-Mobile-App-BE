@@ -1,4 +1,5 @@
 import { recommendationPreferenceFingerprint } from '../../../meetups/application/public/meetup-preference-reader';
+import { calculateAverageSearchCenter } from '../../domain/group-search-center';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { MeetupCandidateSearchPort } from '../ports/meetup-candidate-search.port';
 import type { MeetupLocationPort } from '../ports/meetup-location.port';
@@ -69,6 +70,7 @@ export class RecommendationContextBuilder {
     prepared?: Awaited<
       ReturnType<RecommendationContextBuilder['prepareLocations']>
     >,
+    centerPolicy: 'medoid' | 'average' = 'medoid',
   ): Promise<RecommendationContext> {
     const meetup = await this.meetups.getCandidateSearchContext(
       actorId.toLowerCase(),
@@ -162,7 +164,10 @@ export class RecommendationContextBuilder {
         'Meetup temporal context is invalid',
       );
     }
-    const searchCenter = medoid(members);
+    const searchCenter =
+      centerPolicy === 'average'
+        ? calculateAverageSearchCenter(members)
+        : medoid(members);
     const farthestKm =
       Math.max(...members.map((member) => haversine(member, searchCenter))) /
       1000;

@@ -471,6 +471,7 @@ interface RecommendationRunRequestBase {
 
 interface RecommendationRunFilters {
   openingFilter: OpeningFilter;
+  /** Fixed for medoid search, initial radius for adaptive group search. */
   radiusMeters: number;
 }
 
@@ -539,6 +540,13 @@ export interface RecommendationRunResponse {
   status: 'RUNNING' | 'COMPLETED' | 'FAILED';
   preferenceRound: number | null;
   failureCode: string | null;
+  /** Average-center policies only. Effective radius and count are present on completion. */
+  searchRadius?: {
+    searchPolicyVersion: string;
+    initialSearchRadiusMeters: number;
+    effectiveSearchRadiusMeters?: number;
+    radiusExpansionCount?: number;
+  };
   requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
   openingFilter: OpeningFilter; openingEvaluatorVersion: string;
   providerMappingVersion: string;
@@ -548,6 +556,7 @@ export interface RecommendationRunResponse {
   weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
   weatherPolicyEffective: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
   contextStatus: ContextStatus; warnings: string[];
+  /** One displayed result is valid. Existing vote and explicit finalization rules apply. */
   results: RecommendationResultResponse[];
 }
 

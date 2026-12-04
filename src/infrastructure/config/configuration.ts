@@ -63,6 +63,8 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
+  recommendationSearchPolicy:
+    process.env.RECOMMENDATION_SEARCH_POLICY ?? 'medoid-fixed',
   recommendationE1: {
     travelShadow:
       process.env.RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED === 'true',

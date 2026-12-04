@@ -85,7 +85,7 @@ describe('CandidateGenerator pagination', () => {
         center: { latitude: 10.7, longitude: 106.7 },
         radiusMeters: 1000,
       }),
-    ).resolves.toEqual({ candidates: [], priceRanges: new Map() });
+    ).resolves.toEqual({ candidates: [], priceRanges: new Map(), pagesUsed: 1 });
     expect(boundary.calls).toHaveLength(1);
     expect(boundary.calls[0]).not.toHaveProperty('openNow');
   });

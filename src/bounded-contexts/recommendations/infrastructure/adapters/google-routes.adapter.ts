@@ -272,11 +272,13 @@ function normalize(
         participantId,
         canonicalCandidateKey,
         status: 'NO_ROUTE',
-        ...(typeof element.condition === 'string'
-          ? { providerCode: element.condition }
-          : statusCode
-            ? { providerCode: String(statusCode) }
-            : {}),
+        ...(statusCode && statusCode !== 5
+          ? { providerCode: String(statusCode) }
+          : element.condition === 'ROUTE_NOT_FOUND' || statusCode === 5
+            ? { providerCode: 'ROUTE_NOT_FOUND' }
+            : typeof element.condition === 'string'
+              ? { providerCode: element.condition }
+              : {}),
       });
     }
   }

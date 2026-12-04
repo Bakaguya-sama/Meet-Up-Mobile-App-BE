@@ -86,7 +86,17 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
       if (completion.places.length) {
         await manager.insert(RecommendationPlaceEntity, completion.places);
       }
+      if (completion.searchRadius && run.roundPreferenceSnapshot) {
+        run.roundPreferenceSnapshot = {
+          ...run.roundPreferenceSnapshot,
+          searchRadius: completion.searchRadius,
+        };
+      }
       await manager.update(RecommendationRunEntity, runId, {
+        ...(completion.searchRadius &&
+          run.roundPreferenceSnapshot && {
+            roundPreferenceSnapshot: run.roundPreferenceSnapshot,
+          }),
         status: 'COMPLETED',
         completedAt,
         effectiveK: completion.effectiveK,

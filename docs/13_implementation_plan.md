@@ -1282,7 +1282,7 @@ Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 
 
 Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Các checkbox trong mỗi mục ghi trạng thái theo bằng chứng của giai đoạn đó.
 
-Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 multi-center → E4 category/group → E5 future ETA`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
+Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 tâm nhóm + tự mở rộng bán kính → E4 category/group → E5 future ETA`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
 
 **Thực trạng cần giữ đúng:** context hiện lấy `budgetVnd` nhưng scoring chưa dùng; travel mode context gán `TWO_WHEELER` dù planner có chia mode; `tauSeconds` là tham số đường cong, không phải thời gian tối đa; Places Text Search runtime không yêu cầu price; candidate generator dùng một medoid và residual radius quanh medoid. Dev config hiện có target 20, max 30, Places `providerCallBudget=4`, tối đa 3 category, `routeElementLimit=625` là giới hạn batch, không phải tổng ngân sách run. `fair-pareto-v1` dùng rank tương đối và least-misery chủ yếu để tie-break, không bảo đảm ngưỡng tối đa.
 
@@ -1427,14 +1427,19 @@ Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đâ
 
 **Exit gate E2:** parser, ranking, privacy, snapshot/replay, tương thích và rollback đạt kiểm chứng kỹ thuật; có coverage Text Search và billing thật, độ phủ giá theo người đủ cho phạm vi rollout, mẫu so sánh missingness và ngưỡng được duyệt. **Gate còn mở**. Shadow chạy tự động; rank hiển thị vẫn dùng baseline.
 
-### 8.5. E3 — Tìm ứng viên nhiều tâm
+### 8.5. E3 — Tâm nhóm và tự mở rộng bán kính
 
-1. [ ] Thiết kế trigger dispersion versioned và hai tâm tối đa ban đầu: medoid cùng centroid/geometric median với trọng số bằng nhau; chốt thuật toán địa lý, ngưỡng khoảng cách và tie-break sau benchmark. Không tạo mọi cặp điểm giữa khi nhóm lớn.
-2. [ ] Chốt hợp đồng radius: baseline quanh medoid hay hợp các vùng quanh tâm; đây là thay đổi phạm vi API, phải được Product/FE thống nhất và version hóa. Hậu kiểm theo đúng hợp đồng, không chỉ đổi generator. Google Text Search bias có thể trả ngoài vùng.
-3. [ ] Lập lịch deterministic cho category × center: page đầu trước page tiếp theo, chính sách thiếu budget rõ ràng, pagination giữ request parameters; dedup sớm theo provider/ID, đo unique target thay vì raw duplicates. Ghi center/category coverage và dừng đúng cap HTTP attempts kể cả retry. Với 4 calls/3 category không hứa phủ đủ 6 tổ hợp.
-4. [ ] Đo cùng ngân sách với baseline: unique/eligible/routable, diversity, ETA, fairness, latency, cost; recall tương đối so với tập đối chiếu rộng hơn được phép, không gọi tập đó ground truth đầy đủ. Kiểm tra có làm mất coverage category hay không.
+**Quyết định nghiệp vụ.** Recommendation E3 tìm quanh một tâm trung bình từ vị trí hợp lệ của các participant accepted, trọng số bằng nhau và được giữ cố định theo snapshot. Places bias và hậu kiểm Haversine dùng cùng tâm. Medoid dùng cho baseline và rollback. Candidate-only giữ contract riêng.
 
-**Exit gate E3:** fixtures cluster gần/xa, center trùng, boundary radius, duplicate, pagination, thiếu budget, retry và deterministic ordering pass; chạy shadow có cùng cap, có report phân tầng/guardrail và rollback về medoid. Thay đổi radius không được phát hành âm thầm.
+**Policy E3.** `average-radius-v1` coi `filters.radiusMeters` là mức bắt đầu. Nới +1.000 m tối đa hai lần, clamp ở trần 10.000 m hiện hành. Dừng khi có ứng viên đủ route cho mọi origin, kể cả khi chỉ còn một. Một candidate vẫn vote được, organizer vẫn phải gọi finalize theo quy tắc deadline hiện có.
+
+1. [x] Tính tâm và xử lý kinh độ qua đường đổi ngày. Dùng chung tâm cho provider và hậu kiểm, giữ biên `distance <= radius` và origin Routes thực.
+2. [x] Điều phối query gốc, pool kết quả cũ, dedup, provenance và pagination trong cap tổng E0. Thử lại pool trước khi gọi Places ở mức mới. Không reset cap hoặc deadline. Kết quả thiếu route chưa được provider xác nhận giữ lỗi provider.
+3. [x] Lưu `searchRadius` trong snapshot JSONB hiện có. GET/retry trả lại metadata đã lưu. Kết quả cũ và baseline giữ shape cũ. Kiểm thử replay/vote/finalize và diễn tập rollback với code baseline trước E3.
+4. [x] Chạy benchmark fixture medoid, tâm trung bình cố định và tâm trung bình tự mở rộng cùng cap, có số đo nhóm gần, nhóm tách cụm và outlier. Đồng bộ OpenAPI, hai file FE integration, Doc 12 và evaluator.
+5. [ ] Duyệt guardrail chất lượng/chi phí từ mẫu đại diện và thời điểm bật contract E3. Benchmark hiện dùng provider fixture, chưa có số liệu live cho thay đổi này.
+
+**Exit gate E3 còn mở ở rollout.** Policy mặc định `medoid-fixed`. Pilot cấu hình `RECOMMENDATION_SEARCH_POLICY=average-adaptive` với đủ các giới hạn E0. `average-fixed` dùng cho so sánh. Xem [kết quả, kiểm thử và quy trình rollback](recommendation_e3_evidence.md).
 
 ### 8.6. E4 — Group size và đặc tính theo category
 

@@ -4,6 +4,15 @@ export interface PlaceCategoryMapping {
   includedType: string;
 }
 
+export type RecommendationSearchPolicy =
+  'medoid-fixed' | 'average-fixed' | 'average-adaptive';
+
+export const ADAPTIVE_SEARCH_POLICY = {
+  version: 'average-radius-v1',
+  radiusExpansionStepMeters: 1000,
+  maxRadiusExpansions: 2,
+} as const;
+
 export interface RecommendationConfig {
   version: string;
   maxTopK: number;

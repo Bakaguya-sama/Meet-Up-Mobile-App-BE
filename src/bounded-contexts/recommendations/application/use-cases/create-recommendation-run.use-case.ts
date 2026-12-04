@@ -8,22 +8,36 @@ import type { RecommendationPipelineMeasurement } from '../services/recommendati
 import { MeetupPreferenceRounds } from '../../../meetups/application/public/meetup-preference-rounds';
 import { RecommendationRoundService } from '../services/recommendation-round.service';
 import { randomUUID } from 'node:crypto';
+import { searchRadiusLevels } from '../../domain/group-search-center';
+import {
+  mergePlacePriceObservation,
+  type PlacePriceObservation,
+} from '../../domain/place-price-range';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type {
   RecommendationCandidateSnapshot,
   RecommendationRun,
+  RecommendationSearchRadius,
 } from '../../domain/recommendation-run';
 import type { CreateRecommendationRunRequest } from '../dto/recommendation-run.dto';
 import type { RecommendationRunStore } from '../ports/recommendation-run-store.port';
 import {
+  ADAPTIVE_SEARCH_POLICY,
   RECOMMENDATION_CONFIG_DEV_V1,
+  type RecommendationSearchPolicy,
   type RecommendationConfig,
 } from '../recommendation-config';
-import { filterCandidatesWithAudit } from '../services/candidate-filter';
+import {
+  filterCandidatesWithAudit,
+  type RawCandidate,
+} from '../services/candidate-filter';
 import { CandidateGenerator } from '../services/candidate-generator';
 import { RecommendationContextBuilder } from '../services/recommendation-context.builder';
 import { validateRecommendationRequest } from '../services/recommendation-request-validator';
-import { RouteMatrixService } from '../services/route-matrix.service';
+import {
+  RouteMatrixService,
+  type RouteMatrixOutcome,
+} from '../services/route-matrix.service';
 import { MemberUtilityService } from '../services/member-utility.service';
 import { GroupRankerService } from '../services/group-ranker.service';
 import {
@@ -90,6 +104,7 @@ export class CreateRecommendationRunUseCase {
     private readonly roundService?: RecommendationRoundService,
     private readonly providerPolicy?: ProviderBudgetPolicy,
     private readonly travelShadowEnabled = false,
+    private readonly searchPolicy: RecommendationSearchPolicy = 'medoid-fixed',
   ) {}
 
   async execute(
@@ -111,6 +126,17 @@ export class CreateRecommendationRunUseCase {
         ].join('.')
       : null;
     const runId = randomUUID();
+    const usesAverageCenter = this.searchPolicy !== 'medoid-fixed';
+    const adaptiveSearch = this.searchPolicy === 'average-adaptive';
+    const searchRadius: RecommendationSearchRadius | undefined =
+      usesAverageCenter
+        ? {
+            searchPolicyVersion: adaptiveSearch
+              ? ADAPTIVE_SEARCH_POLICY.version
+              : 'average-fixed-v1',
+            initialSearchRadiusMeters: request.searchRadiusMeters,
+          }
+        : undefined;
     const prepare = async (
       readContext: () => ReturnType<RecommendationContextBuilder['build']>,
       preferenceRound?: number,
@@ -151,6 +177,7 @@ export class CreateRecommendationRunUseCase {
           membershipKey && context.roundPreferenceSnapshot
             ? {
                 membershipKey,
+                ...(searchRadius && { searchRadius }),
                 preferences: context.roundPreferenceSnapshot,
                 ...(this.travelShadowEnabled && {
                   travelShadowVersion: TRAVEL_SHADOW_VERSION,
@@ -216,7 +243,12 @@ export class CreateRecommendationRunUseCase {
       | Awaited<ReturnType<RecommendationContextBuilder['prepareLocations']>>
       | undefined;
     const readContext = () =>
-      this.contexts.build(actorId, request.meetupId, locations);
+      this.contexts.build(
+        actorId,
+        request.meetupId,
+        locations,
+        usesAverageCenter ? 'average' : 'medoid',
+      );
     const observedRound = await this.rounds?.locked(
       request.meetupId,
       async (round) => {
@@ -280,6 +312,7 @@ export class CreateRecommendationRunUseCase {
       return this.present(run, actorId, request.meetupId);
     }
     const { context, scheduledAt, groupPlan, categories } = reservation;
+    const { searchCenter } = context;
     const accounting =
       this.observability || this.providerPolicy
         ? new ProviderAccounting(this.providerPolicy, undefined, (attempt) =>
@@ -331,12 +364,18 @@ export class CreateRecommendationRunUseCase {
         unknownTypeCandidates: null,
       },
     };
+    if (searchRadius)
+      measurement.searchRadius = {
+        ...searchRadius,
+        levelsEvaluated: 0,
+        groupsOmittedForPageCap: 0,
+      };
     let stage: keyof typeof measurement.stageLatencyMs = 'places';
     let stageStarted = performance.now();
     const endStage = () => {
-      measurement.stageLatencyMs[stage] ??= Math.round(
-        performance.now() - stageStarted,
-      );
+      measurement.stageLatencyMs[stage] =
+        (measurement.stageLatencyMs[stage] ?? 0) +
+        Math.round(performance.now() - stageStarted);
     };
     const startStage = (next: typeof stage) => {
       endStage();
@@ -351,124 +390,245 @@ export class CreateRecommendationRunUseCase {
           member.budgetVnd,
         ]),
       );
-      const { candidates: raw, priceRanges } = await this.candidates.generate(
-        {
-          openingFilter: request.openingFilter,
-          center: context.searchCenter,
-          radiusMeters: request.searchRadiusMeters,
-          jobs: groupPlan.jobs,
-          collectPriceRange: [...budgets.values()].some(validBudgetVnd),
-        },
-        accounting,
-      );
-      measurement.counts.raw = raw.length;
-      startStage('filter');
-      const residualOutcome = filterCandidatesWithAudit(
-        raw,
-        context.searchCenter,
-        request.searchRadiusMeters,
-        categories,
-      );
-      measurement.counts.unique =
-        residualOutcome.eligible.length + residualOutcome.filtered.length;
-      const openingPolicy =
-        request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
-          ? applyScheduledOpeningPolicy(
-              residualOutcome.eligible,
-              scheduledAt,
-              this.openingEvaluator,
-            )
-          : {
-              candidates: residualOutcome.eligible,
-              filtered: [],
-              warnings: [],
-            };
-      const closingEvaluator = new ClosingSoonEvaluator(
-        this.config.closingPolicy,
-      );
-      const closingCandidates = openingPolicy.candidates.map((candidate) => ({
-        ...candidate,
-        closingEvidence: closingEvaluator.evaluate(candidate, scheduledAt),
+      const raw: RawCandidate[] = [];
+      const priceRanges = new Map<string, PlacePriceObservation>();
+      const forecasts = new Map<
+        string,
+        ReturnType<WeatherContextPort['forecast']>
+      >();
+      const forecast = this.weather?.forecast.bind(this.weather);
+      const weather =
+        adaptiveSearch && forecast
+          ? {
+              forecast: (
+                input: Parameters<WeatherContextPort['forecast']>[0],
+              ) => {
+                const key = [input.latitude, input.longitude].join(',');
+                const previous = forecasts.get(key);
+                if (previous) return previous;
+                const next = forecast(input);
+                forecasts.set(key, next);
+                return next;
+              },
+            }
+          : this.weather;
+      const filterCandidatesAtRadius = async (radiusMeters: number) => {
+        measurement.counts.raw = raw.length;
+        startStage('filter');
+        const residualOutcome = filterCandidatesWithAudit(
+          raw,
+          searchCenter,
+          radiusMeters,
+          categories,
+        );
+        measurement.counts.unique =
+          residualOutcome.eligible.length + residualOutcome.filtered.length;
+        const openingPolicy =
+          request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
+            ? applyScheduledOpeningPolicy(
+                residualOutcome.eligible,
+                scheduledAt,
+                this.openingEvaluator,
+              )
+            : {
+                candidates: residualOutcome.eligible,
+                filtered: [],
+                warnings: [],
+              };
+        const closingEvaluator = new ClosingSoonEvaluator(
+          this.config.closingPolicy,
+        );
+        const openingCandidates = adaptiveSearch
+          ? openingPolicy.candidates.slice(0, this.config.candidateMaxCount)
+          : openingPolicy.candidates;
+        const closingCandidates = openingCandidates.map((candidate) => ({
+          ...candidate,
+          closingEvidence: closingEvaluator.evaluate(candidate, scheduledAt),
+        }));
+        const weatherPolicy = await applyWeatherPolicy(
+          closingCandidates,
+          scheduledAt,
+          this.weatherPolicy,
+          weather,
+        );
+        const eligible = weatherPolicy.candidates;
+        if (
+          weatherPolicy.effectivePolicy !== this.weatherPolicy ||
+          weatherPolicy.warnings.includes('WEATHER_FILTER_RELAXED')
+        ) {
+          if (!measurement.fallbacks.includes('weather'))
+            measurement.fallbacks.push('weather');
+        }
+        measurement.exclusions = {};
+        for (const { reason } of [
+          ...residualOutcome.filtered,
+          ...openingPolicy.filtered,
+          ...weatherPolicy.filtered,
+        ]) {
+          measurement.exclusions[reason] =
+            (measurement.exclusions[reason] ?? 0) + 1;
+        }
+        measurement.counts.eligible = eligible.length;
+        if (measurement.groupPlan) {
+          measurement.groupPlan.coveredGroups = new Set(
+            eligible.flatMap(
+              (candidate) => candidate.matchedRequiredCategories,
+            ),
+          ).size;
+          measurement.groupPlan.unknownTypeCandidates =
+            residualOutcome.filtered.filter(
+              ({ candidate }) => !candidate.normalizedTags.length,
+            ).length;
+        }
+        measurement.counts.unknownOpening =
+          request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
+            ? eligible.filter(
+                (candidate) => candidate.scheduledOpeningStatus === 'UNKNOWN',
+              ).length
+            : null;
+        measurement.counts.missingRating = eligible.filter(
+          (candidate) => candidate.rating0To5 == null,
+        ).length;
+        return { eligible, residualOutcome, openingPolicy, weatherPolicy };
+      };
+      const origins = context.members.map((member) => ({
+        participantId: member.participantId,
+        latitude: member.latitude,
+        longitude: member.longitude,
+        travelMode: member.travelMode,
       }));
-      const weatherPolicy = await applyWeatherPolicy(
-        closingCandidates,
-        scheduledAt,
-        this.weatherPolicy,
-        this.weather,
-      );
-      const eligible = weatherPolicy.candidates;
-      if (
-        weatherPolicy.effectivePolicy !== this.weatherPolicy ||
-        weatherPolicy.warnings.includes('WEATHER_FILTER_RELAXED')
-      ) {
-        measurement.fallbacks.push('weather');
-      }
-      for (const { reason } of [
-        ...residualOutcome.filtered,
-        ...openingPolicy.filtered,
-        ...weatherPolicy.filtered,
-      ]) {
-        measurement.exclusions[reason] =
-          (measurement.exclusions[reason] ?? 0) + 1;
-      }
-      measurement.counts.eligible = eligible.length;
-      if (measurement.groupPlan) {
-        measurement.groupPlan.coveredGroups = new Set(
-          eligible.flatMap((candidate) => candidate.matchedRequiredCategories),
-        ).size;
-        measurement.groupPlan.unknownTypeCandidates =
-          residualOutcome.filtered.filter(
-            ({ candidate }) => !candidate.normalizedTags.length,
-          ).length;
-      }
-      measurement.counts.unknownOpening =
-        request.openingFilter === 'OPEN_AT_SCHEDULED_TIME'
-          ? eligible.filter(
-              (candidate) => candidate.scheduledOpeningStatus === 'UNKNOWN',
-            ).length
-          : null;
-      measurement.counts.missingRating = eligible.filter(
-        (candidate) => candidate.rating0To5 == null,
-      ).length;
-      if (!eligible.length) {
-        throw new RecommendationError(
-          'NO_ELIGIBLE_CANDIDATES',
-          'No candidate satisfies the required constraints',
-        );
-      }
-      if (!this.routes || !this.utilities || !this.ranker) {
-        throw new RecommendationError(
-          'INVALID_RECOMMENDATION_CONFIG',
-          'Recommendation ranking services are not configured',
-        );
-      }
-      startStage('routes');
-      const routeOutcome = await this.routes.calculate(
-        context.members.map((member) => ({
-          participantId: member.participantId,
-          latitude: member.latitude,
-          longitude: member.longitude,
-          travelMode: member.travelMode,
-        })),
-        eligible.map((candidate) => ({
+      const routesForSearch = adaptiveSearch
+        ? this.routes?.forRadiusSearch(origins, request.topK, accounting)
+        : undefined;
+      let sawEligibleCandidate = false;
+      const findRoutesForEligibleCandidates = async (
+        eligible: WeatherEligibleCandidate[],
+      ) => {
+        measurement.counts.routable = 0;
+        if (!eligible.length) return undefined;
+        sawEligibleCandidate = true;
+        if (!this.routes || !this.utilities || !this.ranker) {
+          throw new RecommendationError(
+            'INVALID_RECOMMENDATION_CONFIG',
+            'Recommendation ranking services are not configured',
+          );
+        }
+        startStage('routes');
+        const destinations = eligible.map((candidate) => ({
           canonicalCandidateKey: candidate.canonicalCandidateKey,
           latitude: candidate.latitude,
           longitude: candidate.longitude,
-        })),
-        request.topK,
-        accounting,
-      );
-      measurement.counts.routable = routeOutcome.candidates.length;
-      if (eligible.length > routeOutcome.candidates.length)
-        measurement.exclusions.NO_ROUTE =
-          eligible.length - routeOutcome.candidates.length;
-      if (
-        routeOutcome.effectiveRoutingPreference !==
-        routeOutcome.requestedRoutingPreference
-      ) {
-        measurement.fallbacks.push('traffic');
+        }));
+        const outcome = routesForSearch
+          ? await routesForSearch(destinations)
+          : await this.routes.calculate(
+              origins,
+              destinations,
+              request.topK,
+              accounting,
+            );
+        measurement.counts.routable = outcome.candidates.length;
+        measurement.counts.routeFailures = outcome.failures.length;
+        if (eligible.length > outcome.candidates.length)
+          measurement.exclusions.NO_ROUTE =
+            eligible.length - outcome.candidates.length;
+        if (
+          outcome.effectiveRoutingPreference !==
+            outcome.requestedRoutingPreference &&
+          !measurement.fallbacks.includes('traffic')
+        )
+          measurement.fallbacks.push('traffic');
+        return outcome.candidates.length ? outcome : undefined;
+      };
+
+      const radii = adaptiveSearch
+        ? searchRadiusLevels(
+            request.searchRadiusMeters,
+            this.config.maxSearchRadiusMeters,
+            ADAPTIVE_SEARCH_POLICY.radiusExpansionStepMeters,
+            ADAPTIVE_SEARCH_POLICY.maxRadiusExpansions,
+          )
+        : [request.searchRadiusMeters];
+      const collectPriceRange = [...budgets.values()].some(validBudgetVnd);
+      let pagesRemaining = this.config.providerCallBudget;
+      let selected:
+        Awaited<ReturnType<typeof filterCandidatesAtRadius>> | undefined;
+      let routeOutcome: RouteMatrixOutcome | undefined;
+      let effectiveSearchRadiusMeters: number | undefined;
+      for (const [index, radiusMeters] of radii.entries()) {
+        if (measurement.searchRadius)
+          measurement.searchRadius.levelsEvaluated++;
+        if (index > 0) {
+          // Results returned outside an earlier Places bias can become eligible here.
+          selected = await filterCandidatesAtRadius(radiusMeters);
+          routeOutcome = await findRoutesForEligibleCandidates(
+            selected.eligible,
+          );
+        }
+        if (!routeOutcome && pagesRemaining > 0) {
+          startStage('places');
+          const hasLaterRadius = index < radii.length - 1;
+          const initialRootQueries =
+            adaptiveSearch && index === 0 && hasLaterRadius;
+          const jobs = initialRootQueries
+            ? groupPlan.jobs.slice(0, categories.length)
+            : groupPlan.jobs;
+          const pageBudget = initialRootQueries
+            ? categories.length
+            : hasLaterRadius && pagesRemaining > categories.length
+              ? pagesRemaining - 1
+              : pagesRemaining;
+          if (measurement.searchRadius && adaptiveSearch)
+            measurement.searchRadius.groupsOmittedForPageCap += Math.max(
+              0,
+              categories.length - pageBudget,
+            );
+          const page = await this.candidates.generate(
+            {
+              openingFilter: request.openingFilter,
+              center: searchCenter,
+              radiusMeters,
+              jobs,
+              collectPriceRange,
+              ...(adaptiveSearch && { radiusSearch: { pageBudget } }),
+            },
+            accounting,
+          );
+          pagesRemaining -= adaptiveSearch ? page.pagesUsed : pagesRemaining;
+          raw.push(...page.candidates);
+          for (const [key, observation] of page.priceRanges)
+            priceRanges.set(
+              key,
+              mergePlacePriceObservation(priceRanges.get(key), observation),
+            );
+          selected = await filterCandidatesAtRadius(radiusMeters);
+          routeOutcome = await findRoutesForEligibleCandidates(
+            selected.eligible,
+          );
+        } else if (!routeOutcome && measurement.searchRadius) {
+          measurement.searchRadius.groupsOmittedForPageCap += categories.length;
+        }
+        if (routeOutcome) {
+          effectiveSearchRadiusMeters = radiusMeters;
+          if (measurement.searchRadius) {
+            measurement.searchRadius.effectiveSearchRadiusMeters = radiusMeters;
+            measurement.searchRadius.radiusExpansionCount = index;
+          }
+          break;
+        }
       }
-      measurement.counts.routeFailures = routeOutcome.failures.length;
+      if (!selected || !routeOutcome) {
+        throw new RecommendationError(
+          sawEligibleCandidate
+            ? 'NO_ROUTABLE_CANDIDATES'
+            : 'NO_ELIGIBLE_CANDIDATES',
+          sawEligibleCandidate
+            ? 'No candidate has a valid route for every member'
+            : 'No candidate satisfies the required constraints',
+        );
+      }
+      const { eligible, residualOutcome, openingPolicy, weatherPolicy } =
+        selected;
       startStage('ranking');
       const eligibleByKey = new Map(
         eligible.map((candidate) => [
@@ -505,7 +665,7 @@ export class CreateRecommendationRunUseCase {
         ),
       );
       const seed = request.payloadHash.slice(0, 16);
-      const ranking = this.ranker.rank(
+      const ranking = this.ranker!.rank(
         features,
         run.rankingStrategy,
         routeOutcome.effectiveK,
@@ -517,7 +677,7 @@ export class CreateRecommendationRunUseCase {
         budgets,
         candidates: eligible,
         priceRanges,
-        ranker: this.ranker,
+        ranker: this.ranker!,
         strategy: run.rankingStrategy,
         topK: routeOutcome.effectiveK,
         seed,
@@ -529,7 +689,7 @@ export class CreateRecommendationRunUseCase {
       if (this.travelShadowEnabled) {
         measurement.travelShadow = measureTravelShadow({
           features,
-          ranker: this.ranker,
+          ranker: this.ranker!,
           strategy: run.rankingStrategy,
           topK: routeOutcome.effectiveK,
           seed,
@@ -687,6 +847,13 @@ export class CreateRecommendationRunUseCase {
         };
       });
       const completion = {
+        ...(searchRadius && {
+          searchRadius: {
+            ...searchRadius,
+            effectiveSearchRadiusMeters,
+            radiusExpansionCount: radii.indexOf(effectiveSearchRadiusMeters!),
+          },
+        }),
         candidates: candidateSnapshots,
         memberFeatures: features.map((feature) => ({
           id: randomUUID(),

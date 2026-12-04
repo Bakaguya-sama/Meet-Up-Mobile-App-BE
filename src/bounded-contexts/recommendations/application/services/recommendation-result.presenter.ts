@@ -71,11 +71,16 @@ export function presentForViewer(
     ...metadata
   } = run;
   void preferenceFingerprint;
-  void roundPreferenceSnapshot;
   void candidates;
   void memberFeatures;
   void places;
-  return { ...metadata, contextStatus, results };
+  const searchRadius = roundPreferenceSnapshot?.searchRadius;
+  return {
+    ...metadata,
+    contextStatus,
+    results,
+    ...(searchRadius && { searchRadius: { ...searchRadius } }),
+  };
 }
 
 /** Legacy internal call sites use requester presentation only until migrated. */

@@ -26,6 +26,7 @@ import { FindPlaceCandidatesUseCase } from './application/use-cases/find-place-c
 import { CreateRecommendationRunUseCase } from './application/use-cases/create-recommendation-run.use-case';
 import { GetRecommendationRunUseCase } from './application/use-cases/get-recommendation-run.use-case';
 import { RecommendationContextBuilder } from './application/services/recommendation-context.builder';
+import type { RecommendationSearchPolicy } from './application/recommendation-config';
 import { CandidateGenerator } from './application/services/candidate-generator';
 import { recommendationConfigForEnvironment } from './application/recommendation-config';
 import {
@@ -398,6 +399,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           config.get<ProviderBudgetPolicy>('recommendationProviderBudget') ??
             undefined,
           config.get<boolean>('recommendationE1.travelShadow') === true,
+          config.get<RecommendationSearchPolicy>('recommendationSearchPolicy'),
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,

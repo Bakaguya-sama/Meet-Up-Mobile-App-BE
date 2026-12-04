@@ -25,7 +25,7 @@ Các tài liệu dùng thuật ngữ tiếng Việt khi có thể. Những tên 
 | `11_backend_integration_handoff.md` | Handoff giữa hai developer backend: owner, contract, outbox, migration và nhật ký phối hợp. |
 | `12_meetup_group_recommendation_engine.md` | Thiết kế kỹ thuật recommendation pipeline, fairness ranking, feedback logging và lộ trình offline learning/LTR. |
 | `recommendation_e1_report.md` | Fixture, kết quả shadow, độ phủ catalog, ngân sách provider và rollback E1. |
-| `13_implementation_plan.md` | Trình tự, phụ thuộc và exit gate. Mục 8 là cải tiến recommendation. Mục 9 là gói mở rộng Meetup sau cải tiến engine. |
+| `13_implementation_plan.md` | Trình tự, phụ thuộc và exit gate. Mục 8 là roadmap cải tiến recommendation, gồm E3 về tâm nhóm và tự mở rộng bán kính. Mục 9 là gói mở rộng Meetup sau cải tiến engine. |
 | `18_be11_be19_be20_delivery.md` | API, ranh giới context và lưu ý triển khai cho BE-11, BE-19, BE-20. |
 | `19_be10_voting_delivery.md` | Contract vote/finalize theo displayed run, transactional outbox và bằng chứng Bước 4. |
 | `20_be12_meetup_history.md` | API lịch sử meetup, quyền xem và snapshot địa điểm đã chốt theo BE-12. |

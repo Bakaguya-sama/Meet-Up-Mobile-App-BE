@@ -8,6 +8,8 @@
 - `PUT /api/v1/meetups/:meetupId/recommendation-runs/:runId/vote` accepts `{ "recommendationPlaceId": "uuid" }`. Only accepted members may vote. Repeating the same vote is idempotent. A different vote replaces the member’s previous vote in that run.
 - `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/finalize` is organizer-only. An optional `recommendationPlaceId` explicitly selects a displayed candidate; without it, at least one vote is required and the deterministic vote winner is selected. Before a configured deadline, every accepted participant must have voted before finalization is allowed.
 
+A completed, active run with a single displayed candidate still accepts votes and requires an explicit organizer finalization. An explicit `recommendationPlaceId` allows finalization without votes when the current deadline rule permits it. A configured deadline still requires every accepted participant to vote before early finalization. E3 adaptive search keeps these rules.
+
 Candidate IDs are `recommendation_places.id`. The recommendation context exposes only completed runs and persisted top-K candidates. A run whose `scheduledAtSnapshot` differs from the current meetup schedule is rejected for voting and finalization.
 
 ## Persistence and events

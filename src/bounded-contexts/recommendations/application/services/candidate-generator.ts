@@ -29,6 +29,7 @@ export class CandidateGenerator {
     input: {
       jobs: PlaceCategoryMapping[];
       collectPriceRange?: boolean;
+      radiusSearch?: { pageBudget: number };
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
       radiusMeters: number;
@@ -37,6 +38,7 @@ export class CandidateGenerator {
   ): Promise<{
     candidates: RawCandidate[];
     priceRanges: Map<string, PlacePriceObservation>;
+    pagesUsed: number;
   }> {
     const states: RetrievalState[] = input.jobs.map((mapping) => ({
       mapping,
@@ -48,8 +50,12 @@ export class CandidateGenerator {
     const unique = new Set<string>();
     const priceRanges = new Map<string, PlacePriceObservation>();
     let calls = 0;
+    const pageBudget = Math.min(
+      input.radiusSearch?.pageBudget ?? this.config.providerCallBudget,
+      this.config.providerCallBudget,
+    );
     while (
-      calls < this.config.providerCallBudget &&
+      calls < pageBudget &&
       (calls < input.jobs.length ||
         unique.size < this.config.candidateTargetCount) &&
       states.some((state) => !state.exhausted)
@@ -57,7 +63,7 @@ export class CandidateGenerator {
       for (const state of states) {
         if (
           state.exhausted ||
-          calls >= this.config.providerCallBudget ||
+          calls >= pageBudget ||
           (unique.size >= this.config.candidateTargetCount && state.page > 0)
         ) {
           continue;
@@ -103,6 +109,9 @@ export class CandidateGenerator {
             primaryType: candidate.primaryType,
             sourceCategory: state.mapping.internalCategory,
             sourcePage: state.page,
+            ...(input.radiusSearch && {
+              sourceSearchRadiusMeters: input.radiusMeters,
+            }),
             businessStatus: candidate.businessStatus,
             rating0To5: candidate.rating,
             userRatingCount: candidate.userRatingCount,
@@ -128,6 +137,8 @@ export class CandidateGenerator {
         }
       }
     }
+    if (input.radiusSearch)
+      return { candidates, priceRanges, pagesUsed: calls };
     const selected = new Set<string>();
     const length = Math.max(
       0,
@@ -149,6 +160,7 @@ export class CandidateGenerator {
         selected.has(`${candidate.provider}:${candidate.providerPlaceId}`),
       ),
       priceRanges,
+      pagesUsed: calls,
     };
   }
 }

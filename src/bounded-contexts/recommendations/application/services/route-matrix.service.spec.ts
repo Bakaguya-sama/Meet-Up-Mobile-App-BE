@@ -137,6 +137,65 @@ describe('RouteMatrixService', () => {
     ).toHaveLength(4);
   });
 
+  it('rechecks the whole current radius after traffic fallback and reuses only the new policy', async () => {
+    const calculateBatch = jest.fn(async (input: RouteBatchRequest) => {
+      const pairs = input.origins.flatMap((origin) =>
+        input.destinations.map((destination) => ({
+          participantId: origin.participantId,
+          canonicalCandidateKey: destination.canonicalCandidateKey,
+        })),
+      );
+      if (input.routingPreference === 'TRAFFIC_AWARE') {
+        if (
+          input.destinations.some(
+            (destination) => destination.canonicalCandidateKey === 'c2',
+          )
+        )
+          throw new Error('traffic provider error');
+        return {
+          features: [],
+          failures: pairs.map((pair) => ({
+            ...pair,
+            status: 'NO_ROUTE' as const,
+            providerCode: 'ROUTE_NOT_FOUND',
+          })),
+        };
+      }
+      return {
+        features: pairs.map((pair) => ({
+          ...pair,
+          status: 'OK' as const,
+          etaSeconds: 100,
+          distanceMeters: 1000,
+        })),
+        failures: [],
+      };
+    });
+    const search = new RouteMatrixService(
+      { calculateBatch },
+      new RouteBatchPlanner(),
+      'TRAFFIC_AWARE',
+    ).forRadiusSearch(origins, 3);
+    expect((await search(destinations.slice(0, 1))).effectiveK).toBe(0);
+    const recovered = await search(destinations);
+    expect(recovered.candidates).toHaveLength(2);
+    expect(recovered.warnings).toContain('TRAFFIC_DATA_UNAVAILABLE');
+    expect(
+      calculateBatch.mock.calls.map(([input]) => [
+        input.routingPreference,
+        input.destinations.map(
+          (destination) => destination.canonicalCandidateKey,
+        ),
+      ]),
+    ).toEqual([
+      ['TRAFFIC_AWARE', ['c1']],
+      ['TRAFFIC_AWARE', ['c2']],
+      ['TRAFFIC_UNAWARE', ['c1', 'c2']],
+    ]);
+    await search(destinations);
+    expect(calculateBatch).toHaveBeenCalledTimes(3);
+  });
+
   it('returns ROUTE_MATRIX_UNAVAILABLE when the unaware fallback also fails', async () => {
     const provider: RouteMatrixPort = {
       calculateBatch: () => Promise.reject(new Error('provider down')),

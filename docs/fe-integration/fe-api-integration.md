@@ -137,6 +137,14 @@ Ví dụ theo nhóm: `{"topK":3,"categoryMode":"group_preferences","filters":{"o
 
 Cả hai dùng taxonomy hiện hành sau bước chọn nhóm. Legacy tiếp tục tìm trong các nhóm đã gửi. Ứng viên loại khác hoặc không xác định có thể bị loại dù xuất hiện trong kết quả query, vì vậy kết quả mới có thể khác. Gửi cả mode và categories trả `400 INVALID_RECOMMENDATION_REQUEST`. Group mode luôn khả dụng; FE không cần cờ taxonomy. Gửi lại cùng key và payload khi retry run cũ. Dùng key mới cho request có thay đổi. `providerMappingVersion` cho biết mapping lúc tạo run. Trong môi trường còn gọi backend cũ, giữ xử lý `409 CATEGORY_MODE_UNAVAILABLE` theo contract của backend đó.
 
+#### E3 pilot — Tìm quanh tâm nhóm và tự mở rộng
+
+Shape request giữ nguyên. Deployment mặc định dùng bán kính cố định quanh medoid. Với policy adaptive, organizer vẫn gửi một `filters.radiusMeters`, lúc này là bán kính **bắt đầu** quanh tâm nhóm backend tính. UI pilot ghi rõ có thể tăng 1 km mỗi lần, tối đa hai lần, khi chưa có lựa chọn đi được. FE chỉ POST một lần. Retry cùng key/payload và poll bằng GET như hiện có.
+
+Response run từ policy tâm trung bình có `searchRadius.searchPolicyVersion` và `searchRadius.initialSearchRadiusMeters`. `COMPLETED` thêm `effectiveSearchRadiusMeters` và `radiusExpansionCount` trong cùng object. RUNNING/FAILED bỏ các field của bước thành công. Run cũ và medoid bỏ cả `searchRadius`. Ví dụ trong run adaptive hoàn tất: `{"searchRadius":{"searchPolicyVersion":"average-radius-v1","initialSearchRadiusMeters":2000,"effectiveSearchRadiusMeters":3000,"radiusExpansionCount":1}}`. Khi bán kính tăng, hiển thị “Đã mở rộng vùng tìm từ 2 km lên 3 km”. FE bỏ qua nếu field vắng. Tránh giả định policy được bật từ request.
+
+Dưới `topK` vẫn thành công khi có ứng viên đi được. Dùng `RESULT_COUNT_BELOW_REQUESTED_K` và chính danh sách `results`. Một kết quả vẫn vote được theo trạng thái run và deadline. Chốt cần organizer gọi finalize. Phân biệt `NO_ELIGIBLE_CANDIDATES`, `NO_ROUTABLE_CANDIDATES` (422) với `PLACE_SEARCH_UNAVAILABLE`, `ROUTE_MATRIX_UNAVAILABLE` (503), kể cả khi provider hết tài nguyên hoặc deadline. [Roadmap E3](../13_implementation_plan.md#85-e3--tâm-nhóm-và-tự-mở-rộng-bán-kính)
+
 ## 6. Recommendations và favorites
 
 | STT | Nhóm | Tên | Method + Endpoint | Auth | Input | Response | Error | Mục đích |

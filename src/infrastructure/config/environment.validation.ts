@@ -146,6 +146,9 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
+  RECOMMENDATION_SEARCH_POLICY: Joi.string()
+    .valid('medoid-fixed', 'average-fixed', 'average-adaptive')
+    .default('medoid-fixed'),
   RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_PROVIDER_BUDGET_ENABLED: Joi.boolean()
     .truthy('true')
@@ -261,6 +264,15 @@ export function validateEnvironment(
 
   if (result.error) {
     throw new Error(`Environment validation failed: ${result.error.message}`);
+  }
+
+  if (
+    result.value.RECOMMENDATION_SEARCH_POLICY !== 'medoid-fixed' &&
+    result.value.RECOMMENDATION_PROVIDER_BUDGET_ENABLED !== true
+  ) {
+    throw new Error(
+      'Average recommendation search requires RECOMMENDATION_PROVIDER_BUDGET_ENABLED',
+    );
   }
 
   return result.value;

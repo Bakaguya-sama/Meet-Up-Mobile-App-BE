@@ -1,3 +1,6 @@
+import { CreateRecommendationRunUseCase } from '../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case';
+import type { RecommendationSearchPolicy } from '../src/bounded-contexts/recommendations/application/recommendation-config';
+import type { ProviderBudgetPolicy } from '../src/bounded-contexts/recommendations/application/services/provider-accounting';
 import { RecommendationObservabilityService } from '../src/bounded-contexts/recommendations/application/services/recommendation-observability.service';
 import { readFile } from 'node:fs/promises';
 import { fork } from 'node:child_process';
@@ -119,11 +122,13 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'multiple'
     | 'e1Taxonomy'
     | 'parkLegacy'
+    | 'adaptiveSearch'
     | 'budgetMixed'
     | 'budgetShadow'
     | 'parkGain'
     | 'parkDuplicate' = 'success';
   let routeRequestCount = 0;
+  let radiusFixture: 'near' | 'split' | 'outlier' | 'twoSteps' | 'noRoute' | 'allNoRoute' | 'routesCap' | 'missingRoute' | 'rateLimited' | 'deadline' = 'split';
   let beforeRouteResponse: (() => Promise<void>) | undefined;
   const placeRequestBodies: Array<Record<string, unknown>> = [];
   const placeFieldMasks: string[] = [];
@@ -154,11 +159,40 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           response.end(JSON.stringify({ error: 'unavailable' }));
           return;
         }
-        const parsed = JSON.parse(body) as { pageToken?: string; includedType?: string };
+        if (googleMode === 'adaptiveSearch' && radiusFixture === 'deadline' && !isRoute) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        const parsed = JSON.parse(body) as {
+          pageToken?: string;
+          includedType?: string;
+          locationBias?: { circle: { center: { longitude: number }; radius: number } };
+        };
+        if (googleMode === 'adaptiveSearch' && radiusFixture === 'rateLimited' && !isRoute) {
+          placeRequestBodies.push(parsed);
+          response.writeHead(429);
+          response.end('{}');
+          return;
+        }
         response.writeHead(200, { 'Content-Type': 'application/json' });
         if (isRoute) {
           routeRequestCount += 1;
           await beforeRouteResponse?.();
+          if (googleMode === 'adaptiveSearch') {
+            type Waypoint = { waypoint?: { location?: { latLng?: { longitude: number } } } };
+            const { origins, destinations } = JSON.parse(body) as { origins: Waypoint[]; destinations: Waypoint[] };
+            response.end(JSON.stringify(radiusFixture === 'missingRoute' ? [] :
+              origins.flatMap((origin, originIndex) => destinations.map((destination, destinationIndex) => {
+                const longitude = destination.waypoint?.location?.latLng?.longitude ?? 0;
+                const distance = Math.round(109000 * Math.abs(longitude - (origin.waypoint?.location?.latLng?.longitude ?? 0)));
+                const blocked = radiusFixture === 'allNoRoute' ||
+                  ((radiusFixture === 'noRoute' || radiusFixture === 'routesCap') && longitude < 106.724 && originIndex === 1);
+                return blocked
+                  ? { originIndex, destinationIndex, condition: 'ROUTE_NOT_FOUND', status: { code: 5 } }
+                  : { originIndex, destinationIndex, condition: 'ROUTE_EXISTS', distanceMeters: distance, duration: (180 + Math.round(distance / 8)) + 's' };
+              }))
+            ));
+            return;
+          }
           const routeInput = JSON.parse(body) as {
             origins: unknown[];
             destinations: unknown[];
@@ -195,6 +229,34 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
             ? incoming.headers['x-goog-fieldmask']
             : '',
         );
+        if (googleMode === 'adaptiveSearch') {
+          const { center, radius } = parsed.locationBias!.circle;
+          const type = parsed.includedType;
+          const rows: Array<[string, string, number]> = [];
+          if (type === 'cafe' || type === 'coffee_shop') {
+            if (radiusFixture === 'near') rows.push(['near-cafe', 'cafe', 106.705]);
+            if (radiusFixture === 'split') {
+              if (center.longitude < 106.72) rows.push(['west-cafe', 'cafe', 106.705]);
+              else rows.push(['buffered-cafe', 'cafe', 106.754], ['outside-cafe', 'cafe', 106.780]);
+            }
+            if (radiusFixture === 'outlier' && center.longitude > 106.71)
+              rows.push(['central-cafe', 'cafe', 106.727]);
+            if (radiusFixture === 'twoSteps') rows.push(['four-km-cafe', 'cafe', 106.762]);
+            if (['noRoute', 'allNoRoute', 'routesCap', 'missingRoute'].includes(radiusFixture))
+              rows.push(['near-cafe', 'cafe', 106.721], ['buffered-cafe', 'cafe', 106.754]);
+          }
+          if (radiusFixture === 'twoSteps' && type === 'restaurant' && radius === 3000)
+            rows.push(['far-restaurant', 'restaurant', 106.79]);
+          response.end(JSON.stringify({
+            places: rows.map(([id, primaryType, longitude]) => ({
+              id, primaryType, types: [primaryType], displayName: { text: id },
+              location: { latitude: 10.7, longitude }, businessStatus: 'OPERATIONAL',
+            })),
+            ...(radiusFixture === 'twoSteps' && radius === 2000 && type === 'cafe'
+              ? { nextPageToken: 'initial-only' } : {}),
+          }));
+          return;
+        }
         if (googleMode === 'budgetMixed') {
           const venues: Record<string, [string, string | null]> = {
             restaurant: ['restaurant', '150000'],
@@ -809,6 +871,221 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
     }
   });
+
+  function useSearchPolicyFixture() {
+    const useCase = app.get(CreateRecommendationRunUseCase) as unknown as {
+      searchPolicy: RecommendationSearchPolicy;
+      providerPolicy?: ProviderBudgetPolicy;
+    };
+    return {
+      policy: jest.replaceProperty(useCase, 'searchPolicy', 'medoid-fixed'),
+      budget: jest.replaceProperty(useCase, 'providerPolicy', {
+        placesAttempts: 8, routesAttempts: 12, routeElements: 300, concurrency: 1, deadlineMs: 30000,
+      }),
+    };
+  }
+
+  async function setRadiusFixtureLocations(longitudes: number[]) {
+    const users = [actorId, memberId, outsiderId];
+    const recordedAt = new Date().toISOString();
+    for (const [index, longitude] of longitudes.entries()) {
+      await redis.set('meetup-location:' + meetupId + ':' + users[index], JSON.stringify({
+        latitude: 10.7, longitude, accuracy: 10, recordedAt,
+      }), 300);
+    }
+  }
+
+  it('benchmarks three search policies with the same cap and votes and replays a one-place expanded run', async () => {
+    const base = '/api/v1/meetups/' + meetupId;
+    const actor = 'Bearer ' + await token();
+    const settings = useSearchPolicyFixture();
+    const telemetry = jest.spyOn(app.get(RecommendationObservabilityService), 'recordPipeline');
+    const thirdParticipant = randomUUID();
+    const removeOutlier = async () => {
+      await db.query(
+        'DELETE FROM recommendation_runs WHERE meetup_id = $1 AND id IN (SELECT run_id FROM recommendation_member_features WHERE participant_id = $2)',
+        [meetupId, thirdParticipant],
+      );
+      await db.query('DELETE FROM meetup_participants WHERE id = $1', [thirdParticipant]);
+      await redis.del('meetup-location:' + meetupId + ':' + outsiderId);
+    };
+    const start = (payload: object, key = randomUUID()) => request(app.getHttpServer())
+      .post(base + '/recommendation-runs').set('Authorization', actor).set('Idempotency-Key', key).send(payload);
+    const report = [];
+    const baseDist = process.env.E3_REHEARSAL_BASELINE_DIST;
+    const replaced = [];
+    googleMode = 'adaptiveSearch';
+    try {
+      for (const scenario of [
+        { name: 'near', longitudes: [106.7, 106.708], categories: ['cafe'], reference: ['near-cafe'] },
+        { name: 'outlier', longitudes: [106.7, 106.704, 106.76], categories: ['cafe'], reference: ['central-cafe'] },
+        { name: 'split', longitudes: [106.7, 106.76], categories: ['cafe', 'restaurant'], reference: ['west-cafe', 'buffered-cafe'] },
+      ] as const) {
+        radiusFixture = scenario.name;
+        if (scenario.name === 'outlier') {
+          await db.query("INSERT INTO meetup_participants (id, meetup_id, user_id, status, invited_by_id, responded_at, joined_at) VALUES ($1,$2,$3,'accepted',$4,NOW(),NOW())",
+            [thirdParticipant, meetupId, outsiderId, actorId]);
+          await db.query("INSERT INTO privacy_settings (id,user_id,sharing_mode,is_location_sharing_enabled,use_approximate_location,nearby_feature_enabled,selected_friend_ids,updated_at) VALUES ($1,$2,'meetup_only',true,false,false,'{}', NOW() - interval '1 minute')",
+            [randomUUID(), outsiderId]);
+        } else {
+          await removeOutlier();
+        }
+        await setRadiusFixtureLocations([...scenario.longitudes]);
+        const payload = { topK: 3, filters: { categories: scenario.categories, radiusMeters: 2000, openingFilter: 'ANY' } };
+        for (const policy of ['medoid-fixed', 'average-fixed', 'average-adaptive'] as const) {
+          settings.policy.replaceValue(policy);
+          const key = randomUUID();
+          const began = performance.now();
+          const response = await start(payload, key);
+          const latencyMs = Math.round(performance.now() - began);
+          const [measurement, accounting] = telemetry.mock.calls.at(-1)!;
+          const costs = accounting.snapshot();
+          const completed = response.status === 200;
+          if (!completed) expect(response.body.code).toBe('NO_ELIGIBLE_CANDIDATES');
+          const top = completed ? response.body.results : [];
+          const [runRow] = await db.query('SELECT id FROM recommendation_runs WHERE meetup_id = $1 AND request_id = $2', [meetupId, key]);
+          const eligible = await db.query("SELECT provider_place_id FROM recommendation_candidates WHERE run_id = $1 AND filter_status = 'ELIGIBLE'", [runRow.id]) as Array<{provider_place_id: string}>;
+          report.push({ scenario: scenario.name, policy, status: response.status, latencyMs,
+            counts: measurement.counts, groupCoverage: measurement.groupPlan?.coveredGroups,
+            plannedGroups: measurement.groupPlan?.plannedGroups, search: measurement.searchRadius,
+            top: top.map((row: { candidate: { providerPlaceId: string }; avgEtaSeconds: number; maxEtaSeconds: number }) => ({
+              place: row.candidate.providerPlaceId, avgEta: row.avgEtaSeconds, maxEta: row.maxEtaSeconds,
+            })),
+            leastMisery: completed ? (await db.query('SELECT candidate_least_misery_utility FROM recommendation_places WHERE run_id = $1 AND rank = 1', [runRow.id]))[0]?.candidate_least_misery_utility : null,
+            referenceHits: eligible.filter((item) => (scenario.reference as readonly string[]).includes(item.provider_place_id)).length,
+            referenceSize: scenario.reference.length,
+            logical: costs.logical, attempts: costs.attempts, routeElements: costs.routeElements,
+          });
+          expect(costs.logical.places).toBeLessThanOrEqual(4);
+          if (scenario.name === 'split' && policy === 'average-adaptive') {
+            expect(response.body).toMatchObject({
+              effectiveK: 1, warnings: expect.arrayContaining(['RESULT_COUNT_BELOW_REQUESTED_K']),
+              searchRadius: { searchPolicyVersion: 'average-radius-v1', initialSearchRadiusMeters: 2000, effectiveSearchRadiusMeters: 3000, radiusExpansionCount: 1 },
+            });
+            expect(top[0].candidate.providerPlaceId).toBe('buffered-cafe');
+            expect(costs.logical.places).toBe(2);
+            expect(costs.routeElements).toBe(2);
+            expect(response.body).not.toHaveProperty('searchCenter');
+            const calls = [placeRequestBodies.length, routeRequestCount];
+            expect((await start(payload, key).expect(200)).body.searchRadius).toEqual(response.body.searchRadius);
+            settings.policy.replaceValue('medoid-fixed');
+            if (baseDist) {
+              const baseline = createRequire(join(baseDist, 'rollback-rehearsal.cjs'));
+              const rec = './bounded-contexts/recommendations/application/';
+              const get = baseline(rec + 'use-cases/get-recommendation-run.use-case.js').GetRecommendationRunUseCase;
+              const replay = baseline(rec + 'use-cases/replay-recommendation-run.use-case.js').ReplayRecommendationRunUseCase;
+              const ranker = baseline(rec + 'services/group-ranker.service.js').GroupRankerService;
+              const vote = baseline('./bounded-contexts/meetups/application/use-cases/cast-meetup-vote.use-case.js').CastMeetupVoteUseCase;
+              const finalize = baseline('./bounded-contexts/meetups/application/use-cases/finalize-meetup.use-case.js').FinalizeMeetupUseCase;
+              replaced.push(
+                jest.spyOn(app.get(GetRecommendationRunUseCase), 'execute').mockImplementation(get.prototype.execute),
+                jest.spyOn(app.get(ReplayRecommendationRunUseCase), 'execute').mockImplementation(replay.prototype.execute),
+                jest.spyOn(app.get(GroupRankerService), 'rank').mockImplementation(ranker.prototype.rank),
+                jest.spyOn(app.get(CastMeetupVoteUseCase), 'execute').mockImplementation(vote.prototype.execute),
+                jest.spyOn(app.get(FinalizeMeetupUseCase), 'execute').mockImplementation(finalize.prototype.execute),
+              );
+            }
+            const path = base + '/recommendation-runs/' + runRow.id;
+            const got = await request(app.getHttpServer()).get(path).set('Authorization', actor).expect(200);
+            expect(got.body.results).toEqual(top);
+            if (!baseDist) expect(got.body.searchRadius).toEqual(response.body.searchRadius);
+            await request(app.getHttpServer()).post(path + '/replay').set('Authorization', actor)
+              .expect(200).expect(({ body: replay }) => expect(replay.replayConsistent).toBe(true));
+            const [place] = await db.query('SELECT id FROM recommendation_places WHERE run_id = $1', [runRow.id]);
+            await request(app.getHttpServer()).put(path + '/vote').set('Authorization', actor)
+              .send({ recommendationPlaceId: place.id }).expect(200);
+            await request(app.getHttpServer()).get(base).set('Authorization', actor)
+              .expect(200).expect(({ body: meetup }) => expect(meetup.status).not.toBe('selected'));
+            await request(app.getHttpServer()).post(path + '/finalize').set('Authorization', actor)
+              .send({ recommendationPlaceId: place.id }).expect(200);
+            expect([placeRequestBodies.length, routeRequestCount]).toEqual(calls);
+            if (baseDist) process.stdout.write('E3_ROLLBACK_REHEARSAL get/rank/replay/vote/finalize passed\n');
+          } else if (completed) {
+            await request(app.getHttpServer()).post(base + '/preference-collection/reopen').set('Authorization', actor)
+              .send({ expectedRound: response.body.preferenceRound }).expect(200);
+          }
+        }
+      }
+      if (process.env.E3_FIXTURE_REPORT === '1')
+        process.stdout.write('E3_SEARCH_BENCHMARK ' + JSON.stringify(report) + '\n');
+    } finally {
+      replaced.forEach((replacement) => replacement.mockRestore());
+      settings.policy.restore();
+      settings.budget.restore();
+      telemetry.mockRestore();
+      googleMode = 'success';
+      await removeOutlier();
+      await db.query('DELETE FROM privacy_settings WHERE user_id = $1', [outsiderId]);
+      await db.query("UPDATE meetup_sessions SET status = 'inviting', chosen_recommendation_place_id = NULL, chosen_run_id = NULL, chosen_by_id = NULL, chosen_at = NULL WHERE id = $1", [meetupId]);
+    }
+  }, 60_000);
+
+  it.each(['twoSteps', 'noRoute', 'allNoRoute', 'routesCap', 'missingRoute', 'rateLimited', 'deadline'] as const)(
+    'shares the page cap across radius recovery and distinguishes provider failures (%s)',
+    async (scenario) => {
+      const settings = useSearchPolicyFixture();
+      settings.policy.replaceValue('average-adaptive');
+      const fixtureCaps = { placesAttempts: 8, routesAttempts: 12, routeElements: 300, concurrency: 1, deadlineMs: 30_000 };
+      if (scenario === 'routesCap') settings.budget.replaceValue({ ...fixtureCaps, routeElements: 2 });
+      if (scenario === 'deadline') settings.budget.replaceValue({ ...fixtureCaps, deadlineMs: 100 });
+      const telemetry = jest.spyOn(app.get(RecommendationObservabilityService), 'recordPipeline');
+      googleMode = 'adaptiveSearch';
+      radiusFixture = scenario;
+      try {
+        await setRadiusFixtureLocations([106.7, 106.76]);
+        const actor = 'Bearer ' + await token();
+        const base = '/api/v1/meetups/' + meetupId;
+        const startIndex = placeRequestBodies.length;
+        const response = await request(app.getHttpServer()).post(base + '/recommendation-runs')
+          .set('Authorization', actor).set('Idempotency-Key', randomUUID())
+          .send(scenario === 'noRoute'
+            ? { topK: 3, categoryMode: 'group_preferences', filters: { openingFilter: 'ANY', radiusMeters: 2000 } }
+            : { topK: 3, filters: { categories: ['cafe', 'restaurant'], openingFilter: 'ANY', radiusMeters: 2000 } });
+        const requests = placeRequestBodies.slice(startIndex) as Array<{ pageToken?: string; locationBias: { circle: { radius: number } } }>;
+        const [measurement, accounting] = telemetry.mock.calls.at(-1)!;
+        const radii = requests.map((item) => item.locationBias.circle.radius);
+        if (scenario === 'twoSteps') {
+          expect(response.status).toBe(200);
+          expect(response.body.searchRadius).toMatchObject({ effectiveSearchRadiusMeters: 4000, radiusExpansionCount: 2 });
+          expect(radii).toEqual([2000, 2000, 3000, 3000]);
+          expect(requests.every((item) => !item.pageToken)).toBe(true);
+          expect(accounting.snapshot().routeElements).toBe(2);
+        } else if (scenario === 'noRoute') {
+          expect(response.status).toBe(200);
+          expect(response.body.searchRadius.effectiveSearchRadiusMeters).toBe(3000);
+          expect(radii).toEqual([2000, 2000]);
+          expect(accounting.snapshot().routeElements).toBe(4);
+        } else if (scenario === 'allNoRoute') {
+          expect(response.status).toBe(422);
+          expect(response.body.code).toBe('NO_ROUTABLE_CANDIDATES');
+          expect(radii).toEqual([2000, 2000, 3000, 3000]);
+          expect(accounting.snapshot().routeElements).toBe(4);
+        } else if (scenario === 'routesCap') {
+          expect(response.status).toBe(503);
+          expect(response.body.code).toBe('ROUTE_MATRIX_UNAVAILABLE');
+          expect(radii).toEqual([2000, 2000]);
+          expect(accounting.snapshot()).toMatchObject({ routeElements: 2, blocked: { element_limit: 1 } });
+        } else if (scenario === 'deadline') {
+          expect(response.status).toBe(503);
+          expect(response.body.code).toBe('PLACE_SEARCH_UNAVAILABLE');
+          expect(measurement.searchRadius?.levelsEvaluated).toBe(1);
+          expect(accounting.snapshot()).toMatchObject({ attempts: { places: 1 }, outcomes: { timeout: 1 } });
+        } else {
+          expect(response.status).toBe(503);
+          expect(response.body.code).toBe(scenario === 'missingRoute' ? 'ROUTE_MATRIX_UNAVAILABLE' : 'PLACE_SEARCH_UNAVAILABLE');
+          expect(radii).toEqual([2000, 2000]);
+          expect(measurement.searchRadius?.levelsEvaluated).toBe(1);
+          const meetup = await request(app.getHttpServer()).get(base).set('Authorization', actor).expect(200);
+          expect(meetup.body.preferenceCollectionStatus).toBe('COLLECTING');
+        }
+      } finally {
+        settings.policy.restore();
+        settings.budget.restore();
+        telemetry.mockRestore();
+        googleMode = 'success';
+      }
+    },
+  );
 
   it('classifies legacy and group requests with the same taxonomy and replays historical versions', async () => {
     const base = `/api/v1/meetups/${meetupId}`;

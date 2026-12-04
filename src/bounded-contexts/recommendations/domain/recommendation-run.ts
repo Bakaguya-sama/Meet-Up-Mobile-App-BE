@@ -17,6 +17,13 @@ export type RecommendationRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
 export const LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION =
   'legacy-pre-temporal-v1';
 
+export interface RecommendationSearchRadius {
+  searchPolicyVersion: string;
+  initialSearchRadiusMeters: number;
+  effectiveSearchRadiusMeters?: number;
+  radiusExpansionCount?: number;
+}
+
 export interface RecommendationRun {
   id: string;
   meetupId: string;
@@ -37,6 +44,7 @@ export interface RecommendationRun {
   roundPreferenceSnapshot?: {
     membershipKey: string;
     travelShadowVersion?: string;
+    searchRadius?: RecommendationSearchRadius;
     retrievalPlan?: { groups: string[]; types: string[]; fallback: boolean };
     preferences: Array<{
       participantId: string;
@@ -68,7 +76,12 @@ export type RecommendationCandidateFilterStatus = 'ELIGIBLE' | 'FILTERED';
 export interface CandidateTaxonomyEvidence {
   category: string;
   primaryTypes: string[];
-  queries: Array<{ group: string; branch: string; page: number }>;
+  queries: Array<{
+    group: string;
+    branch: string;
+    page: number;
+    searchRadiusMeters?: number;
+  }>;
   exposure: 'OUTDOOR' | 'INDOOR' | 'UNKNOWN';
   foodApplicability: 'APPLICABLE' | 'NOT_APPLICABLE' | 'UNKNOWN';
 }
@@ -172,6 +185,7 @@ export interface RecommendationMemberFeatureSnapshot {
 }
 
 export interface RecommendationCompletion {
+  searchRadius?: RecommendationSearchRadius;
   candidates: RecommendationCandidateSnapshot[];
   memberFeatures: RecommendationMemberFeatureSnapshot[];
   places: RecommendationPlaceSnapshot[];
@@ -231,4 +245,5 @@ export interface RecommendationPublicView extends Omit<
 > {
   contextStatus: RecommendationContextStatus;
   results: RecommendationPublicResult[];
+  searchRadius?: RecommendationSearchRadius;
 }

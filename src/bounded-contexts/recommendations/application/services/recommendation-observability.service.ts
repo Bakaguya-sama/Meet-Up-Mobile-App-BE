@@ -2,12 +2,19 @@ import type {
   ProviderAccounting,
   ProviderAttemptMeasurement,
 } from './provider-accounting';
-import type { RecommendationRunResult } from '../../domain/recommendation-run';
+import type {
+  RecommendationRunResult,
+  RecommendationSearchRadius,
+} from '../../domain/recommendation-run';
 import type { RetentionResult } from '../ports/recommendation-snapshot-retention.port';
 
 export interface RecommendationPipelineMeasurement {
   outcome: 'completed' | 'failed';
   failureCode?: string;
+  searchRadius?: RecommendationSearchRadius & {
+    levelsEvaluated: number;
+    groupsOmittedForPageCap: number;
+  };
   groupPlan?: {
     fallback: boolean;
     jobs: number;

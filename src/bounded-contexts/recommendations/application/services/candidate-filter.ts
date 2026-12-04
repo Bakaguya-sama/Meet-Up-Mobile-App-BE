@@ -18,6 +18,7 @@ export interface RawCandidate {
   sourceBranch?: string;
   sourceCategory: string;
   sourcePage: number;
+  sourceSearchRadiusMeters?: number;
   businessStatus?:
     'OPERATIONAL' | 'CLOSED_TEMPORARILY' | 'CLOSED_PERMANENTLY' | 'UNKNOWN';
   rating0To5?: number;
@@ -153,6 +154,9 @@ function classifyRecords(records: RawCandidate[]) {
           group: record.sourceCategory,
           branch: record.sourceBranch ?? record.sourceCategory,
           page: record.sourcePage,
+          ...(record.sourceSearchRadiusMeters !== undefined && {
+            searchRadiusMeters: record.sourceSearchRadiusMeters,
+          }),
         }),
       ),
     ),
@@ -160,7 +164,7 @@ function classifyRecords(records: RawCandidate[]) {
     .sort()
     .map(
       (value) =>
-        JSON.parse(value) as { group: string; branch: string; page: number },
+        JSON.parse(value) as CandidateTaxonomyEvidence['queries'][number],
     );
   const candidate = [...records].sort((left, right) =>
     JSON.stringify(left).localeCompare(JSON.stringify(right)),

@@ -18,6 +18,16 @@ describe('validateEnvironment', () => {
     );
   });
 
+  it('keeps medoid as default and requires E0 enforcement for average center pilots', () => {
+    expect(validateEnvironment({ NODE_ENV: 'test' }).RECOMMENDATION_SEARCH_POLICY).toBe('medoid-fixed');
+    expect(() => validateEnvironment({
+      NODE_ENV: 'test', RECOMMENDATION_SEARCH_POLICY: 'average-adaptive',
+    })).toThrow('RECOMMENDATION_PROVIDER_BUDGET_ENABLED');
+    expect(() => validateEnvironment({
+      NODE_ENV: 'test', RECOMMENDATION_SEARCH_POLICY: 'unspecified',
+    })).toThrow('RECOMMENDATION_SEARCH_POLICY');
+  });
+
   it('rejects an unsupported routing preference at boot', () => {
     expect(() =>
       validateEnvironment({

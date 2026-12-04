@@ -211,7 +211,13 @@ export class RecommendationsController {
               type: 'string',
               enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
             },
-            radiusMeters: { type: 'integer', minimum: 1, maximum: 10000 },
+            radiusMeters: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 10000,
+              description:
+                'Fixed radius with the default medoid policy. Initial radius with adaptive group search.',
+            },
           },
         },
       },
@@ -376,6 +382,18 @@ function recommendationRunSchema(): Extract<
       status: { type: 'string', enum: ['RUNNING', 'COMPLETED', 'FAILED'] },
       preferenceRound: { type: 'integer', nullable: true, minimum: 1 },
       failureCode: { type: 'string', nullable: true },
+      searchRadius: {
+        type: 'object',
+        description:
+          'Average-center search only. Effective radius and expansion count are available on completion.',
+        required: ['searchPolicyVersion', 'initialSearchRadiusMeters'],
+        properties: {
+          searchPolicyVersion: { type: 'string', example: 'average-radius-v1' },
+          initialSearchRadiusMeters: { type: 'integer', example: 2000 },
+          effectiveSearchRadiusMeters: { type: 'integer', example: 3000 },
+          radiusExpansionCount: { type: 'integer', minimum: 0, maximum: 2 },
+        },
+      },
       requestedAt: { type: 'string', format: 'date-time' },
       scheduledAtSnapshot: { type: 'string', format: 'date-time' },
       openingFilter: {
@@ -462,7 +480,10 @@ function recommendationRunSchema(): Extract<
                     required: ['tagCode', 'level', 'weight'],
                     properties: {
                       tagCode: { type: 'string' },
-                      level: { type: 'string', enum: ['high', 'normal', 'avoid'] },
+                      level: {
+                        type: 'string',
+                        enum: ['high', 'normal', 'avoid'],
+                      },
                       weight: { type: 'number' },
                     },
                   },
