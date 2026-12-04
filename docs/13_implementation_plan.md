@@ -1443,12 +1443,28 @@ Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đâ
 
 ### 8.6. E4 — Group size và đặc tính theo category
 
-1. [ ] Thống nhất số người dự kiến (khác số có location hợp lệ) và quyền xem/snapshot; xác định `goodForGroups`, `reservable`, `parkingOptions`, daylight, weather evidence với value/false/unknown, source/version và coverage. Xem terms/SKU trước khi request/lưu; ưu tiên request chỉ khi use case cần.
-2. [ ] Đo coverage theo category/region và chất lượng thực tế trên mẫu hợp lệ. Nhóm đông/đặt bàn chỉ là proxy, không bảo đảm sức chứa hay availability; không hard filter, không phạt unknown. Chốt penalty mềm/cap sau evaluation, không phạt trùng weather/closing/budget.
-3. [ ] Daylight tính theo tọa độ, timezone và scheduledAt; test ngày/đêm, timezone, boundary và unknown. Đầu tiên informational/shadow; trời tối không mặc định xấu. Weather missing/error giữ hành vi baseline, không áp thêm penalty cùng rủi ro.
-4. [ ] Parking chỉ dùng bằng chứng field thực sự biểu đạt; không suy luận có xe máy từ parking chung. Trước per-member mode phải chốt API/persistence/quyền và dữ liệu thực, hiện mọi member resolve `TWO_WHEELER`; thiếu mode/parking → unknown.
+Các nhánh dùng cùng snapshot và giới hạn E0. E4a và E4b mặc định tắt. E4c sử dụng mode đã lưu sau khi triển khai migration và contract. Baseline kỹ thuật được kiểm chứng bằng fixture E4 trên PostgreSQL/Redis Docker local. Xem các lệnh tái lập trong [hướng dẫn offline evaluation](recommendation_offline_evaluation.md#e4-evaluation).
 
-**Exit gate E4:** coverage và SKU có số đo; tests cho true/false/missing, nhóm lớn, outdoor/indoor/unknown, timezone và no-double-penalty; không khẳng định sức chứa/đặt bàn/bãi xe khi không có bằng chứng. Chỉ bật feature cụ thể khi có threshold/owner phê duyệt và shadow đạt; các feature khác vẫn off.
+#### 8.6.1. E4a — Category, số người dự kiến và daylight
+
+- [x] Snapshot số người accepted duy nhất, giữ riêng số người có vị trí hợp lệ. Legacy thiếu số dự kiến biểu diễn bằng null trong offline dataset.
+- [x] Thu amenities có chọn lọc trên Text Search ở pilot, phân biệt false/thiếu/xung đột, hợp nhất qua page và radius. Mask thường thuộc Enterprise; mask có thử amenities thuộc Enterprise + Atmosphere.
+- [x] Chạy `group-fit-shadow-v1` trên cùng ETA và strategy. Nhóm từ 10 người và bằng chứng âm đủ rõ thử một penalty 0,05 ở cấp địa điểm. Theo dõi sự thay đổi top-K và thiếu dữ liệu. Booking và parking chỉ ở mức evidence. Tính daylight tại tọa độ ứng viên, thống nhất exposure với weather.
+- [ ] Đo coverage/đúng ngữ nghĩa theo category và vùng qua sample Places thực tế trong phạm vi dùng dữ liệu và chi phí được xác nhận. Chốt ngưỡng và người duyệt từng feature. Giữ shadow nếu thiếu bằng chứng. Parking theo phương tiện tiếp tục UNKNOWN nếu thiếu nguồn theo loại xe.
+
+#### 8.6.2. E4b — Weather cảnh báo bằng Open-Meteo
+
+- [x] Probe live TP.HCM với hard cap, tọa độ công khai và số đo coverage, latency, payload.
+- [x] Với `WARN_ONLY`, chỉ forecast kết quả ngoài trời hiển thị, một batch theo giờ hẹn, trong deadline. Ghi cảnh báo tùy chọn theo từng kết quả, giữ ranking và eligibility. GET/retry/replay dùng snapshot.
+- [ ] Duyệt rollout theo latency, coverage và điều khoản endpoint. Việc lọc hoặc chấm weather cần kiểm chứng chất lượng so với quan sát thực tế trước khi duyệt.
+
+#### 8.6.3. E4c — Vehicle của participant và AI Suggest
+
+- [x] PUT preference actor-only hỗ trợ `travelMode` hai giá trị. Omit giữ, null xóa. Mặc định định tuyến TWO_WHEELER khi thiếu hoặc null. Snapshot dưới khóa vòng. Giữ replay receipt đã commit và quyền khi collection LOCKED.
+- [x] AI thêm đề xuất keep/set/clear theo actor, giữ text/audio và qua nhiều lượt, FE review trước PUT. Routes chia batch theo mode, tuân cap hiện có.
+- [ ] Đo live Routes theo mode trong phạm vi sử dụng và chi phí đã xác nhận. Benchmark Gemini thật cần mẫu và ngân sách phù hợp. Ghi riêng quyết định rollout. Giữ traffic policy ở backend và ETA theo giờ khởi hành ở E5.
+
+**Exit gate E4:** Phần kỹ thuật và bằng chứng live được theo dõi riêng cho từng nhánh. Evidence không suy diễn sức chứa, tình trạng chỗ trống hoặc bãi đỗ theo loại xe. Phát hành từng tín hiệu khi đạt ngưỡng đã duyệt.
 
 ### 8.7. E5 — ETA theo giờ khởi hành dự kiến
 

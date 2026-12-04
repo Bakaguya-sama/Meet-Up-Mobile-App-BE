@@ -287,6 +287,7 @@ export interface MeetupParticipantResponse {
   leftAt: ISODateTime | null;
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   preferences?: Array<MeetupPreferenceInput & { source: 'meetup_input'; updatedAt: ISODateTime }>;
 }
 
@@ -352,6 +353,8 @@ export interface MeetupPreferenceInput {
   level: PreferenceLevel;
 }
 
+export type MeetupTravelMode = 'TWO_WHEELER' | 'DRIVE';
+
 /** Budget is private to the caller. Omit to preserve, null to clear, and 0 is valid.
  * E2 evaluates all eligible candidates in shadow. Missing comparable prices are neutral.
  * Recommendation responses do not expose a budget signal or a price warning.
@@ -360,6 +363,7 @@ export interface SetMeetupPreferencesRequest {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   aiSuggestionId?: UUID;
   aiSuggestionRevision?: number;
 }
@@ -388,8 +392,10 @@ export interface SuggestMeetupPreferencesResponse {
   budgetVnd: number | null;
   budgetAction: 'keep' | 'set' | 'clear';
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   travelLimitAction?: 'keep' | 'set' | 'clear';
-  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'travel_limit' | 'unsupported';
+  travelModeAction?: 'keep' | 'set' | 'clear';
+  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'travel_limit' | 'travel_mode' | 'unsupported';
   saved: false;
   availableTags: Array<{ activityTagId: number; tagCode: string; displayName: string; parentActivityTagId?: number }>;
   transcript?: string;
@@ -409,6 +415,7 @@ export interface MeetupMemberPreferenceResponse {
   userId: UUID;
   budgetVnd: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   hasExplicitMeetupPreference: boolean;
   tags: MeetupPreferenceTagResponse[];
 }
@@ -423,6 +430,7 @@ export interface MeetupPreferenceSummaryResponse {
     // Fields below are present only on the authenticated actor's row.
     budgetVnd?: number | null;
     maxTravelSeconds?: number | null;
+    travelMode?: MeetupTravelMode | null;
     hasExplicitMeetupPreference?: boolean;
     source?: 'meetup_input' | 'profile_fallback';
     tags?: MeetupPreferenceTagResponse[];
@@ -526,6 +534,10 @@ export interface RecommendationResultResponse {
   openingEvidence?: Record<string, unknown> | null;
   candidate: { canonicalCandidateKey:string;providerPlaceId:string;name:string };
   memberEtas: Array<{participantId:UUID;etaSeconds:number}>;
+  weatherWarning?: {
+    code: 'POSSIBLE_RAIN';
+    forecastWindow: { startsAt: ISODateTime; endsAt: ISODateTime };
+  };
   viewerFeature: null | {
     participantId: UUID;
     matchedTags: Array<{ tagCode: string; level: PreferenceLevel; weight: number }>;

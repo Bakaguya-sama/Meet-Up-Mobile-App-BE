@@ -92,3 +92,16 @@ So v1 và v2 ở cùng weight 0,05 để tách thay đổi phạm vi và bằng 
 Dùng [fixture và lệnh tái lập E3](recommendation_e3_evidence.md) để so medoid cố định, tâm trung bình cố định và tâm trung bình tự mở rộng. Giữ nguyên snapshot, category plan, field mask, seed/strategy và cap E0. Fixture căn cứ trên nhóm gần, tách cụm và outlier. In các mẫu số theo nhóm, raw/unique/eligible/routable, bán kính, top-K, ETA/least-misery, latency, Places attempts và Routes elements. Ước tính chi phí tách khỏi billed usage.
 
 Recall là số ID eligible tìm được chia cho kích thước tập tham chiếu synthetic khai báo trong fixture. Giữ mẫu số chung khi so các policy trong một kịch bản. Chú thích khác biệt vùng và đánh dấu địa điểm chỉ vào tập đủ điều kiện sau khi nới bán kính. Tập tham chiếu thực tế cần nguồn được phép, phạm vi rộng đã định nghĩa và có thể thiếu địa điểm. Giữ fixture và in tổng hợp tách khỏi traffic phục vụ người dùng. [Roadmap và exit gate](13_implementation_plan.md#85-e3--tâm-nhóm-và-tự-mở-rộng-bán-kính)
+
+
+## E4 evaluation
+
+`groupSize` counts participant IDs in member features and means routed/scored group size. `expectedAttendeeCount` is the accepted count from the locked snapshot. A legacy run without this snapshot exports null. Neither field includes a breakdown of individuals or vehicle preferences.
+
+Measure group suitability on the same eligible and routable candidates, ETA, seed and strategy. Report separately the number of places for which a field profile was requested and the number with usable evidence. Record top-K entry changes, ETA, least misery and unknown group-fit counts. Weather pilot comparisons use the same displayed candidates and report coverage/latency without labels for unseen venues. Compare mixed-mode routing with all-two-wheeler under the same provider limits. Run the E4 HTTP fixture with PostgreSQL/Redis Docker and the E0 provider caps enabled. The test uses fake Places, Routes and Open-Meteo responses. The forecast probe uses public locations and makes at most four live Open-Meteo requests. The AI benchmark defaults to a dry-run.
+
+```powershell
+npm run test:e2e -- --runInBand recommendation-runs.e2e-spec.ts -t 'E4 keeps'
+node node_modules/ts-node/dist/bin.js src/scripts/probe-open-meteo.ts
+node node_modules/ts-node/dist/bin.js src/scripts/preference-ai-benchmark.ts
+```

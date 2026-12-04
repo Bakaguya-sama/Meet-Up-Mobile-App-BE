@@ -225,6 +225,7 @@
     joined_at timestamptz
     left_at timestamptz
     latest_preference_confirmation jsonb [note: 'Private receipt for the latest AI confirmation only.']
+    travel_mode varchar [note: 'Actor-only declared mode, nullable; CHECK TWO_WHEELER or DRIVE. Runtime default TWO_WHEELER.']
     max_travel_seconds integer [note: 'Actor-only preference, nullable; CHECK 1..10800 seconds, pilot bound.']
     budget_vnd integer [note: 'Optional per-member meetup budget in VND; CHECK 0..2147483647 (PostgreSQL int32 range). Passed into recommendation context.']
 

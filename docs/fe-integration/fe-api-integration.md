@@ -124,6 +124,21 @@ Backend tự đánh giá mọi ứng viên trong shadow. Địa điểm thiếu 
 
 `clarification: travel_limit` yêu cầu làm rõ một mức tối đa một chiều. Có thể tiếp tục bằng text/audio hoặc nhập thủ công. Một lượt chỉ sửa category hoặc ngân sách giữ đề xuất ngưỡng đang review. Chỉ hiển thị confirmation khi server trả proposal. Khi vòng khóa, PUT mới trả `409 PREFERENCE_COLLECTION_CLOSED`. Nếu draft stale sau reopen, tạo draft mới. Retry confirmation đã commit dùng đúng payload đã review, bao gồm giá trị, `null` hoặc omit như lần đầu.
 
+#### Phương tiện cá nhân và review AI
+
+Màn hình preference cho chọn **Xe máy** (`TWO_WHEELER`), **Ô tô** (`DRIVE`) hoặc **Chưa chọn**. Dùng cùng PUT `/meetups/:meetupId/preferences`. Omit `travelMode` giữ giá trị đã lưu, gửi `null` để xóa. Khi chưa chọn hoặc xóa, engine dùng xe máy để tính ETA. GET có thể bỏ trường khi chưa khai báo. Phương tiện chỉ hiển thị cho chính người đó, kể cả khi organizer xem meetup. Khi vòng đã khóa, thao tác ghi mới nhận lỗi `PREFERENCE_COLLECTION_CLOSED`.
+
+AI Suggest trả `travelMode` đang review và `travelModeAction`. Giữ lựa chọn qua các lượt chỉ sửa category hoặc budget. Confirm `keep` bằng cách omit, `set` gửi enum, `clear` gửi null. Có thể sửa đề xuất trước PUT. Nếu response bị mất, gửi lại đúng body cùng ID/revision để replay. Ví dụ payload đã review với xe ô tô:
+
+```json
+{
+  "preferences": [{ "activityTagId": 2, "level": "high" }],
+  "travelMode": "DRIVE",
+  "aiSuggestionId": "11111111-1111-4111-8111-111111111111",
+  "aiSuggestionRevision": 2
+}
+```
+
 #### Hai cách tạo recommendation run
 
 | Request | Nhóm lấy từ đâu |
@@ -144,6 +159,10 @@ Shape request giữ nguyên. Deployment mặc định dùng bán kính cố đ�
 Response run từ policy tâm trung bình có `searchRadius.searchPolicyVersion` và `searchRadius.initialSearchRadiusMeters`. `COMPLETED` thêm `effectiveSearchRadiusMeters` và `radiusExpansionCount` trong cùng object. RUNNING/FAILED bỏ các field của bước thành công. Run cũ và medoid bỏ cả `searchRadius`. Ví dụ trong run adaptive hoàn tất: `{"searchRadius":{"searchPolicyVersion":"average-radius-v1","initialSearchRadiusMeters":2000,"effectiveSearchRadiusMeters":3000,"radiusExpansionCount":1}}`. Khi bán kính tăng, hiển thị “Đã mở rộng vùng tìm từ 2 km lên 3 km”. FE bỏ qua nếu field vắng. Tránh giả định policy được bật từ request.
 
 Dưới `topK` vẫn thành công khi có ứng viên đi được. Dùng `RESULT_COUNT_BELOW_REQUESTED_K` và chính danh sách `results`. Một kết quả vẫn vote được theo trạng thái run và deadline. Chốt cần organizer gọi finalize. Phân biệt `NO_ELIGIBLE_CANDIDATES`, `NO_ROUTABLE_CANDIDATES` (422) với `PLACE_SEARCH_UNAVAILABLE`, `ROUTE_MATRIX_UNAVAILABLE` (503), kể cả khi provider hết tài nguyên hoặc deadline. [Roadmap E3](../13_implementation_plan.md#85-e3--tâm-nhóm-và-tự-mở-rộng-bán-kính)
+
+#### E4 pilot — Thông tin thời tiết trên kết quả
+
+Khi weather pilot có dữ liệu, một card outdoor có thể có `weatherWarning: { code: 'POSSIBLE_RAIN', forecastWindow: { startsAt, endsAt } }`. Hai timestamp là ISO date-time. Hiển thị “Có khả năng mưa quanh giờ hẹn”. Khi field vắng, giữ card hiện hành; run có thể dùng warning chung `WEATHER_DATA_UNAVAILABLE`. Cảnh báo giữ nguyên danh sách vote. Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public.
 
 ## 6. Recommendations và favorites
 
