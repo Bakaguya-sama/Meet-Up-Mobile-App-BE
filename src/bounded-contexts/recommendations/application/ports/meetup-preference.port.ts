@@ -4,6 +4,7 @@ export interface EffectiveMemberPreference {
   participantId: string;
   budgetVnd: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: 'TWO_WHEELER' | 'DRIVE' | null;
   tags: Array<{
     tagCode: string;
     level: 'high' | 'normal' | 'avoid';

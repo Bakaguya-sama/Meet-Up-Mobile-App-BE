@@ -1,3 +1,4 @@
+import { type MeetupTravelMode } from '../../../../domain/value-objects/travel-mode';
 import type { PreferenceConfirmationReceipt } from '../../../../application/ports/persistence/meetup-store.port';
 import { Check, Column, Entity, Index, PrimaryColumn } from 'typeorm';
 import { PARTICIPANT_STATUSES } from '../../../../domain/aggregates/meetup.aggregate';
@@ -34,6 +35,8 @@ export class ParticipantEntity implements ParticipantState {
   budgetVnd: number | null;
   @Column('integer', { name: 'max_travel_seconds', nullable: true })
   maxTravelSeconds: number | null;
+  @Column('varchar', { name: 'travel_mode', nullable: true })
+  travelMode: MeetupTravelMode | null;
   @Column('jsonb', { name: 'latest_preference_confirmation', nullable: true })
   latestPreferenceConfirmation: Omit<
     PreferenceConfirmationReceipt,

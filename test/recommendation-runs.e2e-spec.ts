@@ -1,3 +1,4 @@
+import { OpenMeteoWeatherAdapter } from '../src/bounded-contexts/recommendations/infrastructure/adapters/open-meteo-weather.adapter';
 import { CreateRecommendationRunUseCase } from '../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case';
 import type { RecommendationSearchPolicy } from '../src/bounded-contexts/recommendations/application/recommendation-config';
 import type { ProviderBudgetPolicy } from '../src/bounded-contexts/recommendations/application/services/provider-accounting';
@@ -123,11 +124,13 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'e1Taxonomy'
     | 'parkLegacy'
     | 'adaptiveSearch'
+    | 'e4'
     | 'budgetMixed'
     | 'budgetShadow'
     | 'parkGain'
     | 'parkDuplicate' = 'success';
   let routeRequestCount = 0;
+  const e4Routes: Array<{ travelMode: string; origins: unknown[]; destinations: unknown[] }> = [];
   let radiusFixture: 'near' | 'split' | 'outlier' | 'twoSteps' | 'noRoute' | 'allNoRoute' | 'routesCap' | 'missingRoute' | 'rateLimited' | 'deadline' = 'split';
   let beforeRouteResponse: (() => Promise<void>) | undefined;
   const placeRequestBodies: Array<Record<string, unknown>> = [];
@@ -194,9 +197,11 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
             return;
           }
           const routeInput = JSON.parse(body) as {
+            travelMode: string,
             origins: unknown[];
             destinations: unknown[];
           };
+          if (googleMode === 'e4') e4Routes.push(routeInput);
           response.end(
             JSON.stringify(
               routeInput.origins.flatMap((_, originIndex) =>
@@ -214,7 +219,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
                         duration: `${
                           googleMode.startsWith('scheduled')
                             ? 1500
-                            : 300 + originIndex
+                            : googleMode === 'e4'
+                              ? (routeInput.travelMode === 'DRIVE' ? 480 : 300) + originIndex
+                              : 300 + originIndex
                         }s`,
                       }),
                 })),
@@ -255,6 +262,22 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
             ...(radiusFixture === 'twoSteps' && radius === 2000 && type === 'cafe'
               ? { nextPageToken: 'initial-only' } : {}),
           }));
+          return;
+        }
+        if (googleMode === 'e4') {
+          const rows = parsed.includedType === 'restaurant'
+            ? ['poor', 'group', 'unknown']
+            : parsed.includedType === 'park' ? ['park-one', 'park-two'] : [];
+          response.end(JSON.stringify({ places: rows.map((id, index) => ({
+            id,
+            types: [parsed.includedType],
+            primaryType: parsed.includedType,
+            displayName: { text: id },
+            location: { latitude: 10.702, longitude: 106.702 + index / 10000 },
+            businessStatus: 'OPERATIONAL',
+            ...(id === 'group' ? { goodForGroups: true, reservable: true } : {}),
+            ...(id === 'poor' ? { goodForGroups: false } : {}),
+          })) }));
           return;
         }
         if (googleMode === 'budgetMixed') {
@@ -402,7 +425,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         suggest: async (input: { message?: string; audio?: unknown; tags: Array<{ id: number; parentActivityTagId?: number }> }) => ({
           preferences: input.audio
             ? [{ activityTagId: 2, operation: 'set', level: 'high', evidence: 'cà phê' }]
-            : input.message?.startsWith('Đi tối đa')
+            : input.message?.startsWith('Đi tối đa') || input.message?.startsWith('Mình đi ô tô')
             ? []
             : input.message === 'Muốn ăn mì và xem phim'
             ? [
@@ -416,6 +439,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
                 ]
               : [{ activityTagId: 5, operation: 'set', level: 'high', evidence: 'cong vien' }],
           budget: { action: 'keep', amountVnd: null, evidence: '' },
+          ...(input.message?.startsWith('Mình đi ô tô') ? {
+            travelMode: { action: 'set', mode: 'DRIVE', evidence: input.message },
+          } : {}),
           clarification: 'none',
           transcript: input.audio ? 'Tôi rất thích đi cà phê' : null,
           ...(input.message?.startsWith('Đi tối đa') ? {
@@ -602,6 +628,10 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
   });
 
   beforeEach(async () => {
+    // Fixtures start on the baseline even when the developer .env enables the E3 pilot.
+    Object.assign(app.get(CreateRecommendationRunUseCase), {
+      searchPolicy: 'medoid-fixed', placeSuitabilityEnabled: false, weatherPolicy: 'OFF', weather: undefined,
+    });
     await refreshFixtureLocations();
     await db.query(
       `UPDATE meetup_sessions SET preference_collection_status = 'COLLECTING',
@@ -1150,6 +1180,145 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [actorParticipantId]);
     }
   });
+
+  it('E4 keeps shadow/weather informational and uses the confirmed vehicle in mixed Routes batches', async () => {
+    const base = '/api/v1/meetups/' + meetupId;
+    const actor = 'Bearer ' + await token();
+    const useCase = app.get(CreateRecommendationRunUseCase) as unknown as {
+      placeSuitabilityEnabled: boolean; weatherPolicy: string; weather: unknown;
+    };
+    const suitability = jest.replaceProperty(useCase, 'placeSuitabilityEnabled', false);
+    const weatherPolicy = jest.replaceProperty(useCase, 'weatherPolicy', 'OFF');
+    const weatherProvider = jest.replaceProperty(useCase, 'weather', undefined);
+    const forecastHour = Date.parse('2030-01-01T20:00:00Z') / 1000;
+    const weatherFetch = jest.fn(async (url: URL) => {
+      const count = url.searchParams.get('latitude')!.split(',').length;
+      const data = Array.from({ length: count }, () => ({ hourly: {
+        time: [forecastHour], precipitation_probability: [80], precipitation: [0.2],
+      } }));
+      return new Response(JSON.stringify(count === 1 ? data[0] : data));
+    });
+    const recorder = jest.spyOn(app.get(RecommendationObservabilityService), 'recordPipeline');
+    const participants = Array.from({ length: 10 }, () => ({ id: randomUUID(), user: randomUUID() }));
+    const drivingMember = participants[0];
+    const drivingSession = randomUUID();
+    const member = 'Bearer ' + await token(drivingMember.user, drivingSession);
+    const input = { topK: 5, filters: { categories: ['restaurant', 'park'], openingFilter: 'ANY', radiusMeters: 1000 } };
+    const runIds = new Set<string>();
+    const start = async (key = randomUUID()) => {
+      const response = await request(app.getHttpServer()).post(base + '/recommendation-runs')
+        .set('Authorization', actor).set('Idempotency-Key', key).send(input).expect(200);
+      runIds.add(response.body.id);
+      return response;
+    };
+    const reopen = (expectedRound: number) => request(app.getHttpServer()).post(base + '/preference-collection/reopen')
+      .set('Authorization', actor).send({ expectedRound }).expect(200);
+    const put = (authorization: string, body: object) => request(app.getHttpServer()).put(base + '/preferences')
+      .set('Authorization', authorization).send(body);
+    const saved = (run: { id: string }) => db.query('SELECT round_preference_snapshot FROM recommendation_runs WHERE id = $1', [run.id]);
+    googleMode = 'e4';
+    e4Routes.length = 0;
+    try {
+      for (const [index, participant] of participants.entries()) {
+        await db.query('INSERT INTO user_accounts (id,email,display_name,created_at,updated_at) VALUES ($1,$2,$3,NOW(),NOW())',
+          [participant.user, participant.user + '@test.invalid', 'Fixture']);
+        await db.query(`INSERT INTO meetup_participants
+          (id, meetup_id, user_id, status, invited_by_id, responded_at, joined_at)
+          VALUES ($1,$2,$3,'accepted',$4,NOW(),NOW())`, [participant.id, meetupId, participant.user, actorId]);
+        if (index < 6) {
+          await db.query(`INSERT INTO privacy_settings (id,user_id,sharing_mode,is_location_sharing_enabled,use_approximate_location,nearby_feature_enabled,selected_friend_ids,updated_at)
+            VALUES ($1,$2,'meetup_only',true,false,false,'{}',NOW())`, [randomUUID(), participant.user]);
+          await redis.set('meetup-location:' + meetupId + ':' + participant.user,
+            JSON.stringify({ latitude: 10.701, longitude: 106.701, accuracy: 10, recordedAt: new Date().toISOString() }), 300);
+        }
+      }
+      await db.query(`INSERT INTO user_sessions
+        (id,user_account_id,refresh_token_hash,refresh_token_family_id,expires_at,created_at)
+        VALUES ($1,$2,$3,$4,NOW()+interval '1 day',NOW())`,
+        [drivingSession, drivingMember.user, randomUUID(), randomUUID()]);
+      const baseline = await start();
+      const ids = (result: { body: { results: Array<{ candidate: { providerPlaceId: string } }> } }) =>
+        result.body.results.map((row) => row.candidate.providerPlaceId);
+      expect(ids(baseline)).toHaveLength(5);
+      expect(e4Routes.map((call) => [call.travelMode, call.origins.length, call.destinations.length]))
+        .toEqual([['TWO_WHEELER', 8, 5]]);
+      await reopen(baseline.body.preferenceRound);
+      suitability.replaceValue(true);
+      weatherPolicy.replaceValue('WARN_ONLY');
+      weatherProvider.replaceValue(new OpenMeteoWeatherAdapter(weatherFetch as unknown as typeof fetch, () => Date.parse('2030-01-01T18:00:00Z')));
+      const key = randomUUID();
+      const shadow = await start(key);
+      expect(ids(shadow)).toEqual(ids(baseline));
+      expect(shadow.body.results.filter((row: { weatherWarning?: unknown }) => row.weatherWarning)).toHaveLength(2);
+      const [metrics, accounting] = recorder.mock.calls.at(-1)!;
+      expect(metrics.counts).toMatchObject({ validMembers: 8, acceptedMembers: 12 });
+      expect(metrics.placeSuitabilityShadow).toMatchObject({
+        penalizedCount: 1,
+        byCategory: { food: { eligible: 3, goodForGroupsKnown: 2, reservableKnown: 1 } },
+      });
+      expect(metrics.weather).toMatchObject({ attempts: 1, locations: 2, available: 2 });
+      expect(accounting.snapshot()).toMatchObject({ routeElements: 40, attempts: { routes: 1 } });
+      expect(placeFieldMasks.some((mask) => mask.includes('places.goodForGroups') && mask.includes('places.reservable'))).toBe(true);
+      expect((await saved(shadow.body))[0].round_preference_snapshot.expectedAttendeeCount).toBe(12);
+      expect((await start(key)).body.results).toEqual(shadow.body.results);
+      await request(app.getHttpServer()).post(base + '/recommendation-runs/' + shadow.body.id + '/replay').set('Authorization', actor).expect(200);
+      expect(weatherFetch).toHaveBeenCalledTimes(1);
+      await put(member, { preferences: [], travelMode: null }).expect(409);
+      await reopen(shadow.body.preferenceRound);
+      const suggest = (payload: object) => request(app.getHttpServer()).post(base + '/preferences/suggest')
+        .set('Authorization', member).send(payload).expect(200);
+      const draft = await suggest({ message: 'Mình đi ô tô, bạn mình đi xe máy' });
+      expect(draft.body).toMatchObject({ travelMode: 'DRIVE', travelModeAction: 'set' });
+      const audio = await readFile(resolve(__dirname, 'fixtures/preference-ai/coffee.wav'));
+      const next = await suggest({
+        suggestionId: draft.body.suggestionId, revision: draft.body.revision,
+        audioBase64: audio.toString('base64'), audioMimeType: 'audio/wav',
+      });
+      expect(next.body.confirmation.travelMode).toBe('DRIVE');
+      const confirmed = await put(member, next.body.confirmation).expect(200);
+      expect(confirmed.body.travelMode).toBe('DRIVE');
+      await db.query("UPDATE meetup_participants SET travel_mode = 'DRIVE' WHERE id = $1", [memberParticipantId]);
+      const detail = await request(app.getHttpServer()).get(base).set('Authorization', actor).expect(200);
+      expect(JSON.stringify(detail.body)).not.toMatch(/travelMode/);
+      const beforeMixed = e4Routes.length;
+      const mixed = await start();
+      expect(e4Routes.slice(beforeMixed).map((call) => [call.travelMode, call.origins.length, call.destinations.length]))
+        .toEqual([['DRIVE', 2, 5], ['TWO_WHEELER', 6, 5]]);
+      expect(mixed.body.results[0].maxEtaSeconds).toBeGreaterThan(baseline.body.results[0].maxEtaSeconds);
+      expect(JSON.stringify(mixed.body)).not.toMatch(/declaredTravelMode|effectiveTravelMode/);
+      expect((await saved(mixed.body))[0].round_preference_snapshot.preferences)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ participantId: drivingMember.id, declaredTravelMode: 'DRIVE', effectiveTravelMode: 'DRIVE' })]));
+      expect((await put(member, next.body.confirmation).expect(200)).body).toEqual(confirmed.body);
+      await put(member, { ...next.body.confirmation, travelMode: 'TWO_WHEELER' }).expect(409);
+      await reopen(mixed.body.preferenceRound);
+      await put(member, { preferences: [], travelMode: 'BUS' }).expect(400);
+      await put(member, { preferences: [] }).expect(200).expect((response) => expect(response.body.travelMode).toBe('DRIVE'));
+      await put(member, { preferences: [], travelMode: null }).expect(200).expect((response) => expect(response.body.travelMode).toBeNull());
+      console.info('E4_FIXTURE', JSON.stringify({
+        expected: 12, routed: 8, candidates: 5, routeElements: 40,
+        baseline: { routeAttempts: 1, maxEta: baseline.body.results[0].maxEtaSeconds },
+        mixed: { routeAttempts: 2, maxEta: mixed.body.results[0].maxEtaSeconds },
+        suitability: metrics.placeSuitabilityShadow, weather: metrics.weather,
+      }));
+    } finally {
+      await db.query("UPDATE meetup_sessions SET active_recommendation_run_id = NULL, preference_collection_status = 'COLLECTING' WHERE id = $1", [meetupId]);
+      if (runIds.size) await db.query('DELETE FROM recommendation_runs WHERE id = ANY($1::uuid[])', [[...runIds]]);
+      recorder.mockRestore();
+      suitability.restore();
+      weatherPolicy.restore();
+      weatherProvider.restore();
+      googleMode = 'success';
+      await db.query('UPDATE meetup_participants SET travel_mode = NULL WHERE id = $1', [memberParticipantId]);
+      await db.query('DELETE FROM user_sessions WHERE id = $1', [drivingSession]);
+      await db.query('DELETE FROM chat_conversation_members WHERE user_id = ANY($1::uuid[])', [participants.map((participant) => participant.user)]);
+      for (const participant of participants) {
+        await redis.del('meetup-location:' + meetupId + ':' + participant.user);
+        await db.query('DELETE FROM meetup_participants WHERE id = $1', [participant.id]);
+        await db.query('DELETE FROM user_accounts WHERE id = $1', [participant.user]);
+      }
+    }
+  });
+
 
   it('keeps AI travel across turns and confirms the actor-edited seconds once', async () => {
     const base = `/api/v1/meetups/${meetupId}`;
@@ -2955,4 +3124,5 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       ),
     ).toEqual([{ count: 0 }]);
   });
+
 });

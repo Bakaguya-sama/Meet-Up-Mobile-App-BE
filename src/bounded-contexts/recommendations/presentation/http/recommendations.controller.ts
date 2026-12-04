@@ -468,6 +468,21 @@ function recommendationRunSchema(): Extract<
                 },
               },
             },
+            weatherWarning: {
+              type: 'object',
+              required: ['code', 'forecastWindow'],
+              properties: {
+                code: { type: 'string', enum: ['POSSIBLE_RAIN'] },
+                forecastWindow: {
+                  type: 'object',
+                  required: ['startsAt', 'endsAt'],
+                  properties: {
+                    startsAt: { type: 'string', format: 'date-time' },
+                    endsAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
             viewerFeature: {
               type: 'object',
               nullable: true,

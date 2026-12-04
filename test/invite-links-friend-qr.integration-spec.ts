@@ -1,3 +1,4 @@
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
 import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
 import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
@@ -106,6 +107,7 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
         AddMeetupTravelLimit1792360000000,
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,
@@ -117,6 +119,7 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
     await db.runMigrations();
     expect(await hasColumn('user_accounts', 'public_handle')).toBe(true);
     expect(await hasTable('meetup_invite_links')).toBe(true);
+    await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags
     await db.undoLastMigration(); // travel limit

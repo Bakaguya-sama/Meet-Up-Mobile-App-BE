@@ -1,3 +1,4 @@
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { ActivityTagEntity } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/entities/activity-tag.typeorm-entity';
 import { TypeOrmUserPreferenceRepository } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/typeorm-user-preference-repository';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
@@ -89,6 +90,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         AddMeetupTravelLimit1792360000000,
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -158,7 +160,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const current = await catalog();
     expect(current).toHaveLength(29);
     expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
-    await db.undoLastMigration();
+    await db.undoLastMigration(); // vehicle
+    await db.undoLastMigration(); // rollout columns
     try {
       expect(await catalog()).toEqual(current);
       expect(await db.query('SELECT e1_only, diverse_only FROM activity_tags WHERE id IN (1, 20, 36) ORDER BY id')).toEqual([
@@ -219,6 +222,34 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     }
   });
 
+  it('checks vehicle values and migrates down and up on PostgreSQL', async () => {
+    const meetupId = await create();
+    const setMode = (mode: string | null) => db.query(
+      'UPDATE meetup_participants SET travel_mode = $2 WHERE meetup_id = $1',
+      [meetupId, mode],
+    );
+    await expect(setMode('BUS')).rejects.toMatchObject({ driverError: { code: '23514' } });
+    await setMode('DRIVE');
+    const migration = new AddMeetupTravelMode1792390000000();
+    const runner = db.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await expect(migration.down(runner)).rejects.toThrow('Preserve existing travel modes');
+      await runner.rollbackTransaction();
+      await setMode(null);
+      await runner.startTransaction();
+      await migration.down(runner);
+      await migration.up(runner);
+      const rows = await runner.query('SELECT travel_mode FROM meetup_participants WHERE meetup_id = $1', [meetupId]);
+      expect(rows).toEqual([{ travel_mode: null }, { travel_mode: null }]);
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+      await setMode(null);
+    }
+  });
+
   it('migrates only unambiguous legacy confirmation receipts and restores them on down', async () => {
     const meetupId = await create();
     const single = randomUUID();
@@ -226,6 +257,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags
     await db.undoLastMigration(); // travel limit
@@ -248,7 +280,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
-      await db.undoLastMigration(); // rollout columns
+      await db.undoLastMigration(); // vehicle
+    await db.undoLastMigration(); // rollout columns
       await db.undoLastMigration(); // diverse activity tags
       await db.undoLastMigration(); // travel limit
       await db.undoLastMigration(); // taxonomy

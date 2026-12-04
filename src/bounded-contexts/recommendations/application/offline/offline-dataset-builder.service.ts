@@ -105,6 +105,7 @@ export class OfflineDatasetBuilderService {
           featureSchemaVersion: run.featureSchemaVersion,
           rankingStrategy: run.rankingStrategy,
           groupSize,
+          expectedAttendeeCount: run.expectedAttendeeCount ?? null,
           category:
             candidate.actualCategory ?? candidate.sourceCategories[0] ?? null,
           impressionRank: impression.rank,

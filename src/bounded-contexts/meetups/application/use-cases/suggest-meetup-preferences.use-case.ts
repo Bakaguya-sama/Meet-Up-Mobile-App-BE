@@ -178,6 +178,8 @@ export class SuggestMeetupPreferencesUseCase {
         budgetAction: 'keep',
         maxTravelSeconds: participant.maxTravelSeconds ?? null,
         travelLimitAction: 'keep',
+        travelMode: participant.travelMode ?? null,
+        travelModeAction: 'keep',
         pendingBudgetQuestion: 'none',
         hasChanges: false,
         question: 'activity',
@@ -214,6 +216,8 @@ export class SuggestMeetupPreferencesUseCase {
         budgetAction: session.draft.budgetAction,
         maxTravelSeconds: session.draft.maxTravelSeconds ?? null,
         travelLimitAction: session.draft.travelLimitAction ?? ('keep' as const),
+        travelMode: session.draft.travelMode ?? null,
+        travelModeAction: session.draft.travelModeAction ?? ('keep' as const),
         clarification: session.draft.question,
         ...(reason ? { fallbackReason: reason } : {}),
         ...(transcript ? { transcript } : {}),
@@ -235,6 +239,10 @@ export class SuggestMeetupPreferencesUseCase {
                 ...(session.draft.travelLimitAction &&
                 session.draft.travelLimitAction !== 'keep'
                   ? { maxTravelSeconds: session.draft.maxTravelSeconds }
+                  : {}),
+                ...(session.draft.travelModeAction &&
+                session.draft.travelModeAction !== 'keep'
+                  ? { travelMode: session.draft.travelMode }
                   : {}),
                 aiSuggestionId: session.id,
                 aiSuggestionRevision: session.revision,
@@ -330,6 +338,10 @@ export class SuggestMeetupPreferencesUseCase {
             'Draft is from a different preference round',
           );
         session = loaded;
+        if (session.draft.travelModeAction === undefined) {
+          session.draft.travelModeAction = 'keep';
+          session.draft.travelMode = participant.travelMode ?? null;
+        }
         // Drafts created before travel support retain the actor's saved value.
         if (session.draft.travelLimitAction === undefined) {
           session.draft.travelLimitAction = 'keep';
@@ -350,6 +362,7 @@ export class SuggestMeetupPreferencesUseCase {
         session.draft.pendingBudgetQuestion = 'none';
         session.draft.hasChanges =
           session.draft.travelLimitAction !== 'keep' ||
+          session.draft.travelModeAction !== 'keep' ||
           draftVersion(session.draft.preferences) !==
             draftVersion(
               (participant.preferences ?? []).map(
@@ -359,7 +372,10 @@ export class SuggestMeetupPreferencesUseCase {
                 }),
               ),
             );
-        if (session.draft.question !== 'travel_limit') {
+        if (
+          session.draft.question !== 'travel_limit' &&
+          session.draft.question !== 'travel_mode'
+        ) {
           session.draft.question = session.draft.hasChanges
             ? 'none'
             : 'activity';

@@ -11,6 +11,12 @@ import type {
 } from '../recommendation-config';
 import type { RawCandidate } from './candidate-filter';
 
+import {
+  mergePlaceAmenities,
+  type PlaceAmenities,
+} from '../../domain/place-amenities';
+import { amenityProfileForCategory } from './place-suitability-shadow';
+
 interface RetrievalState {
   mapping: PlaceCategoryMapping;
   nextPageToken?: string;
@@ -29,6 +35,7 @@ export class CandidateGenerator {
     input: {
       jobs: PlaceCategoryMapping[];
       collectPriceRange?: boolean;
+      collectAmenities?: boolean;
       radiusSearch?: { pageBudget: number };
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
@@ -39,6 +46,7 @@ export class CandidateGenerator {
     candidates: RawCandidate[];
     priceRanges: Map<string, PlacePriceObservation>;
     pagesUsed: number;
+    amenities?: Map<string, PlaceAmenities>;
   }> {
     const states: RetrievalState[] = input.jobs.map((mapping) => ({
       mapping,
@@ -49,6 +57,9 @@ export class CandidateGenerator {
     const candidates: RawCandidate[] = [];
     const unique = new Set<string>();
     const priceRanges = new Map<string, PlacePriceObservation>();
+    const amenities = input.collectAmenities
+      ? new Map<string, PlaceAmenities>()
+      : undefined;
     let calls = 0;
     const pageBudget = Math.min(
       input.radiusSearch?.pageBudget ?? this.config.providerCallBudget,
@@ -68,6 +79,9 @@ export class CandidateGenerator {
         ) {
           continue;
         }
+        const amenityProfile = input.collectAmenities
+          ? amenityProfileForCategory(state.mapping.internalCategory)
+          : undefined;
         const query = {
           query: state.mapping.textQuery,
           includedType: state.mapping.includedType,
@@ -81,6 +95,7 @@ export class CandidateGenerator {
             ? { includeScheduledOpeningFields: true }
             : {}),
           includePrimaryType: true,
+          ...(amenityProfile && { amenityProfile }),
           ...(input.collectPriceRange ? { includePriceRange: true } : {}),
           ...(state.nextPageToken ? { pageToken: state.nextPageToken } : {}),
         };
@@ -125,6 +140,11 @@ export class CandidateGenerator {
           state.candidates.push(item);
           const key = `${item.provider}:${item.providerPlaceId}`;
           unique.add(key);
+          if (amenities && candidate.amenities)
+            amenities.set(
+              key,
+              mergePlaceAmenities(amenities.get(key), candidate.amenities),
+            );
           if (candidate.priceRange !== undefined) {
             priceRanges.set(
               key,
@@ -138,7 +158,12 @@ export class CandidateGenerator {
       }
     }
     if (input.radiusSearch)
-      return { candidates, priceRanges, pagesUsed: calls };
+      return {
+        candidates,
+        priceRanges,
+        pagesUsed: calls,
+        ...(amenities && { amenities }),
+      };
     const selected = new Set<string>();
     const length = Math.max(
       0,
@@ -161,6 +186,7 @@ export class CandidateGenerator {
       ),
       priceRanges,
       pagesUsed: calls,
+      ...(amenities && { amenities }),
     };
   }
 }

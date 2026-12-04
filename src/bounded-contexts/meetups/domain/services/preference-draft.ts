@@ -1,3 +1,7 @@
+import {
+  isMeetupTravelMode,
+  type MeetupTravelMode,
+} from '../value-objects/travel-mode';
 import { MAX_TRAVEL_SECONDS } from '../value-objects/travel-limit';
 import type { PreferenceLevel } from '../aggregates/meetup.aggregate';
 
@@ -11,6 +15,7 @@ export type Clarification =
   | 'budget'
   | 'budget_scope'
   | 'travel_limit'
+  | 'travel_mode'
   | 'unsupported';
 export type TravelLimitAction = 'keep' | 'set' | 'clear';
 export type BudgetAction = 'keep' | 'set' | 'clear' | 'clarify';
@@ -27,6 +32,11 @@ export interface PreferenceExtraction {
     seconds: number | null;
     evidence: string;
   };
+  travelMode?: {
+    action: 'keep' | 'set' | 'clear';
+    mode: MeetupTravelMode | null;
+    evidence: string;
+  };
   clarification: Clarification;
   transcript: string | null;
 }
@@ -37,6 +47,8 @@ export interface PreferenceDraftState {
   budgetAction: 'keep' | 'set' | 'clear';
   maxTravelSeconds?: number | null;
   travelLimitAction?: TravelLimitAction;
+  travelMode?: MeetupTravelMode | null;
+  travelModeAction?: 'keep' | 'set' | 'clear';
   pendingBudgetQuestion: 'none' | 'budget' | 'budget_scope';
   hasChanges: boolean;
   question: Clarification;
@@ -122,6 +134,7 @@ export function validatePreferenceExtraction(
     'clarification',
     'transcript',
     ...('travelLimit' in data ? ['travelLimit'] : []),
+    ...('travelMode' in data ? ['travelMode'] : []),
   ]);
   if (
     !Array.isArray(data.preferences) ||
@@ -133,6 +146,7 @@ export function validatePreferenceExtraction(
       'budget',
       'budget_scope',
       'travel_limit',
+      'travel_mode',
       'unsupported',
     ].includes(data.clarification)
   )
@@ -198,6 +212,29 @@ export function validatePreferenceExtraction(
       ) {
         fail();
       }
+    }
+  }
+  if (data.clarification === 'travel_mode' && !('travelMode' in data)) fail();
+  if ('travelMode' in data) {
+    const vehicle = object(data.travelMode);
+    exact(vehicle, ['action', 'mode', 'evidence']);
+    switch (vehicle.action) {
+      case 'keep':
+        if (vehicle.mode !== null || vehicle.evidence !== '') fail();
+        break;
+      case 'set':
+      case 'clear':
+        if (
+          !evidence(vehicle.evidence) ||
+          data.clarification === 'travel_mode' ||
+          (vehicle.action === 'set'
+            ? !isMeetupTravelMode(vehicle.mode)
+            : vehicle.mode !== null)
+        )
+          fail();
+        break;
+      default:
+        fail();
     }
   }
   const budget = object(data.budget);
@@ -310,6 +347,12 @@ export function applyPreferenceExtraction(
     next.travelLimitAction = travel.action;
     next.hasChanges = true;
   }
+  const vehicle = extraction.travelMode;
+  if (vehicle && vehicle.action !== 'keep') {
+    next.travelMode = vehicle.mode;
+    next.travelModeAction = vehicle.action;
+    next.hasChanges = true;
+  }
   next.question =
     extraction.clarification === 'unsupported'
       ? 'unsupported'
@@ -327,6 +370,8 @@ export const PREFERENCE_QUESTIONS: Record<Clarification, string> = {
     'Bạn muốn chi tối đa bao nhiêu VND cho riêng mình? Bạn cũng có thể bỏ qua ngân sách.',
   budget_scope:
     'Bạn cho biết mức chi tối đa của riêng mình bằng VND nhé, thay vì tổng tiền của nhóm.',
+  travel_mode:
+    'Bạn dự định đi xe máy hay ô tô? Bạn có thể bỏ qua nếu chưa chọn.',
   travel_limit: 'Bạn muốn đặt tối đa bao nhiêu phút di chuyển một chiều?',
   unsupported:
     'Yêu cầu này chưa có trường tương ứng. Bạn có thể chọn các sở thích được hỗ trợ bên dưới.',

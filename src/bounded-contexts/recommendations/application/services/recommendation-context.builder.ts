@@ -1,3 +1,4 @@
+import type { TravelMode } from '../ports/route-matrix.port';
 import { recommendationPreferenceFingerprint } from '../../../meetups/application/public/meetup-preference-reader';
 import { calculateAverageSearchCenter } from '../../domain/group-search-center';
 import { RecommendationError } from '../../domain/recommendation.error';
@@ -11,7 +12,7 @@ export interface RecommendationMemberContext {
   maxTravelSeconds?: number | null;
   latitude: number;
   longitude: number;
-  travelMode: 'TWO_WHEELER';
+  travelMode: TravelMode;
   preferences: Array<{
     tagCode: string;
     level: 'high' | 'normal' | 'avoid';
@@ -114,6 +115,7 @@ export class RecommendationContextBuilder {
           tags: value.tags.map((tag) => ({ ...tag })),
           budgetVnd: value.budgetVnd,
           maxTravelSeconds: value.maxTravelSeconds,
+          travelMode: value.travelMode,
         },
       ]),
     );
@@ -131,8 +133,9 @@ export class RecommendationContextBuilder {
                 participantId: member.participantId,
                 latitude: location.latitude,
                 longitude: location.longitude,
-                // Q20 has no persisted/member API source yet; do not infer it.
-                travelMode: 'TWO_WHEELER' as const,
+                travelMode:
+                  preferencesByParticipant.get(member.participantId)
+                    ?.travelMode ?? 'TWO_WHEELER',
                 preferences:
                   preferencesByParticipant.get(member.participantId)?.tags ??
                   [],
@@ -184,10 +187,12 @@ export class RecommendationContextBuilder {
       scheduledAt: scheduledAt.toISOString(),
       members,
       roundPreferenceSnapshot: effectivePreferences.map(
-        ({ participantId, tags, maxTravelSeconds }) => ({
+        ({ participantId, tags, maxTravelSeconds, travelMode }) => ({
           participantId,
           tags,
           maxTravelSeconds,
+          declaredTravelMode: travelMode ?? null,
+          effectiveTravelMode: travelMode ?? 'TWO_WHEELER',
         }),
       ),
       preferenceFingerprint: this.preferences

@@ -1,3 +1,4 @@
+import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
 import type {
   PreferenceLevel,
   PreferenceSource,
@@ -16,6 +17,7 @@ export interface ResolvedParticipantPreference {
   userId: string;
   budgetVnd: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   hasExplicitMeetupPreference: boolean;
   tags: ResolvedTagPreference[];
 }

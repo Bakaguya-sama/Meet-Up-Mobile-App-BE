@@ -10,6 +10,10 @@ export interface WeatherEvidence {
   severity?: number;
   provider: string;
   observedAt?: string;
+  forecastWindow?: { startsAt: string; endsAt: string };
+  precipitationProbability?: number;
+  precipitationMm?: number;
+  rainWarning?: 'POSSIBLE_RAIN';
 }
 
 export type RecommendationRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
@@ -43,12 +47,16 @@ export interface RecommendationRun {
   preferenceRound?: number | null;
   roundPreferenceSnapshot?: {
     membershipKey: string;
+    expectedAttendeeCount?: number;
+    placeSuitabilityVersion?: string;
     travelShadowVersion?: string;
     searchRadius?: RecommendationSearchRadius;
     retrievalPlan?: { groups: string[]; types: string[]; fallback: boolean };
     preferences: Array<{
       participantId: string;
       maxTravelSeconds?: number | null;
+      declaredTravelMode?: 'TWO_WHEELER' | 'DRIVE' | null;
+      effectiveTravelMode?: 'TWO_WHEELER' | 'DRIVE';
       tags: Array<{ tagCode: string; level: string; source: string }>;
     }>;
   } | null;
@@ -237,11 +245,19 @@ export interface RecommendationPublicResult {
   scheduledOpeningStatus: ScheduledOpeningStatus | null;
   closingEvidence: ClosingEvidence | null;
   explanation: RecommendationExplanation;
+  weatherWarning?: {
+    code: 'POSSIBLE_RAIN';
+    forecastWindow: { startsAt: string; endsAt: string };
+  };
 }
 
 export interface RecommendationPublicView extends Omit<
   RecommendationRunResult,
-  'candidates' | 'memberFeatures' | 'places'
+  | 'candidates'
+  | 'memberFeatures'
+  | 'places'
+  | 'preferenceFingerprint'
+  | 'roundPreferenceSnapshot'
 > {
   contextStatus: RecommendationContextStatus;
   results: RecommendationPublicResult[];

@@ -33,6 +33,7 @@ export class GetMeetupPreferencesSummaryQuery {
           participantId: p.id,
           userId: p.userId,
           budgetVnd: p.budgetVnd ?? null,
+          ...(p.travelMode != null ? { travelMode: p.travelMode } : {}),
           ...(p.maxTravelSeconds != null
             ? { maxTravelSeconds: p.maxTravelSeconds }
             : {}),

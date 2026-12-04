@@ -92,12 +92,12 @@ describe('RouteMatrixService', () => {
     });
   });
 
-  it('discards all traffic-aware results and retries the whole matrix unaware', async () => {
+  it('discards all traffic-aware results and retries both travel modes unaware', async () => {
     const calls: string[] = [];
     const provider: RouteMatrixPort = {
       calculateBatch: (input) => {
         calls.push(
-          `${input.routingPreference}:${input.origins.map((origin) => origin.participantId).join(',')}`,
+          `${input.routingPreference}:${input.travelMode}:${input.origins.map((origin) => origin.participantId).join(',')}`,
         );
         if (
           input.routingPreference === 'TRAFFIC_AWARE' &&
@@ -124,7 +124,14 @@ describe('RouteMatrixService', () => {
       provider,
       new RouteBatchPlanner(1),
       'TRAFFIC_AWARE',
-    ).calculate(origins, destinations, 2);
+    ).calculate(
+      [
+        { ...origins[0], travelMode: 'TWO_WHEELER' },
+        { ...origins[1], travelMode: 'DRIVE' },
+      ],
+      destinations,
+      2,
+    );
     expect(result.effectiveRoutingPreference).toBe('TRAFFIC_UNAWARE');
     expect(result.warnings).toContain('TRAFFIC_DATA_UNAVAILABLE');
     expect(
@@ -135,6 +142,12 @@ describe('RouteMatrixService', () => {
     expect(
       calls.filter((call) => call.startsWith('TRAFFIC_UNAWARE')),
     ).toHaveLength(4);
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        'TRAFFIC_UNAWARE:DRIVE:p2',
+        'TRAFFIC_UNAWARE:TWO_WHEELER:p1',
+      ]),
+    );
   });
 
   it('rechecks the whole current radius after traffic fallback and reuses only the new policy', async () => {

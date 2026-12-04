@@ -1,3 +1,4 @@
+import type { PlaceAmenities } from '../../domain/place-amenities';
 import type { PlacePriceRange } from '../../domain/place-price-range';
 import type { ProviderAccounting } from '../services/provider-accounting';
 import type { NormalizedOpeningHours } from '../../domain/opening-hours';
@@ -23,6 +24,7 @@ export interface PlaceCandidate {
   categories: string[];
   primaryType?: string;
   priceRange?: PlacePriceRange | null;
+  amenities?: PlaceAmenities;
   latitude: number;
   longitude: number;
   formattedAddress?: string;
@@ -48,6 +50,7 @@ export interface PlaceSearchInput {
   pageToken?: string;
   includePrimaryType?: boolean;
   includePriceRange?: boolean;
+  amenityProfile?: 'groups' | 'parking';
 }
 
 export interface PlaceSearchPage {

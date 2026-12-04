@@ -1,3 +1,4 @@
+import { OpenMeteoWeatherAdapter } from './infrastructure/adapters/open-meteo-weather.adapter';
 import type { ProviderBudgetPolicy } from './application/services/provider-accounting';
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -390,8 +391,12 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           config.get<'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE'>(
             'routes.routingPreference',
           ) ?? 'TRAFFIC_UNAWARE',
-          'OFF',
-          undefined,
+          config.get<boolean>('recommendationWeatherWarnings')
+            ? 'WARN_ONLY'
+            : 'OFF',
+          config.get<boolean>('recommendationWeatherWarnings')
+            ? new OpenMeteoWeatherAdapter()
+            : undefined,
           memberships,
           observability,
           rounds,
@@ -400,6 +405,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
             undefined,
           config.get<boolean>('recommendationE1.travelShadow') === true,
           config.get<RecommendationSearchPolicy>('recommendationSearchPolicy'),
+          config.get<boolean>('recommendationPlaceSuitability') === true,
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,

@@ -1,3 +1,4 @@
+import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
 import type {
   MeetupState,
   ParticipantState,
@@ -21,6 +22,7 @@ export interface MeetupMemberPreferenceResponseDto {
   userId: string;
   budgetVnd: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   hasExplicitMeetupPreference: boolean;
   tags: MeetupMemberPreferenceTagDto[];
 }
@@ -30,6 +32,7 @@ export interface ParticipantPreferenceSummaryItemDto {
   userId: string;
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   status: ParticipantStatus;
   hasExplicitMeetupPreference?: boolean;
   source?: PreferenceSource;
@@ -90,6 +93,7 @@ function toParticipant(state: ParticipantState, actorId: string) {
     ...(state.userId.toLowerCase() === actorId
       ? {
           budgetVnd: state.budgetVnd ?? null,
+          ...(state.travelMode != null ? { travelMode: state.travelMode } : {}),
           ...(state.maxTravelSeconds != null
             ? { maxTravelSeconds: state.maxTravelSeconds }
             : {}),

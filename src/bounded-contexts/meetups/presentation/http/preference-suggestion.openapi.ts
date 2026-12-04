@@ -1,3 +1,4 @@
+import { meetupTravelModeSchema } from './meetups.openapi';
 import type { ApiResponseSchemaHost } from '@nestjs/swagger';
 import { setMeetupPreferencesBodySchema } from './meetups.openapi';
 
@@ -99,6 +100,8 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
       nullable: true,
     },
     travelLimitAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
+    travelMode: meetupTravelModeSchema,
+    travelModeAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
     clarification: {
       type: 'string',
       enum: [
@@ -107,6 +110,7 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
         'budget',
         'budget_scope',
         'travel_limit',
+        'travel_mode',
         'unsupported',
       ],
     },

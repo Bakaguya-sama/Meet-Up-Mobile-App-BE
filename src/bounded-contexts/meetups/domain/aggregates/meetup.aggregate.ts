@@ -1,3 +1,7 @@
+import {
+  isMeetupTravelMode,
+  type MeetupTravelMode,
+} from '../value-objects/travel-mode';
 import { MAX_TRAVEL_SECONDS } from '../value-objects/travel-limit';
 import { randomUUID } from 'node:crypto';
 import { MeetupError } from '../errors/meetup.error';
@@ -40,6 +44,7 @@ export interface ParticipantState {
   leftAt: Date | null;
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   latestPreferenceConfirmationId?: string;
   preferences?: ParticipantPreferenceState[];
 }
@@ -349,6 +354,7 @@ export class Meetup {
         leftAt: null,
         budgetVnd: previous?.budgetVnd ?? null,
         maxTravelSeconds: previous?.maxTravelSeconds ?? null,
+        travelMode: previous?.travelMode ?? null,
       };
       if (previous) Object.assign(previous, participant);
       else this.state.participants.push(participant);
@@ -605,6 +611,7 @@ export class Meetup {
     budgetVnd: number | null | undefined,
     now: Date,
     maxTravelSeconds?: number | null,
+    travelMode?: MeetupTravelMode | null,
   ): void {
     this.assertVisible(actorId);
     this.assertPreferenceCollectionOpen();
@@ -644,6 +651,9 @@ export class Meetup {
         'Travel limit is outside the configured range',
       );
     }
+    if (travelMode != null && !isMeetupTravelMode(travelMode))
+      throw new MeetupError('INVALID_INPUT', 'Unsupported travel mode');
+    if (travelMode !== undefined) participant.travelMode = travelMode;
     if (maxTravelSeconds !== undefined)
       participant.maxTravelSeconds = maxTravelSeconds;
     if (budgetVnd !== undefined) participant.budgetVnd = budgetVnd;

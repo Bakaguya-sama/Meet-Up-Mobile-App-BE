@@ -15,6 +15,7 @@ export interface OfflineDatasetRow {
   featureSchemaVersion: string;
   rankingStrategy: string;
   groupSize: number;
+  expectedAttendeeCount?: number | null;
   category: string | null;
   impressionRank: number;
   originalRank: number | null;
@@ -74,6 +75,7 @@ export interface OfflineEvaluationSource {
 }
 
 export interface OfflineSourceRun {
+  expectedAttendeeCount?: number;
   id: string;
   requestedAt: Date;
   algorithmVersion: string;

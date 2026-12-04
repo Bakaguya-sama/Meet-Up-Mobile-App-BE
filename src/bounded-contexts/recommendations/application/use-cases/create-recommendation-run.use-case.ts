@@ -52,6 +52,18 @@ import {
   PLACE_PRICE_RANGE_REQUEST_VERSION,
   PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
 } from '../ports/place-search.port';
+import {
+  DISPLAYED_WEATHER_VERSION,
+  forecastDisplayedPlaces,
+} from '../services/displayed-place-weather';
+import {
+  PLACE_SUITABILITY_VERSION,
+  measurePlaceSuitabilityShadow,
+} from '../services/place-suitability-shadow';
+import {
+  mergePlaceAmenities,
+  type PlaceAmenities,
+} from '../../domain/place-amenities';
 import { measureBudgetShadow, validBudgetVnd } from '../services/budget-shadow';
 import { RecommendationRunFreshnessGuard } from '../public/recommendation-run-freshness.guard';
 import type { RecommendationRunResult } from '../../domain/recommendation-run';
@@ -105,6 +117,7 @@ export class CreateRecommendationRunUseCase {
     private readonly providerPolicy?: ProviderBudgetPolicy,
     private readonly travelShadowEnabled = false,
     private readonly searchPolicy: RecommendationSearchPolicy = 'medoid-fixed',
+    private readonly placeSuitabilityEnabled = false,
   ) {}
 
   async execute(
@@ -177,6 +190,10 @@ export class CreateRecommendationRunUseCase {
           membershipKey && context.roundPreferenceSnapshot
             ? {
                 membershipKey,
+                expectedAttendeeCount: context.acceptedMemberCount,
+                ...(this.placeSuitabilityEnabled && {
+                  placeSuitabilityVersion: PLACE_SUITABILITY_VERSION,
+                }),
                 ...(searchRadius && { searchRadius }),
                 preferences: context.roundPreferenceSnapshot,
                 ...(this.travelShadowEnabled && {
@@ -217,7 +234,10 @@ export class CreateRecommendationRunUseCase {
         routingPreferenceEffective: this.routingPreference,
         weatherPolicyRequested: this.weatherPolicy,
         weatherPolicyEffective: this.weatherPolicy,
-        weatherPolicyVersion: WEATHER_POLICY_VERSION,
+        weatherPolicyVersion:
+          this.weatherPolicy === 'WARN_ONLY'
+            ? DISPLAYED_WEATHER_VERSION
+            : WEATHER_POLICY_VERSION,
         closingPolicyVersion: this.config.closingPolicy.version,
         requestedAt,
         scheduledAtSnapshot: scheduledAt,
@@ -392,6 +412,7 @@ export class CreateRecommendationRunUseCase {
       );
       const raw: RawCandidate[] = [];
       const priceRanges = new Map<string, PlacePriceObservation>();
+      const amenities = new Map<string, PlaceAmenities>();
       const forecasts = new Map<
         string,
         ReturnType<WeatherContextPort['forecast']>
@@ -448,12 +469,13 @@ export class CreateRecommendationRunUseCase {
         const weatherPolicy = await applyWeatherPolicy(
           closingCandidates,
           scheduledAt,
-          this.weatherPolicy,
+          this.weatherPolicy === 'WARN_ONLY' ? 'OFF' : this.weatherPolicy,
           weather,
         );
         const eligible = weatherPolicy.candidates;
         if (
-          weatherPolicy.effectivePolicy !== this.weatherPolicy ||
+          (this.weatherPolicy === 'FILTER_OUTDOOR' &&
+            weatherPolicy.effectivePolicy !== this.weatherPolicy) ||
           weatherPolicy.warnings.includes('WEATHER_FILTER_RELAXED')
         ) {
           if (!measurement.fallbacks.includes('weather'))
@@ -590,6 +612,7 @@ export class CreateRecommendationRunUseCase {
               radiusMeters,
               jobs,
               collectPriceRange,
+              ...(this.placeSuitabilityEnabled && { collectAmenities: true }),
               ...(adaptiveSearch && { radiusSearch: { pageBudget } }),
             },
             accounting,
@@ -601,6 +624,12 @@ export class CreateRecommendationRunUseCase {
               key,
               mergePlacePriceObservation(priceRanges.get(key), observation),
             );
+          if (page.amenities)
+            for (const [key, evidence] of page.amenities)
+              amenities.set(
+                key,
+                mergePlaceAmenities(amenities.get(key), evidence),
+              );
           selected = await filterCandidatesAtRadius(radiusMeters);
           routeOutcome = await findRoutesForEligibleCandidates(
             selected.eligible,
@@ -708,6 +737,32 @@ export class CreateRecommendationRunUseCase {
           ),
         });
       }
+      if (this.placeSuitabilityEnabled) {
+        measurement.placeSuitabilityShadow = measurePlaceSuitabilityShadow({
+          candidates: eligible,
+          amenities,
+          scheduledAt,
+          expectedAttendeeCount: context.acceptedMemberCount,
+          features,
+          strategy: run.rankingStrategy,
+          effectiveK: routeOutcome.effectiveK,
+          seed,
+          baseline: ranking,
+          ranker: this.ranker!,
+        });
+      }
+      const displayedWeather =
+        this.weatherPolicy === 'WARN_ONLY'
+          ? await forecastDisplayedPlaces(
+              ranking
+                .slice(0, routeOutcome.effectiveK)
+                .map((item) => eligibleByKey.get(item.canonicalCandidateKey)!),
+              scheduledAt,
+              this.weather,
+              Math.min(1500, Math.max(0, accounting?.remaining() ?? Infinity)),
+            )
+          : undefined;
+      if (displayedWeather) measurement.weather = displayedWeather.measurement;
       const rankByKey = new Map(
         ranking.map((value) => [value.canonicalCandidateKey, value]),
       );
@@ -717,6 +772,11 @@ export class CreateRecommendationRunUseCase {
           ...routeOutcome.warnings,
           ...openingPolicy.warnings,
           ...weatherPolicy.warnings,
+          ...(displayedWeather &&
+          displayedWeather.measurement.available <
+            displayedWeather.measurement.locations
+            ? ['WEATHER_DATA_UNAVAILABLE']
+            : []),
           ...eligible
             .filter(
               (candidate) =>
@@ -763,9 +823,13 @@ export class CreateRecommendationRunUseCase {
             openingEvidence: candidate.openingEvidence
               ? structuredClone(candidate.openingEvidence)
               : null,
-            weatherEvidence: candidate.weatherEvidence
-              ? structuredClone(candidate.weatherEvidence)
-              : null,
+            weatherEvidence:
+              displayedWeather?.forecasts.get(
+                candidate.canonicalCandidateKey,
+              ) ??
+              (candidate.weatherEvidence
+                ? structuredClone(candidate.weatherEvidence)
+                : null),
             closingEvidence: candidate.closingEvidence
               ? structuredClone(candidate.closingEvidence)
               : null,
@@ -819,9 +883,11 @@ export class CreateRecommendationRunUseCase {
           openingEvidence: candidate.openingEvidence
             ? structuredClone(candidate.openingEvidence)
             : null,
-          weatherEvidence: candidate.weatherEvidence
-            ? structuredClone(candidate.weatherEvidence)
-            : null,
+          weatherEvidence:
+            displayedWeather?.forecasts.get(candidate.canonicalCandidateKey) ??
+            (candidate.weatherEvidence
+              ? structuredClone(candidate.weatherEvidence)
+              : null),
           closingEvidence: candidate.closingEvidence
             ? structuredClone(candidate.closingEvidence)
             : null,
@@ -881,7 +947,10 @@ export class CreateRecommendationRunUseCase {
         routeBatchCount: routeOutcome.batchCount,
         routeElementCount: routeOutcome.elementCount,
         routingPreferenceEffective: routeOutcome.effectiveRoutingPreference,
-        weatherPolicyEffective: weatherPolicy.effectivePolicy,
+        weatherPolicyEffective:
+          displayedWeather && this.weather
+            ? ('WARN_ONLY' as const)
+            : weatherPolicy.effectivePolicy,
         readyEventId: randomUUID(),
       };
       startStage('persist');

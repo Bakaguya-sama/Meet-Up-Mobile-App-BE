@@ -22,6 +22,7 @@ type PlaceRequestProfile =
 export type ProviderRequestProfile =
   | PlaceRequestProfile
   | `${PlaceRequestProfile}-price-range`
+  | `${PlaceRequestProfile | `${PlaceRequestProfile}-price-range`}-amenities-${'groups' | 'parking'}`
   | 'routes-drive-unaware'
   | 'routes-drive-aware'
   | 'routes-two-wheeler-unaware'
@@ -156,7 +157,7 @@ export class ProviderAccounting {
     };
   }
 
-  private remaining(): number {
+  remaining(): number {
     return this.policy
       ? this.policy.deadlineMs - (this.now() - this.startedAt)
       : Infinity;

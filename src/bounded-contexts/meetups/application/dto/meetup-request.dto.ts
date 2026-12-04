@@ -1,3 +1,7 @@
+import {
+  MEETUP_TRAVEL_MODES,
+  type MeetupTravelMode,
+} from '../../domain/value-objects/travel-mode';
 import { MAX_TRAVEL_SECONDS } from '../../domain/value-objects/travel-limit';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -155,6 +159,10 @@ export class SetMeetupPreferencesRequest {
   @Min(1)
   @Max(MAX_TRAVEL_SECONDS)
   maxTravelSeconds?: number | null;
+
+  @ValidateIf((_, value: unknown) => value != null)
+  @IsIn(MEETUP_TRAVEL_MODES)
+  travelMode?: MeetupTravelMode | null;
 
   @ValidateIf((_, value: unknown) => value !== undefined)
   @Transform(({ value }: { value: unknown }) =>

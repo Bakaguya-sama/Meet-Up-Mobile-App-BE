@@ -5,6 +5,13 @@ type SchemaObject = ApiResponseSchemaHost['schema'];
 const uuid: SchemaObject = { type: 'string', format: 'uuid' };
 const date: SchemaObject = { type: 'string', format: 'date-time' };
 const nullableDate: SchemaObject = { ...date, nullable: true };
+export const meetupTravelModeSchema: SchemaObject = {
+  type: 'string',
+  enum: ['TWO_WHEELER', 'DRIVE'],
+  nullable: true,
+  description:
+    'Actor-only declared mode. Omit in PUT to keep; null clears. Routing defaults to TWO_WHEELER.',
+};
 const meetupTravelLimitSchema = {
   type: 'integer' as const,
   minimum: 1,
@@ -149,6 +156,7 @@ export const meetupDetailSchema: SchemaObject = {
           joinedAt: nullableDate,
           leftAt: nullableDate,
           maxTravelSeconds: meetupTravelLimitSchema,
+          travelMode: meetupTravelModeSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,
@@ -223,6 +231,7 @@ export const setMeetupPreferencesBodySchema: SchemaObject = {
   additionalProperties: false,
   properties: {
     maxTravelSeconds: meetupTravelLimitSchema,
+    travelMode: meetupTravelModeSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -275,6 +284,7 @@ export const meetupMemberPreferenceSchema: SchemaObject = {
     participantId: uuid,
     userId: uuid,
     maxTravelSeconds: meetupTravelLimitSchema,
+    travelMode: meetupTravelModeSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -302,6 +312,7 @@ export const meetupPreferencesSummarySchema: SchemaObject = {
           participantId: uuid,
           userId: uuid,
           maxTravelSeconds: meetupTravelLimitSchema,
+          travelMode: meetupTravelModeSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,

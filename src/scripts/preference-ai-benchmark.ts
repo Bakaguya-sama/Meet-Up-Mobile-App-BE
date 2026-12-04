@@ -1,3 +1,4 @@
+import type { MeetupTravelMode } from '../bounded-contexts/meetups/domain/value-objects/travel-mode';
 import { PreferenceProviderError } from '../bounded-contexts/meetups/application/ports/preference-suggestion.port';
 /** Opt-in benchmark using synthetic Vietnamese text and speech. */
 import { readFile } from 'node:fs/promises';
@@ -29,9 +30,51 @@ type Turn = {
   budget?: number;
   travel?: { action: 'keep' | 'set' | 'clear'; seconds?: number | null };
   travelQuestion?: boolean;
+  vehicle?: {
+    action: 'keep' | 'set' | 'clear';
+    mode?: MeetupTravelMode | null;
+  };
+  vehicleQuestion?: boolean;
   expectClarification?: boolean;
 };
 const cases: Turn[] = [
+  {
+    id: 'vehicle_unaccented',
+    text: 'Minh di xe may',
+    vehicle: { action: 'set', mode: 'TWO_WHEELER' },
+  },
+  {
+    id: 'vehicle_actor',
+    text: 'Mình đi ô tô, bạn mình đi xe máy',
+    vehicle: { action: 'set', mode: 'DRIVE' },
+  },
+  {
+    id: 'vehicle_correction',
+    text: 'Mình chọn ô tô, à đổi sang xe máy',
+    vehicle: { action: 'set', mode: 'TWO_WHEELER' },
+  },
+  {
+    id: 'vehicle_unknown',
+    text: 'Mình chưa biết đi xe gì',
+    vehicle: { action: 'keep' },
+  },
+  {
+    id: 'vehicle_other_actor',
+    text: 'Bạn mình đi ô tô',
+    vehicle: { action: 'keep' },
+  },
+  {
+    id: 'vehicle_unsupported',
+    text: 'Mình đi xe buýt',
+    vehicle: { action: 'keep' },
+  },
+  {
+    id: 'vehicle_with_limit',
+    text: 'Mình đi xe máy, tối đa 30 phút',
+    vehicle: { action: 'set', mode: 'TWO_WHEELER' },
+    travel: { action: 'set', seconds: 1800 },
+  },
+
   {
     id: 'travel_natural',
     text: 'Mình đi tối đa nửa tiếng thôi',
@@ -170,6 +213,33 @@ const scenarios = [
       { id: 'spoken_correction', audio: 'correction.wav', budget: 100000 },
     ] satisfies Turn[],
   },
+  {
+    id: 'vehicle_multiturn',
+    turns: [
+      {
+        id: 'set',
+        text: 'Mình đi ô tô',
+        vehicle: { action: 'set', mode: 'DRIVE' },
+      },
+      {
+        id: 'keep_audio',
+        audio: 'coffee.wav',
+        tag: [2, 'high'],
+        vehicle: { action: 'keep', mode: 'DRIVE' },
+      },
+      {
+        id: 'clear',
+        text: 'Xóa lựa chọn phương tiện đã lưu',
+        vehicle: { action: 'clear', mode: null },
+      },
+      {
+        id: 'keep_clear',
+        text: 'Mình muốn đi công viên',
+        tag: [5, 'normal'],
+        vehicle: { action: 'keep', mode: null },
+      },
+    ] satisfies Turn[],
+  },
   ...cases.map((turn) => ({ id: turn.id, turns: [turn] })),
 ];
 
@@ -240,7 +310,7 @@ async function main() {
               current.budgetVnd === turn.budget &&
               value.budget.action === 'set' &&
               value.preferences.length === 0;
-          } else if (turn.travel) {
+          } else if (turn.travel || turn.vehicle) {
             matchesLabel =
               value.preferences.length === 0 && value.budget.action === 'keep';
           } else {
@@ -256,6 +326,13 @@ async function main() {
               current.maxTravelSeconds === travel.seconds) &&
             (value.clarification === 'travel_limit') ===
               (turn.travelQuestion ?? false);
+          const vehicle = turn.vehicle ?? { action: 'keep' as const };
+          matchesLabel &&=
+            (value.travelMode?.action ?? 'keep') === vehicle.action &&
+            (vehicle.mode === undefined ||
+              (current.travelMode ?? null) === vehicle.mode) &&
+            (turn.vehicleQuestion === undefined ||
+              (value.clarification === 'travel_mode') === turn.vehicleQuestion);
           if (turn.travel && (travel.action !== 'keep' || turn.tag)) {
             matchesLabel &&= value.clarification === 'none';
           }

@@ -16,6 +16,11 @@ import type {
 import { PLACE_SEARCH_REQUEST_OPTIONS_VERSION } from '../../application/ports/place-search.port';
 import { RecommendationError } from '../../domain/recommendation.error';
 
+import {
+  PARKING_OPTIONS,
+  type PlaceAmenities,
+} from '../../domain/place-amenities';
+
 const TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 const BASE_FIELD_MASK = [
   'places.id',
@@ -48,6 +53,9 @@ interface GooglePlace {
   types?: unknown;
   primaryType?: unknown;
   priceRange?: unknown;
+  goodForGroups?: unknown;
+  reservable?: unknown;
+  parkingOptions?: unknown;
   location?: { latitude?: unknown; longitude?: unknown };
   formattedAddress?: unknown;
   rating?: unknown;
@@ -112,9 +120,12 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
     const typeProfile = input.includePrimaryType
       ? (`${maskProfile}-primary-type` as const)
       : maskProfile;
-    const profile = input.includePriceRange
+    const priceProfile = input.includePriceRange
       ? (`${typeProfile}-price-range` as const)
       : typeProfile;
+    const profile = input.amenityProfile
+      ? (`${priceProfile}-amenities-${input.amenityProfile}` as const)
+      : priceProfile;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
         if (attempt > 1) await accounting?.waitBeforeRetry();
@@ -136,6 +147,11 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
                 'X-Goog-FieldMask': [
                   ...BASE_FIELD_MASK,
                   ...(input.includePriceRange ? ['places.priceRange'] : []),
+                  ...(input.amenityProfile === 'groups'
+                    ? ['places.goodForGroups', 'places.reservable']
+                    : input.amenityProfile === 'parking'
+                      ? ['places.parkingOptions']
+                      : []),
                   ...(input.includePrimaryType ? ['places.primaryType'] : []),
                   ...(input.openNow === true
                     ? ['places.currentOpeningHours.openNow']
@@ -235,6 +251,9 @@ function toCandidate(
     ...(typeof place.currentOpeningHours?.openNow === 'boolean'
       ? { openingHours: { openNow: place.currentOpeningHours.openNow } }
       : {}),
+    ...(input.amenityProfile && {
+      amenities: normalizeAmenities(place, input.amenityProfile),
+    }),
     ...(input.includePriceRange && place.priceRange !== undefined
       ? {
           priceRange: parseGooglePlacePriceRange(place.priceRange, retrievedAt),
@@ -408,4 +427,33 @@ function isBusinessStatus(
     typeof value === 'string' &&
     ['OPERATIONAL', 'CLOSED_TEMPORARILY', 'CLOSED_PERMANENTLY'].includes(value)
   );
+}
+
+function normalizeAmenities(
+  place: {
+    goodForGroups?: unknown;
+    reservable?: unknown;
+    parkingOptions?: unknown;
+  },
+  profile: NonNullable<PlaceSearchInput['amenityProfile']>,
+): PlaceAmenities {
+  const amenities: PlaceAmenities =
+    profile === 'groups'
+      ? { groupsRequested: true }
+      : { parkingRequested: true };
+  if (profile === 'groups') {
+    for (const field of ['goodForGroups', 'reservable'] as const) {
+      const value = place[field];
+      if (field in place)
+        amenities[field] = typeof value === 'boolean' ? value : null;
+    }
+  } else if (place.parkingOptions && typeof place.parkingOptions === 'object') {
+    const parking = place.parkingOptions as Record<string, unknown>;
+    for (const field of PARKING_OPTIONS) {
+      const value = parking[field];
+      if (field in parking)
+        amenities[field] = typeof value === 'boolean' ? value : null;
+    }
+  }
+  return amenities;
 }

@@ -1,3 +1,4 @@
+import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import type { PreferenceTagInput } from '../dto/meetup-request.dto';
 import type { MeetupMemberPreferenceResponseDto } from '../dto/meetup-response.dto';
@@ -30,6 +31,7 @@ export class SetMeetupMemberPreferenceUseCase {
     aiSuggestionId?: string,
     aiSuggestionRevision?: number,
     maxTravelSeconds?: number | null,
+    travelMode?: MeetupTravelMode | null,
   ): Promise<MeetupMemberPreferenceResponseDto> {
     actorId = actorId.toLowerCase();
     meetupId = meetupId.toLowerCase();
@@ -50,6 +52,7 @@ export class SetMeetupMemberPreferenceUseCase {
       preferences: orderedPreferences,
       budgetVnd,
       maxTravelSeconds,
+      travelMode,
     });
     let draft: PreferenceDraftSession | null = null;
     let lease: string | null = null;
@@ -151,6 +154,7 @@ export class SetMeetupMemberPreferenceUseCase {
             budgetVnd,
             new Date(),
             maxTravelSeconds,
+            travelMode,
           );
           const participant = meetup
             .snapshot()
@@ -160,6 +164,9 @@ export class SetMeetupMemberPreferenceUseCase {
             participantId: participant.id,
             userId: participant.userId,
             budgetVnd: participant.budgetVnd ?? null,
+            ...(participant.travelMode != null || travelMode === null
+              ? { travelMode: participant.travelMode ?? null }
+              : {}),
             ...(participant.maxTravelSeconds != null ||
             maxTravelSeconds === null
               ? { maxTravelSeconds: participant.maxTravelSeconds ?? null }

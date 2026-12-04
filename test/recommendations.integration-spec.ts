@@ -1,3 +1,4 @@
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
 import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
 import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
@@ -119,6 +120,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         AddMeetupTravelLimit1792360000000,
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
         AddRecommendationTrafficWeatherContext1792160000000,
@@ -163,6 +165,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         'weather_evidence',
       ]),
     );
+    await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags
     await db.undoLastMigration(); // travel limit
@@ -274,6 +277,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
   it('preserves pre-round meetup and recommendation rows across down/up', async () => {
     const historical = run({ preferenceFingerprint: 'a'.repeat(64) });
     await repository.create(historical);
+    await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags
     await db.undoLastMigration(); // travel limit

@@ -59,6 +59,14 @@ export function presentForViewer(
           ? structuredClone(place.closingEvidence)
           : null,
         explanation: publicExplanation(place.explanation),
+        ...(place.weatherEvidence?.availability === 'AVAILABLE' &&
+          place.weatherEvidence.rainWarning &&
+          place.weatherEvidence.forecastWindow && {
+            weatherWarning: {
+              code: place.weatherEvidence.rainWarning,
+              forecastWindow: { ...place.weatherEvidence.forecastWindow },
+            },
+          }),
       };
     });
 

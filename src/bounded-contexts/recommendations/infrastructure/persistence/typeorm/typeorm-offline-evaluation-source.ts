@@ -88,6 +88,7 @@ export class TypeOrmOfflineEvaluationSource implements OfflineEvaluationSource {
       configVersion: run.configVersion,
       featureSchemaVersion: run.featureSchemaVersion,
       rankingStrategy: run.rankingStrategy,
+      expectedAttendeeCount: run.roundPreferenceSnapshot?.expectedAttendeeCount,
       randomSeed: run.randomSeed,
       effectiveK: run.effectiveK,
       routeElementCount: run.routeElementCount,

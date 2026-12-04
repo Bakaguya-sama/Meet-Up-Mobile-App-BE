@@ -1,3 +1,4 @@
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
 import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
 import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
@@ -146,6 +147,7 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         AddMeetupTravelLimit1792360000000,
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
         CreateRecommendationResults1792110000000,
         AddRecommendationTrafficWeatherContext1792160000000,
         AddRecommendationStaticDurationMetric1792170000000,

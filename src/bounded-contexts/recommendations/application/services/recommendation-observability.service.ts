@@ -25,6 +25,14 @@ export interface RecommendationPipelineMeasurement {
     unknownTypeCandidates: number | null;
   };
   travelShadow?: import('./travel-limit-shadow').TravelShadowMeasurement;
+  placeSuitabilityShadow?: ReturnType<
+    typeof import('./place-suitability-shadow').measurePlaceSuitabilityShadow
+  >;
+  weather?: Awaited<
+    ReturnType<
+      typeof import('./displayed-place-weather').forecastDisplayedPlaces
+    >
+  >['measurement'];
   budgetShadow?: import('./budget-shadow').BudgetShadowMeasurement;
   groupSize: '2_to_4' | '5_to_9' | '10_plus';
   algorithmVersion: string;
