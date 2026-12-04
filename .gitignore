@@ -26,3 +26,5 @@ lerna-debug.log*
 .tmp
 
 *.tsbuildinfo
+# Local Google Places collection
+/outputs/place-data/hcmc-google-places.json

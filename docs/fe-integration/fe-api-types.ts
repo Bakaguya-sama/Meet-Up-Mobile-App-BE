@@ -107,7 +107,8 @@ export interface ActivityTagResponse {
 // Privacy / location
 // ---------------------------------------------------------------------------
 
-export type SharingMode = 'off' | 'friends' | 'selected_friends' | 'meetup_only';
+export type SharingMode =
+  'off' | 'friends' | 'selected_friends' | 'meetup_only';
 export type LocationScope = 'friends' | 'meetup';
 
 /** PUT /auth/privacy */
@@ -214,8 +215,16 @@ export interface FriendRequestsParams extends FriendPageParams {
 /** POST /friends/requests: exactly one selector. */
 export type SendFriendRequest =
   | { recipientId: UUID; recipientPublicHandle?: never; qrSessionToken?: never }
-  | { recipientId?: never; recipientPublicHandle: string; qrSessionToken?: never }
-  | { recipientId?: never; recipientPublicHandle?: never; qrSessionToken: string };
+  | {
+      recipientId?: never;
+      recipientPublicHandle: string;
+      qrSessionToken?: never;
+    }
+  | {
+      recipientId?: never;
+      recipientPublicHandle?: never;
+      qrSessionToken: string;
+    };
 
 export interface QrFriendRequestResponse {
   status: 'pending';
@@ -250,8 +259,9 @@ export interface PublicHandleResponse {
 // ---------------------------------------------------------------------------
 
 export type MeetupStatus =
-  | 'draft' | 'inviting' | 'choosing' | 'selected' | 'cancelled' | 'finished';
-export type ParticipantStatus = 'invited' | 'accepted' | 'declined' | 'left' | 'removed';
+  'draft' | 'inviting' | 'choosing' | 'selected' | 'cancelled' | 'finished';
+export type ParticipantStatus =
+  'invited' | 'accepted' | 'declined' | 'left' | 'removed';
 
 export interface CreateMeetupRequest {
   title: string;
@@ -274,8 +284,13 @@ export interface UpdateMeetupRequest {
   placeType?: string;
 }
 
-export interface InviteParticipantsRequest { inviteeIds: UUID[] }
-export interface MeetupPageParams { offset?: number; limit?: number }
+export interface InviteParticipantsRequest {
+  inviteeIds: UUID[];
+}
+export interface MeetupPageParams {
+  offset?: number;
+  limit?: number;
+}
 
 export interface MeetupParticipantResponse {
   id: UUID;
@@ -288,7 +303,9 @@ export interface MeetupParticipantResponse {
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
   travelMode?: MeetupTravelMode | null;
-  preferences?: Array<MeetupPreferenceInput & { source: 'meetup_input'; updatedAt: ISODateTime }>;
+  preferences?: Array<
+    MeetupPreferenceInput & { source: 'meetup_input'; updatedAt: ISODateTime }
+  >;
 }
 
 export interface PreferenceCollectionState {
@@ -297,7 +314,9 @@ export interface PreferenceCollectionState {
   activeRecommendationRunId: UUID | null;
 }
 
-export interface ReopenPreferenceCollectionRequest { expectedRound: number }
+export interface ReopenPreferenceCollectionRequest {
+  expectedRound: number;
+}
 export interface ReopenPreferenceCollectionResponse extends PreferenceCollectionState {
   meetupId: UUID;
 }
@@ -374,7 +393,15 @@ export interface SuggestMeetupPreferencesRequest {
   revision?: number;
   skipBudget?: boolean;
   audioBase64?: string;
-  audioMimeType?: 'audio/wav' | 'audio/mp3' | 'audio/mpeg' | 'audio/ogg' | 'audio/webm' | 'audio/flac' | 'audio/aac' | 'audio/m4a';
+  audioMimeType?:
+    | 'audio/wav'
+    | 'audio/mp3'
+    | 'audio/mpeg'
+    | 'audio/ogg'
+    | 'audio/webm'
+    | 'audio/flac'
+    | 'audio/aac'
+    | 'audio/m4a';
 }
 
 export interface SuggestMeetupPreferencesResponse {
@@ -395,9 +422,21 @@ export interface SuggestMeetupPreferencesResponse {
   travelMode?: MeetupTravelMode | null;
   travelLimitAction?: 'keep' | 'set' | 'clear';
   travelModeAction?: 'keep' | 'set' | 'clear';
-  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'travel_limit' | 'travel_mode' | 'unsupported';
+  clarification:
+    | 'none'
+    | 'activity'
+    | 'budget'
+    | 'budget_scope'
+    | 'travel_limit'
+    | 'travel_mode'
+    | 'unsupported';
   saved: false;
-  availableTags: Array<{ activityTagId: number; tagCode: string; displayName: string; parentActivityTagId?: number }>;
+  availableTags: Array<{
+    activityTagId: number;
+    tagCode: string;
+    displayName: string;
+    parentActivityTagId?: number;
+  }>;
   transcript?: string;
   fallbackReason?: string;
   // Present only for proposal. PUT only after explicit user review/confirmation.
@@ -469,7 +508,8 @@ export interface AcceptMeetupInviteResponse {
 // Recommendations / vote / feedback
 // ---------------------------------------------------------------------------
 
-export type OpeningFilter = 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
+export type OpeningFilter =
+  'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 export type ContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
 
 interface RecommendationRunRequestBase {
@@ -488,7 +528,9 @@ export type LegacyRecommendationCategory =
 
 export interface LegacyRecommendationRunRequest extends RecommendationRunRequestBase {
   categoryMode?: never;
-  filters: RecommendationRunFilters & { categories: LegacyRecommendationCategory[] };
+  filters: RecommendationRunFilters & {
+    categories: LegacyRecommendationCategory[];
+  };
 }
 
 export interface GroupPreferenceRecommendationRunRequest extends RecommendationRunRequestBase {
@@ -500,27 +542,36 @@ export interface GroupPreferenceRecommendationRunRequest extends RecommendationR
  * The two request shapes select where search groups come from.
  * Both request shapes use the current taxonomy after the groups are selected.
  */
-export type CreateRecommendationRunRequest = LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest;
+export type CreateRecommendationRunRequest =
+  LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest;
 
-export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }
+export interface RecommendationRunHeaders {
+  'Idempotency-Key'?: UUID;
+}
 
 export interface CandidateSearchResponse {
   meetupId: UUID;
   placeType: string;
   searchedAround: { latitude: number; longitude: number };
   candidates: Array<{
-    providerPlaceId: string; name: string; categories: string[];
-    latitude: number; longitude: number; formattedAddress?: string;
-    rating?: number; openingHours?: { openNow?: boolean };
+    providerPlaceId: string;
+    name: string;
+    categories: string[];
+    latitude: number;
+    longitude: number;
+    formattedAddress?: string;
+    rating?: number;
+    openingHours?: { openNow?: boolean };
   }>;
 }
 
 export interface RecommendationExplanationResponse {
   summaryCode: string;
   facts: Array<{
-    key:string; value:string|number;
-    unit?:'SECOND'|'METER'|'UTILITY_0_1'|'PROBABILITY_0_1'|'COUNT';
-    source:'ROUTES'|'PLACES'|'WEATHER'|'ENGINE';
+    key: string;
+    value: string | number;
+    unit?: 'SECOND' | 'METER' | 'UTILITY_0_1' | 'PROBABILITY_0_1' | 'COUNT';
+    source: 'ROUTES' | 'PLACES' | 'WEATHER' | 'ENGINE';
   }>;
   warnings: string[];
 }
@@ -532,23 +583,35 @@ export interface RecommendationResultResponse {
   etaRangeSeconds: number;
   scheduledOpeningStatus: 'OPEN' | 'CLOSED' | 'UNKNOWN' | null;
   openingEvidence?: Record<string, unknown> | null;
-  candidate: { canonicalCandidateKey:string;providerPlaceId:string;name:string };
-  memberEtas: Array<{participantId:UUID;etaSeconds:number}>;
+  candidate: {
+    canonicalCandidateKey: string;
+    providerPlaceId: string;
+    name: string;
+  };
+  memberEtas: Array<{ participantId: UUID; etaSeconds: number }>;
   weatherWarning?: {
     code: 'POSSIBLE_RAIN';
     forecastWindow: { startsAt: ISODateTime; endsAt: ISODateTime };
   };
   viewerFeature: null | {
     participantId: UUID;
-    matchedTags: Array<{ tagCode: string; level: PreferenceLevel; weight: number }>;
+    matchedTags: Array<{
+      tagCode: string;
+      level: PreferenceLevel;
+      weight: number;
+    }>;
     travelUtility: number;
-    preferenceUtility:number;placeQualityUtility:number;memberUtility:number;
+    preferenceUtility: number;
+    placeQualityUtility: number;
+    memberUtility: number;
   };
   explanation: RecommendationExplanationResponse;
 }
 
 export interface RecommendationRunResponse {
-  id: UUID; meetupId: UUID; requestId: UUID;
+  id: UUID;
+  meetupId: UUID;
+  requestId: UUID;
   status: 'RUNNING' | 'COMPLETED' | 'FAILED';
   preferenceRound: number | null;
   failureCode: string | null;
@@ -559,15 +622,18 @@ export interface RecommendationRunResponse {
     effectiveSearchRadiusMeters?: number;
     radiusExpansionCount?: number;
   };
-  requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
-  openingFilter: OpeningFilter; openingEvaluatorVersion: string;
+  requestedAt: ISODateTime;
+  scheduledAtSnapshot: ISODateTime;
+  openingFilter: OpeningFilter;
+  openingEvaluatorVersion: string;
   providerMappingVersion: string;
   featureSchemaVersion: string;
-  routingPreferenceRequested: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
-  routingPreferenceEffective: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
-  weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
-  weatherPolicyEffective: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
-  contextStatus: ContextStatus; warnings: string[];
+  routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
+  routingPreferenceEffective: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
+  weatherPolicyRequested: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  contextStatus: ContextStatus;
+  warnings: string[];
   /** One displayed result is valid. Existing vote and explicit finalization rules apply. */
   results: RecommendationResultResponse[];
 }
@@ -580,8 +646,12 @@ export interface RecordRecommendationImpressionRequest {
 }
 
 export type RecommendationFeedbackEventType =
-  | 'PLACE_VOTED' | 'VOTE_CHANGED' | 'MEETUP_PLACE_SELECTED'
-  | 'NAVIGATION_OPENED' | 'FAVORITE_ADDED' | 'MEETUP_COMPLETED';
+  | 'PLACE_VOTED'
+  | 'VOTE_CHANGED'
+  | 'MEETUP_PLACE_SELECTED'
+  | 'NAVIGATION_OPENED'
+  | 'FAVORITE_ADDED'
+  | 'MEETUP_COMPLETED';
 
 export interface RecordRecommendationFeedbackRequest {
   eventId: UUID;
@@ -597,9 +667,14 @@ export interface RecommendationEventReceiptResponse {
 }
 
 export interface ReplayRecommendationRunResponse {
-  runId: UUID; algorithmVersion:string; configVersion:string;
-  featureSchemaVersion:string; randomSeed:string;
-  fullRankFingerprint:string; replayConsistent:true; providerCalls:0;
+  runId: UUID;
+  algorithmVersion: string;
+  configVersion: string;
+  featureSchemaVersion: string;
+  randomSeed: string;
+  fullRankFingerprint: string;
+  replayConsistent: true;
+  providerCalls: 0;
 }
 
 /** GET /meetups/:meetupId/recommendation-runs/:runId/ai-explanations */
@@ -616,26 +691,45 @@ export interface AiExplanationListResponse {
   }>;
 }
 
-export interface CastMeetupVoteRequest { recommendationPlaceId: UUID }
+export interface CastMeetupVoteRequest {
+  recommendationPlaceId: UUID;
+}
 export interface CastMeetupVoteResponse {
-  meetupId:UUID;runId:UUID;recommendationPlaceId:UUID;
-  canonicalCandidateKey:string;voteCount:number;changed:boolean;
+  meetupId: UUID;
+  runId: UUID;
+  recommendationPlaceId: UUID;
+  canonicalCandidateKey: string;
+  voteCount: number;
+  changed: boolean;
 }
 
-export interface FinalizeMeetupRequest { recommendationPlaceId?: UUID }
+export interface FinalizeMeetupRequest {
+  recommendationPlaceId?: UUID;
+}
 export interface FinalizeMeetupResponse {
-  meetupId:UUID;runId:UUID;recommendationPlaceId:UUID;
-  canonicalCandidateKey:string;chosenById:UUID;chosenAt:ISODateTime;voteCount:number;
+  meetupId: UUID;
+  runId: UUID;
+  recommendationPlaceId: UUID;
+  canonicalCandidateKey: string;
+  chosenById: UUID;
+  chosenAt: ISODateTime;
+  voteCount: number;
 }
 
 // ---------------------------------------------------------------------------
 // Favorites
 // ---------------------------------------------------------------------------
 
-export interface AddFavoritePlaceRequest { placeId: string }
+export interface AddFavoritePlaceRequest {
+  placeId: string;
+}
 export interface FavoritePlaceResponse {
-  id:UUID;provider:string;providerPlaceId:string;
-  canonicalCandidateKey:string;placeName:string;createdAt:ISODateTime;
+  id: UUID;
+  provider: string;
+  providerPlaceId: string;
+  canonicalCandidateKey: string;
+  placeName: string;
+  createdAt: ISODateTime;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,20 +750,33 @@ export interface SendChatMessageRequest {
 }
 
 export interface ChatAttachmentResponse {
-  fileName:string;mimeType:string;bytes:number;
-  downloadUrl:string;expiresAt:ISODateTime;
+  fileName: string;
+  mimeType: string;
+  bytes: number;
+  downloadUrl: string;
+  expiresAt: ISODateTime;
 }
 
 export interface MeetupChatMessageResponse {
-  id:UUID;conversationId:UUID;meetupId:UUID;senderUserId:UUID;
-  clientMessageId:UUID;textContent:string;sentAt:ISODateTime;
-  attachments:ChatAttachmentResponse[];
+  id: UUID;
+  conversationId: UUID;
+  meetupId: UUID;
+  senderUserId: UUID;
+  clientMessageId: UUID;
+  textContent: string;
+  sentAt: ISODateTime;
+  attachments: ChatAttachmentResponse[];
 }
 
 export interface DirectChatMessageResponse {
-  id:UUID;conversationId:UUID;senderUserId:UUID;recipientUserId:UUID;
-  clientMessageId:UUID;textContent:string;sentAt:ISODateTime;
-  attachments:ChatAttachmentResponse[];
+  id: UUID;
+  conversationId: UUID;
+  senderUserId: UUID;
+  recipientUserId: UUID;
+  clientMessageId: UUID;
+  textContent: string;
+  sentAt: ISODateTime;
+  attachments: ChatAttachmentResponse[];
 }
 
 // ---------------------------------------------------------------------------
@@ -677,79 +784,179 @@ export interface DirectChatMessageResponse {
 // ---------------------------------------------------------------------------
 
 export interface RegisterDeviceTokenRequest {
-  token:string;
-  platform:'android'|'ios';
+  token: string;
+  platform: 'android' | 'ios';
 }
 export type UpdateDeviceTokenRequest = RegisterDeviceTokenRequest;
-export interface DeviceTokenMutationResponse { id:UUID }
+export interface DeviceTokenMutationResponse {
+  id: UUID;
+}
 
-export interface AdminAccountLockRequest { reason:string }
+export interface AdminAccountLockRequest {
+  reason: string;
+}
 /** Exact extra account fields are not documented by the controller. */
 export interface AdminAccountLockResponse {
-  id:UUID;
-  locked:boolean;
-  [key:string]: unknown;
+  id: UUID;
+  locked: boolean;
+  [key: string]: unknown;
 }
 
-export interface HealthResponse { status:'ok';timestamp:ISODateTime }
-export interface ReadyResponse {
-  status:'ready';
-  dependencies:{postgres:'up';redis:'up';outboxWorker:'up'};
+export interface HealthResponse {
+  status: 'ok';
+  timestamp: ISODateTime;
 }
-export interface NotReadyResponse { status:'not_ready' }
+export interface ReadyResponse {
+  status: 'ready';
+  dependencies: { postgres: 'up'; redis: 'up'; outboxWorker: 'up' };
+}
+export interface NotReadyResponse {
+  status: 'not_ready';
+}
 
 // ---------------------------------------------------------------------------
 // Socket.IO / integration events
 // ---------------------------------------------------------------------------
 
-export interface RealtimeHandshakeAuth { token:string }
-export interface PresenceHeartbeatAck { ok:true }
-export interface MeetupJoinMessage { meetupId:UUID }
-export interface MeetupJoinAck { meetupId:UUID;joined:true }
+export interface RealtimeHandshakeAuth {
+  token: string;
+}
+export interface PresenceHeartbeatAck {
+  ok: true;
+}
+export interface MeetupJoinMessage {
+  meetupId: UUID;
+}
+export interface MeetupJoinAck {
+  meetupId: UUID;
+  joined: true;
+}
 export interface LocationUpdateMessage extends PublishLocationRequest {}
-export interface LocationUpdateAck { accepted:true }
+export interface LocationUpdateAck {
+  accepted: true;
+}
 export interface LocationUpdatedPayload {
-  ownerId:UUID;meetupId:UUID;location:ProjectedLocationResponse;
+  ownerId: UUID;
+  meetupId: UUID;
+  location: ProjectedLocationResponse;
 }
 /** GET /friends/live-locations; location is already projected for the viewer. */
-export interface FriendLiveLocationItemResponse { ownerId:UUID; location:ProjectedLocationResponse; }
+export interface FriendLiveLocationItemResponse {
+  ownerId: UUID;
+  location: ProjectedLocationResponse;
+}
 /** GET /friends/live-locations */
-export interface FriendLiveLocationsResponse { items:FriendLiveLocationItemResponse[]; }
+export interface FriendLiveLocationsResponse {
+  items: FriendLiveLocationItemResponse[];
+}
 /** Socket.IO server → client; emitted only to an authorized user room. */
-export interface FriendLocationUpdatedPayload { ownerId:UUID; location:ProjectedLocationResponse; }
+export interface FriendLocationUpdatedPayload {
+  ownerId: UUID;
+  location: ProjectedLocationResponse;
+}
 /** Socket.IO server → client; client removes the owner's marker. */
 export interface FriendLocationUnavailablePayload {
-  ownerId:UUID;
-  reason:'privacy_revoked'|'friendship_removed'|'blocked'|'expired';
+  ownerId: UUID;
+  reason: 'privacy_revoked' | 'friendship_removed' | 'blocked' | 'expired';
 }
-export interface RealtimeError { code:'UNAUTHORIZED'|'FORBIDDEN'|'INVALID_EVENT_PAYLOAD' }
+export interface RealtimeError {
+  code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'INVALID_EVENT_PAYLOAD';
+}
 
 export type IntegrationEventName =
-  | 'MeetupCreated.v1' | 'MeetupUpdated.v1' | 'MeetupCancelled.v1'
-  | 'MeetupFinished.v1' | 'MeetupMemberChanged.v1' | 'PreferenceUpdated.v1' | 'PreferenceCollectionChanged.v1'
-  | 'LocationUpdated.v1' | 'RecommendationReady.v1' | 'VoteUpdated.v1'
-  | 'MeetupFinalized.v1' | 'MeetupInviteLinkAccepted.v1'
-  | 'MeetupChatMessageCreated.v1' | 'DirectChatMessageCreated.v1';
+  | 'MeetupCreated.v1'
+  | 'MeetupUpdated.v1'
+  | 'MeetupCancelled.v1'
+  | 'MeetupFinished.v1'
+  | 'MeetupMemberChanged.v1'
+  | 'PreferenceUpdated.v1'
+  | 'PreferenceCollectionChanged.v1'
+  | 'LocationUpdated.v1'
+  | 'RecommendationReady.v1'
+  | 'VoteUpdated.v1'
+  | 'MeetupFinalized.v1'
+  | 'MeetupInviteLinkAccepted.v1'
+  | 'MeetupChatMessageCreated.v1'
+  | 'DirectChatMessageCreated.v1';
 
 export interface EventMetadata<T extends IntegrationEventName> {
-  eventId:UUID;eventName:T;occurredAt:ISODateTime;
+  eventId: UUID;
+  eventName: T;
+  occurredAt: ISODateTime;
 }
 export interface MeetupCreatedV1 extends EventMetadata<'MeetupCreated.v1'> {
-  meetupId:UUID;organizerId:UUID;inviteeIds:UUID[];
+  meetupId: UUID;
+  organizerId: UUID;
+  inviteeIds: UUID[];
 }
-export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'|'PreferenceCollectionChanged.v1'> { meetupId:UUID }
-export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {meetupId:UUID;userId:UUID;membershipStatus:string}
-export interface PreferenceUpdatedV1 extends EventMetadata<'PreferenceUpdated.v1'> {meetupId:UUID;participantId:UUID}
-export interface LocationUpdatedV1 extends EventMetadata<'LocationUpdated.v1'> {ownerId:UUID;meetupId?:UUID;location:{visibility:'exact'|'approximate'|'hidden'}}
-export interface RecommendationReadyV1 extends EventMetadata<'RecommendationReady.v1'> {meetupId:UUID;runId:UUID;placeIds:string[];strategy:'exact'|'batched'|'clustered'}
-export interface VoteUpdatedV1 extends EventMetadata<'VoteUpdated.v1'> {meetupId:UUID;runId:UUID;placeId:UUID;voteCount:number}
-export interface MeetupFinalizedV1 extends EventMetadata<'MeetupFinalized.v1'> {meetupId:UUID;runId:UUID;placeId:UUID;canonicalCandidateKey:string;scheduledAt:ISODateTime}
-export interface MeetupInviteLinkAcceptedV1 extends EventMetadata<'MeetupInviteLinkAccepted.v1'> {meetupId:UUID;participantId:UUID;inviteLinkId:UUID}
-export interface MeetupChatMessageCreatedV1 extends EventMetadata<'MeetupChatMessageCreated.v1'> {conversationId:UUID;meetupId:UUID;messageId:UUID;senderUserId:UUID}
-export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMessageCreated.v1'> {conversationId:UUID;messageId:UUID;senderUserId:UUID;recipientUserId:UUID}
+export interface MeetupLifecycleV1 extends EventMetadata<
+  | 'MeetupUpdated.v1'
+  | 'MeetupCancelled.v1'
+  | 'MeetupFinished.v1'
+  | 'PreferenceCollectionChanged.v1'
+> {
+  meetupId: UUID;
+}
+export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {
+  meetupId: UUID;
+  userId: UUID;
+  membershipStatus: string;
+}
+export interface PreferenceUpdatedV1 extends EventMetadata<'PreferenceUpdated.v1'> {
+  meetupId: UUID;
+  participantId: UUID;
+}
+export interface LocationUpdatedV1 extends EventMetadata<'LocationUpdated.v1'> {
+  ownerId: UUID;
+  meetupId?: UUID;
+  location: { visibility: 'exact' | 'approximate' | 'hidden' };
+}
+export interface RecommendationReadyV1 extends EventMetadata<'RecommendationReady.v1'> {
+  meetupId: UUID;
+  runId: UUID;
+  placeIds: string[];
+  strategy: 'exact' | 'batched' | 'clustered';
+}
+export interface VoteUpdatedV1 extends EventMetadata<'VoteUpdated.v1'> {
+  meetupId: UUID;
+  runId: UUID;
+  placeId: UUID;
+  voteCount: number;
+}
+export interface MeetupFinalizedV1 extends EventMetadata<'MeetupFinalized.v1'> {
+  meetupId: UUID;
+  runId: UUID;
+  placeId: UUID;
+  canonicalCandidateKey: string;
+  scheduledAt: ISODateTime;
+}
+export interface MeetupInviteLinkAcceptedV1 extends EventMetadata<'MeetupInviteLinkAccepted.v1'> {
+  meetupId: UUID;
+  participantId: UUID;
+  inviteLinkId: UUID;
+}
+export interface MeetupChatMessageCreatedV1 extends EventMetadata<'MeetupChatMessageCreated.v1'> {
+  conversationId: UUID;
+  meetupId: UUID;
+  messageId: UUID;
+  senderUserId: UUID;
+}
+export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMessageCreated.v1'> {
+  conversationId: UUID;
+  messageId: UUID;
+  senderUserId: UUID;
+  recipientUserId: UUID;
+}
 
 export type IntegrationEvent =
-  | MeetupCreatedV1 | MeetupLifecycleV1 | MeetupMemberChangedV1
-  | PreferenceUpdatedV1 | LocationUpdatedV1 | RecommendationReadyV1
-  | VoteUpdatedV1 | MeetupFinalizedV1 | MeetupInviteLinkAcceptedV1
-  | MeetupChatMessageCreatedV1 | DirectChatMessageCreatedV1;
+  | MeetupCreatedV1
+  | MeetupLifecycleV1
+  | MeetupMemberChangedV1
+  | PreferenceUpdatedV1
+  | LocationUpdatedV1
+  | RecommendationReadyV1
+  | VoteUpdatedV1
+  | MeetupFinalizedV1
+  | MeetupInviteLinkAcceptedV1
+  | MeetupChatMessageCreatedV1
+  | DirectChatMessageCreatedV1;

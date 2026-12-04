@@ -99,6 +99,25 @@ Track proposal-to-confirmation rate, tag-edit rate, turns to confirmation, fallb
 
 The preference-round baseline ends with migration 179234. E1 adds migrations 179235–179238. Follow the [two-release deployment and rollback steps](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy). Existing clients may omit budget. See the rollout and rollback steps in Doc 13 section 8.1.2. Migration 179234 keeps the receipt for participants with exactly one legacy receipt. Legacy receipts have no reliable commit order, so participants with multiple old receipts use GET to reconcile current state or start a new draft. Rollback restores the receipt table from the one remaining receipt per participant.
 
+## Google Places sample for category research
+
+`npm run places:collect-google` samples Nearby Search using curated Google Table A primary types relevant to social meetups, including dining, recreation, culture, sports, shopping, and nature. The complete collector filter is in `src/scripts/google-meetup-primary-types.ts` and is independent of the engine's current categories. Requests rotate through groups split into batches of at most 50 types, and through 96 interleaved grid points in an approximate central HCMC rectangle. For smaller targets, each request asks for at most ceil(target / number of batches) places (up to 20), to give groups a chance before the target is met. Places are deduplicated by Google place ID. Google may also return more specific primary types when a general primary type was requested. Circles restrict the search geographically, but the grid is not the official HCMC boundary. Results are ranked samples, not representative or complete. It outputs raw requested fields, `typeCounts`, `primaryTypeCounts`, filter groups and collection metadata. Missing price fields are normal; `priceLevel` is an enum and `priceRange` is Google's Money object, not a numeric price.
+
+PowerShell example, from the backend directory:
+
+```powershell
+$env:GOOGLE_PLACES_API_KEY = 'YOUR_KEY'
+$env:GOOGLE_PLACES_LIMIT = '100'        # 1–1000, default 100
+$env:GOOGLE_PLACES_MAX_REQUESTS = '20'  # default 96; max 96 times number of batches
+npm run places:collect-google
+Remove-Item Env:GOOGLE_PLACES_API_KEY
+```
+
+Enable Places API (New) and billing for the key. Each grid point incurs a request; `priceRange`, `priceLevel`, rating and userRatingCount can trigger Enterprise billing. Check current SKU pricing and quotas before running. A request limit or limited results may cause fewer records than requested; `incomplete` indicates this. Errors stop collection, save the partial output, and return a nonzero exit code. No retries are made. Output defaults to `outputs/place-data/hcmc-google-places.json` (gitignored); use `npm run places:collect-google -- path/to/file.json` to select another path and avoid committing it.
+
+Google restricts prefetching, storage, indexing and redistribution of Places content. A generated file is not automatically authorized: review the applicable agreement and [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) before collecting or retaining it. Place IDs are exempt from caching restrictions; do not assume the other fields share that exception. For a persistable dataset use the OSM collector above, subject to ODbL. Official type list: https://developers.google.com/maps/documentation/places/web-service/place-types .
+
+
 ## Recommendation improvement plan and observed Google sample (2026-11-27)
 
 The existing input contract above describes implemented behavior. The engine evaluates budget internally in **E2 shadow**. Displayed ranking still uses the baseline. The phased plan and exit gates are in [Doc 13 section 8](13_implementation_plan.md#8-lộ-trình-cải-tiến-recommendation-2026-11-27); the current experiment evaluates every eligible candidate in shadow and requires verified per-person price evidence for a penalty. `priceLevel` is not a VND amount and no hard price filter is planned. Price signals must distinguish missing from zero, preserve the user's optional per-person budget semantics, and never claim the bill or expose another member's budget.
@@ -157,6 +176,7 @@ Budget entry remains per participant in VND. PUT and AI confirmation preserve om
 Google reports a place-level range, and the integration does not receive a per-person unit. A separately verified per-person lower bound or documented free admission can produce a signal. A venue price per hour, room or group, missing data, and conflicting observations stay `UNKNOWN` and receive zero penalty. A price below or equal to budget only means there is no evidence of overrun. The review and confirmation contract remains actor-only.
 
 The engine evaluates automatically. The displayed ranking, vote and snapshot continue to follow baseline, with no public price warning in this phase. See [the expanded coverage survey and rollout gate](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên).
+
 
 ## E4 — Place attributes and vehicle review
 

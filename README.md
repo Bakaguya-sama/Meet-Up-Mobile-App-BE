@@ -84,6 +84,23 @@ npm run migration:revert
 
 Schema changes are append-only TypeORM migrations. Runtime connections use `DATABASE_URL`; migration commands prefer `DATABASE_DIRECT_URL`.
 
+## Kiểm thử meetup ngẫu nhiên
+
+Chạy từ thư mục backend với Node.js 22+, các dependency đã cài và Docker đang chạy. Script tự tạo PostgreSQL/PostGIS và Redis trên cổng loopback riêng, chạy migrations, rồi dọn project Docker kiểm thử khi kết thúc. Tài khoản, phiên đăng nhập và quan hệ bạn bè là dữ liệu thử. Các bước tạo meetup, chấp nhận lời mời, chia sẻ vị trí, lưu sở thích, đề xuất, bình chọn, chốt và kết thúc đều đi qua HTTP backend. Script mô phỏng giờ hẹn đã qua trên database test để kiểm tra bước kết thúc.
+
+```bash
+npm run test:meetup:random -- --runs 6 --seed 42 --min-members 2 --max-members 6
+npm run test:meetup:random -- --mode google --runs 4 --seed 42
+npm run test:meetup:random -- --mode mock-places --runs 4 --seed 42
+npm run test:meetup:random -- --help
+```
+
+- `mock` là mặc định. Cả Places và Routes trả dữ liệu giả lập để kiểm tra luồng ứng dụng.
+- `google` gọi cả hai API thật. `mock-places` chỉ gọi Routes thật để có thể kiểm tra độc lập khi Places lỗi. Hai chế độ này dùng `GOOGLE_MAPS_API_KEY` từ môi trường shell hoặc file `.env` của backend và có thể phát sinh phí Google.
+- Giữ cùng seed, số lượt và khoảng số thành viên để tạo lại kịch bản đầu vào. ID, thời điểm chạy và dữ liệu từ Google có thể khác nhau.
+- Xem `.tmp/meetup-smoke/seed-<seed>-<id>/index.json` để biết kết quả từng lượt. `scenarios.json` chứa đầu vào đã sinh. Trong từng thư mục meetup, `stages.json` ghi endpoint, HTTP status và trạng thái provider. Các file đánh số chứa nguyên body HTTP. Có thể chỉ định thư mục cha với `--output`.
+- Script lưu lỗi và tiếp tục chạy các kịch bản còn lại. Exit code khác 0 nghĩa là có lượt chưa tới trạng thái `finished` hoặc môi trường test lỗi. Nếu tiến trình bị buộc tắt, dùng `docker compose -p <tên-project-đã-in> --profile test down --volumes` từ thư mục backend để dọn project test.
+
 ## Current structure
 
 ```text
