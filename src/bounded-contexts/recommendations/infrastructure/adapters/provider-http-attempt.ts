@@ -18,6 +18,7 @@ export async function providerHttpAttempt<T>(
   },
   send: (signal: AbortSignal) => Promise<ProviderResponse>,
   read: (response: ProviderResponse) => Promise<T>,
+  onHttpError?: (response: ProviderResponse) => Promise<void>,
 ): Promise<{ response: ProviderResponse; data?: T }> {
   const reservation = accounting?.begin(
     details.operation,
@@ -43,7 +44,10 @@ export async function providerHttpAttempt<T>(
           : response.status >= 500
             ? 'server_error'
             : 'client_error';
-    if (!response.ok) return { response };
+    if (!response.ok) {
+      await onHttpError?.(response);
+      return { response };
+    }
     const data = await read(response);
     outcome = 'success';
     return { response, data };

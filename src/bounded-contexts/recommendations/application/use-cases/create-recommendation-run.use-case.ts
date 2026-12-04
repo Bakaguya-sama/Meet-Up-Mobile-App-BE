@@ -34,7 +34,11 @@ import {
   SCHEDULED_OPENING_EVALUATOR_VERSION,
   ScheduledOpeningEvaluator,
 } from '../services/scheduled-opening.evaluator';
-import { PLACE_SEARCH_REQUEST_OPTIONS_VERSION } from '../ports/place-search.port';
+import {
+  PLACE_PRICE_RANGE_REQUEST_VERSION,
+  PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
+} from '../ports/place-search.port';
+import { measureBudgetShadow, validBudgetVnd } from '../services/budget-shadow';
 import { RecommendationRunFreshnessGuard } from '../public/recommendation-run-freshness.guard';
 import type { RecommendationRunResult } from '../../domain/recommendation-run';
 import { applyScheduledOpeningPolicy } from '../services/scheduled-opening-policy';
@@ -170,9 +174,15 @@ export class CreateRecommendationRunUseCase {
         configVersion: this.config.version,
         featureSchemaVersion: GROUP_FEATURE_SCHEMA,
         providerMappingVersion: CURRENT_TAXONOMY_VERSION,
-        providerRequestOptionsVersion: policyVersion
-          ? `${PLACE_SEARCH_REQUEST_OPTIONS_VERSION}+${policyVersion}`
-          : PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
+        providerRequestOptionsVersion: [
+          PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
+          policyVersion,
+          context.members.some((member) => validBudgetVnd(member.budgetVnd))
+            ? PLACE_PRICE_RANGE_REQUEST_VERSION
+            : null,
+        ]
+          .filter(Boolean)
+          .join('+'),
         preferenceFingerprint: context.preferenceFingerprint ?? null,
         openingFilter: request.openingFilter,
         openingEvaluatorVersion: SCHEDULED_OPENING_EVALUATOR_VERSION,
@@ -335,12 +345,19 @@ export class CreateRecommendationRunUseCase {
     };
     let completedRun: RecommendationRunResult;
     try {
-      const raw = await this.candidates.generate(
+      const budgets = new Map(
+        context.members.map((member) => [
+          member.participantId,
+          member.budgetVnd,
+        ]),
+      );
+      const { candidates: raw, priceRanges } = await this.candidates.generate(
         {
           openingFilter: request.openingFilter,
           center: context.searchCenter,
           radiusMeters: request.searchRadiusMeters,
           jobs: groupPlan.jobs,
+          collectPriceRange: [...budgets.values()].some(validBudgetVnd),
         },
         accounting,
       );
@@ -493,6 +510,21 @@ export class CreateRecommendationRunUseCase {
         run.rankingStrategy,
         routeOutcome.effectiveK,
         seed,
+      );
+      const budgetShadowStarted = performance.now();
+      measurement.budgetShadow = measureBudgetShadow({
+        features,
+        budgets,
+        candidates: eligible,
+        priceRanges,
+        ranker: this.ranker,
+        strategy: run.rankingStrategy,
+        topK: routeOutcome.effectiveK,
+        seed,
+        baseline: ranking,
+      });
+      measurement.stageLatencyMs.budgetShadow = Math.round(
+        performance.now() - budgetShadowStarted,
       );
       if (this.travelShadowEnabled) {
         measurement.travelShadow = measureTravelShadow({

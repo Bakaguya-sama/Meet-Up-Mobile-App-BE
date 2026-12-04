@@ -30,6 +30,7 @@ export interface MemberFeature extends MemberFeatureInput {
   rankingUtility: number;
   sharedClosingPenalty?: number;
   personalTravelPenalty?: number;
+  personalBudgetPenalty?: number;
 }
 
 export class MemberUtilityService {

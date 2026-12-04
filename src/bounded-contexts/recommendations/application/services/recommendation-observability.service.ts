@@ -18,6 +18,7 @@ export interface RecommendationPipelineMeasurement {
     unknownTypeCandidates: number | null;
   };
   travelShadow?: import('./travel-limit-shadow').TravelShadowMeasurement;
+  budgetShadow?: import('./budget-shadow').BudgetShadowMeasurement;
   groupSize: '2_to_4' | '5_to_9' | '10_plus';
   algorithmVersion: string;
   configVersion: string;
@@ -44,7 +45,13 @@ export interface RecommendationPipelineMeasurement {
   dispersion: 'within_1km' | 'within_5km' | 'over_5km' | null;
   stageLatencyMs: Partial<
     Record<
-      'context' | 'places' | 'filter' | 'routes' | 'ranking' | 'persist',
+      | 'context'
+      | 'places'
+      | 'filter'
+      | 'routes'
+      | 'ranking'
+      | 'budgetShadow'
+      | 'persist',
       number
     >
   >;
@@ -186,8 +193,13 @@ export class RecommendationObservabilityService {
     measurement: RecommendationPipelineMeasurement,
     provider: ProviderAccounting,
   ): void {
+    const { budgetShadow, ...pipeline } = measurement;
     this.log('recommendation_pipeline', {
-      ...measurement,
+      ...pipeline,
+      // Avoid disclosing per-run budget outcomes for small cohorts.
+      ...(budgetShadow && budgetShadow.validMembersWithBudget >= 5
+        ? { budgetShadow }
+        : {}),
       provider: {
         ...provider.snapshot(),
         retrievedCandidates: provider.retrievedCandidates,
@@ -267,7 +279,7 @@ export function redact(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, child]) => [
         key,
-        /token|secret|password|authorization|latitude|longitude|coordinate|matchedtags|memberfeature|requestbody|aipayload|providerpayload|budgetvnd|maxtravelseconds|preferencefingerprint|preferences|userid|actorid|participantid/i.test(
+        /token|secret|password|authorization|latitude|longitude|coordinate|matchedtags|memberfeature|requestbody|aipayload|providerpayload|budgetvnd|pricerange|lowernanos|uppernanos|maxtravelseconds|preferencefingerprint|preferences|userid|actorid|participantid/i.test(
           key,
         )
           ? '[REDACTED]'

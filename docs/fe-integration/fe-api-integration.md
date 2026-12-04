@@ -106,6 +106,12 @@ Nguồn chuẩn: 14 file controller, 16 controller class, 73 HTTP route decorato
 - AI và PUT dùng cùng catalog của Auth. Nếu catalog đổi và backend trả `PREFERENCE_DRAFT_STALE`, tải lại catalog/preference rồi tạo draft mới khi còn COLLECTING. Exact replay của lần xác nhận AI gần nhất tiếp tục dùng payload cũ.
 - PUT nhận `maxTravelSeconds?: number | null` dạng số nguyên 1–10.800 giây. Omit giữ, null xóa. Khi xóa, PUT trả null, GET sau đó có thể omit. Vòng LOCKED trả `409 PREFERENCE_COLLECTION_CLOSED` cho lần ghi mới. Chỉ actor đọc ngưỡng của mình. Ngưỡng được đo shadow khi bật config E1b, ranking trả về tiếp tục dùng baseline về thời gian di chuyển.
 
+#### Budget cá nhân trong E2
+
+Tiếp tục dùng `budgetVnd` trong form preference và AI review. Omit để giữ, gửi `null` để xóa hoặc số nguyên VNĐ (gồm `0`) để lưu. Chỉ hiển thị budget của người đang đăng nhập từ GET preference hoặc projection actor-only, kể cả khi người xem là organizer. Vòng LOCKED chặn cập nhật mới và retry receipt tiếp tục theo contract hiện có.
+
+Backend tự đánh giá mọi ứng viên trong shadow. Địa điểm thiếu bằng chứng chi phí theo người vẫn đủ điều kiện theo các quy tắc hiện hành. FE tiếp tục dùng recommendation response hiện có cho hiển thị và vote. API không có trường cảnh báo giá trong giai đoạn shadow.
+
 #### Review ngưỡng do AI đề xuất
 
 `POST .../preferences/suggest` vẫn dùng `schemaVersion: 2`. Hai trường additive `maxTravelSeconds` và `travelLimitAction` có thể vắng khi nói chuyện với backend cũ. `maxTravelSeconds` là giá trị hiệu lực đang hiển thị trong draft, kể cả khi action là `keep`. FE dùng `confirmation` khi `readyToConfirm=true` và gửi nguyên mảng preferences, AI ID và revision. Cho participant sửa giây hoặc xóa trước PUT.

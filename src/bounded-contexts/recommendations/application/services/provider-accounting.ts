@@ -11,13 +11,17 @@ export interface ProviderBudgetPolicy {
 }
 
 export type ProviderOperation = 'places' | 'routes';
-export type ProviderRequestProfile =
+type PlaceRequestProfile =
   | 'places-text-basic-mask'
   | 'places-text-basic-mask-primary-type'
   | 'places-text-current-opening-mask-primary-type'
   | 'places-text-scheduled-opening-mask-primary-type'
   | 'places-text-current-opening-mask'
-  | 'places-text-scheduled-opening-mask'
+  | 'places-text-scheduled-opening-mask';
+
+export type ProviderRequestProfile =
+  | PlaceRequestProfile
+  | `${PlaceRequestProfile}-price-range`
   | 'routes-drive-unaware'
   | 'routes-drive-aware'
   | 'routes-two-wheeler-unaware'

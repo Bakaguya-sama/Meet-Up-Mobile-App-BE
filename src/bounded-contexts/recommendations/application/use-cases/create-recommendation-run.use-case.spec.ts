@@ -72,7 +72,7 @@ describe('recommendation run orchestration', () => {
     } as unknown as RecommendationContextBuilder;
     const candidates = {
       generate: () =>
-        Promise.resolve([
+        Promise.resolve({ priceRanges: new Map(), candidates: [
           {
             provider: 'google-places',
             providerPlaceId: 'place-1',
@@ -83,7 +83,7 @@ describe('recommendation run orchestration', () => {
             sourceCategory: 'cafe',
             sourcePage: 1,
           },
-        ]),
+        ] }),
     } as unknown as CandidateGenerator;
     const useCase = new CreateRecommendationRunUseCase(
       store,

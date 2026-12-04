@@ -1,3 +1,7 @@
+import {
+  mergePlacePriceObservation,
+  type PlacePriceObservation,
+} from '../../domain/place-price-range';
 import type { ProviderAccounting } from './provider-accounting';
 import type { PlaceSearchPort } from '../ports/place-search.port';
 import type { OpeningFilter } from '../ports/place-search.port';
@@ -24,12 +28,16 @@ export class CandidateGenerator {
   async generate(
     input: {
       jobs: PlaceCategoryMapping[];
+      collectPriceRange?: boolean;
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
       radiusMeters: number;
     },
     accounting?: ProviderAccounting,
-  ): Promise<RawCandidate[]> {
+  ): Promise<{
+    candidates: RawCandidate[];
+    priceRanges: Map<string, PlacePriceObservation>;
+  }> {
     const states: RetrievalState[] = input.jobs.map((mapping) => ({
       mapping,
       page: 0,
@@ -38,6 +46,7 @@ export class CandidateGenerator {
     }));
     const candidates: RawCandidate[] = [];
     const unique = new Set<string>();
+    const priceRanges = new Map<string, PlacePriceObservation>();
     let calls = 0;
     while (
       calls < this.config.providerCallBudget &&
@@ -66,6 +75,7 @@ export class CandidateGenerator {
             ? { includeScheduledOpeningFields: true }
             : {}),
           includePrimaryType: true,
+          ...(input.collectPriceRange ? { includePriceRange: true } : {}),
           ...(state.nextPageToken ? { pageToken: state.nextPageToken } : {}),
         };
         accounting?.recordLogical('places');
@@ -104,7 +114,17 @@ export class CandidateGenerator {
           };
           candidates.push(item);
           state.candidates.push(item);
-          unique.add(`${item.provider}:${item.providerPlaceId}`);
+          const key = `${item.provider}:${item.providerPlaceId}`;
+          unique.add(key);
+          if (candidate.priceRange !== undefined) {
+            priceRanges.set(
+              key,
+              mergePlacePriceObservation(
+                priceRanges.get(key),
+                candidate.priceRange,
+              ),
+            );
+          }
         }
       }
     }
@@ -124,8 +144,11 @@ export class CandidateGenerator {
           selected.add(`${candidate.provider}:${candidate.providerPlaceId}`);
       }
     }
-    return candidates.filter((candidate) =>
-      selected.has(`${candidate.provider}:${candidate.providerPlaceId}`),
-    );
+    return {
+      candidates: candidates.filter((candidate) =>
+        selected.has(`${candidate.provider}:${candidate.providerPlaceId}`),
+      ),
+      priceRanges,
+    };
   }
 }

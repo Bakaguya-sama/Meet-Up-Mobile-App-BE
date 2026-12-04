@@ -1,3 +1,4 @@
+import type { PlacePriceRange } from '../../domain/place-price-range';
 import type { ProviderAccounting } from '../services/provider-accounting';
 import type { NormalizedOpeningHours } from '../../domain/opening-hours';
 export type {
@@ -5,6 +6,8 @@ export type {
   NormalizedOpeningPeriod,
   NormalizedOpeningPoint,
 } from '../../domain/opening-hours';
+
+export const PLACE_PRICE_RANGE_REQUEST_VERSION = 'price-all-v2';
 
 export const PLACE_SEARCH = Symbol('PLACE_SEARCH');
 export const PLACE_SEARCH_REQUEST_OPTIONS_VERSION =
@@ -19,6 +22,7 @@ export interface PlaceCandidate {
   name: string;
   categories: string[];
   primaryType?: string;
+  priceRange?: PlacePriceRange | null;
   latitude: number;
   longitude: number;
   formattedAddress?: string;
@@ -43,6 +47,7 @@ export interface PlaceSearchInput {
   includeScheduledOpeningFields?: boolean;
   pageToken?: string;
   includePrimaryType?: boolean;
+  includePriceRange?: boolean;
 }
 
 export interface PlaceSearchPage {

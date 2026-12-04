@@ -80,3 +80,9 @@ $env:RECOMMENDATION_E1_REPORT = '1'
 $env:RECOMMENDATION_PROVIDER_BUDGET_ENABLED = 'true'
 npm run test:e2e -- --runInBand recommendation-runs.e2e-spec.ts -t 'serves the active catalog|classifies legacy and group'
 ```
+
+## E2 — Budget shadow
+
+Chạy fixture và runner coverage theo [bằng chứng E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên). So baseline và shadow trên cùng route features, seed và strategy. Báo `rangePresent / eligible` và `perPerson / eligible` riêng. Với các cặp được chấm, báo `pairsEvaluable / pairsInScope` và `possiblyOver / pairsEvaluable`. Tách nguyên nhân thiếu budget, thiếu range, range lỗi, mâu thuẫn và không rõ/không đúng đơn vị. Khi mẫu số 0, tỷ lệ là N/A. Báo top-K thiếu bằng chứng theo người và least-misery của địa điểm đầu bảng dựa trên cùng thang baseline.
+
+So v1 và v2 ở cùng weight 0,05 để tách thay đổi phạm vi và bằng chứng khỏi thay đổi penalty. Nearby và Text Search live là mẫu khảo sát có chủ đích. Tách số range có mặt khỏi bằng chứng giá một người từ nguồn hợp lệ. Chỉ chia theo category, vùng và budget khi cohort đủ lớn. Đối chiếu HTTP attempts, Routes elements và billing thực tế riêng với ước tính list price. Giữ offline relevance trên impressed set.

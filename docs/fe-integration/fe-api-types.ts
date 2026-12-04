@@ -352,6 +352,10 @@ export interface MeetupPreferenceInput {
   level: PreferenceLevel;
 }
 
+/** Budget is private to the caller. Omit to preserve, null to clear, and 0 is valid.
+ * E2 evaluates all eligible candidates in shadow. Missing comparable prices are neutral.
+ * Recommendation responses do not expose a budget signal or a price warning.
+ */
 export interface SetMeetupPreferencesRequest {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;

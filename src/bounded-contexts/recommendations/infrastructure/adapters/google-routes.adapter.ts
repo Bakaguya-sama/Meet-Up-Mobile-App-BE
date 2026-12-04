@@ -4,7 +4,7 @@ import {
   type ProviderRequestProfile,
 } from '../../application/services/provider-accounting';
 import { providerHttpAttempt } from './provider-http-attempt';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type {
   RouteBatchRequest,
   RouteBatchResult,
@@ -42,6 +42,8 @@ interface GoogleRouteElement {
 
 @Injectable()
 export class GoogleRoutesAdapter implements RouteMatrixPort {
+  private readonly logger = new Logger(GoogleRoutesAdapter.name);
+
   constructor(
     private readonly apiKey: string,
     private readonly request: RoutesFetch = fetch,
@@ -97,17 +99,75 @@ export class GoogleRoutesAdapter implements RouteMatrixPort {
             const payload: unknown = await response.json();
             if (!Array.isArray(payload))
               throw new Error('Invalid route response');
-            return normalize(payload as GoogleRouteElement[], input);
+            const entries = payload as GoogleRouteElement[];
+            const result = normalize(entries, input);
+            const entryErrors = entries
+              .filter(({ status }) => {
+                const code = status?.code;
+                // NOT_FOUND is handled as a normal unavailable route.
+                return typeof code === 'number' && code !== 0 && code !== 5;
+              })
+              .slice(0, 3)
+              .map(({ status }) => ({
+                code: status?.code,
+                message: redactMessage(status?.message, this.apiKey),
+              }));
+            if (entryErrors.length) {
+              this.logger.warn({
+                event: 'google_routes_element_error',
+                attempt,
+                profile,
+                elements,
+                httpStatus: response.status,
+                entryErrors,
+              });
+            }
+            return result;
+          },
+          async (response) => {
+            const payload: unknown = await response
+              .json()
+              .catch(() => undefined);
+            const googleError = readGoogleError(payload);
+            this.logger.warn({
+              event: 'google_routes_http_error',
+              attempt,
+              profile,
+              elements,
+              httpStatus: response.status,
+              googleStatus: redactMessage(googleError?.status, this.apiKey),
+              googleReasons: Array.isArray(googleError?.details)
+                ? googleError.details
+                    .flatMap((detail) => {
+                      const reason = redactMessage(
+                        asRecord(detail)?.reason,
+                        this.apiKey,
+                      );
+                      return reason ? [reason] : [];
+                    })
+                    .slice(0, 5)
+                : undefined,
+              message: redactMessage(googleError?.message, this.apiKey),
+            });
           },
         );
         if (!response.ok) {
           if (response.status < 500 && response.status !== 429) break;
-          throw new Error(`Google Routes HTTP ${response.status}`);
+          continue;
         }
         return data!;
       } catch (error) {
         if (error instanceof ProviderBudgetExceeded) throw error;
-        // The bounded retry loop handles timeout, network, 429 and 5xx failures.
+        const failure = asRecord(error);
+        this.logger.warn({
+          event: 'google_routes_attempt_failed',
+          attempt,
+          profile,
+          elements,
+          errorName: redactMessage(failure?.name, this.apiKey),
+          causeCode: redactMessage(asRecord(failure?.cause)?.code, this.apiKey),
+          message: redactMessage(failure?.message ?? error, this.apiKey),
+        });
       }
     }
     throw new RecommendationError(
@@ -115,6 +175,36 @@ export class GoogleRoutesAdapter implements RouteMatrixPort {
       'Google Routes could not compute the route matrix',
     );
   }
+}
+
+function readGoogleError(payload: unknown) {
+  const value = Array.isArray(payload)
+    ? (payload.find((entry: unknown) => asRecord(entry)?.error) ?? payload[0])
+    : payload;
+  const record = asRecord(value);
+  return asRecord(record?.error) ?? record;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function redactMessage(value: unknown, apiKey: string): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  // Google can echo request values in validation errors.
+  return value
+    .replaceAll(apiKey, '[redacted]')
+    .replace(/\bAIza[\w-]{20,}\b/g, '[redacted]')
+    .replace(
+      /\b(lat(?:itude)?|l(?:ng|on(?:gitude)?))["']?\s*[:=]\s*["']?[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi,
+      '$1=[redacted]',
+    )
+    .replace(/[+-]?\d+\.\d+(?:e[+-]?\d+)?/gi, '[redacted]')
+    .replace(/\b[+-]?\d+\s*,\s*[+-]?\d+\b/g, '[redacted]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .slice(0, 500);
 }
 
 function toWaypoint(value: { latitude: number; longitude: number }) {

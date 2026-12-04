@@ -2203,3 +2203,15 @@ Mọi run mới dùng `google-group-taxonomy-v4-unified`. Auth cung cấp một 
 Cả hai request phân loại theo primaryType nhận diện được trước rồi dùng types. Ứng viên thiếu loại hoặc xung đột được ghi UNKNOWN. Legacy áp dụng OR trên category thực tế trong nhóm đã yêu cầu. Candidate từ query đúng nhóm vẫn có thể bị loại nếu loại thực khác. Dedup theo canonical ID, lưu provenance. Matching chấm tag phù hợp cụ thể nhất trên mỗi nhóm, ưu tiên avoid/high/normal khi các tag con cùng khớp.
 
 Run cũ giữ version, rank và feature snapshots, bao gồm những mode E1 đã dùng trước chuyển đổi. Exact retry dùng canonical hash cũ. Replay dùng feature đã lưu, không truy vấn Places/Routes hay tính lại taxonomy. [Kế hoạch và gate](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy) · [Đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1)
+
+### E2 — Shadow ngân sách cá nhân cho mọi ứng viên
+
+Recommendation lấy `budgetVnd` của mỗi member có location hợp lệ từ context lúc khóa vòng. Khi có ít nhất một budget hợp lệ (gồm `0`), engine yêu cầu `places.priceRange` trong các query Text Search của mọi nhóm, với mask giữ qua pagination. Adapter phân biệt request profile giá trong accounting E0. Candidate-only và run thiếu toàn bộ budget dùng mask cũ. Policy request-options `price-all-v2` được ghi cùng run.
+
+Giá nằm trong sidecar theo canonical ID, ngoài dữ liệu dùng để lọc, dedup và persist. Quan sát nhất quán dùng một lần. Giá trùng mâu thuẫn giữ trung tính. Parser Money xử lý VND chính xác đến nanos. Taxonomy dùng để đọc coverage và phân tích theo nhóm. Google REST chỉ trả khoảng giá gắn với địa điểm. Bằng chứng theo người hoặc xác nhận miễn phí cần nguồn đã xác minh. Sân thuê theo giờ, thuê phòng, giá nhóm và range không rõ đơn vị giữ `UNKNOWN`, kể cả khi parser thành công.
+
+Mọi ứng viên đủ điều kiện đều được đánh giá. Với các cặp có ETA được chấm, `POSSIBLY_OVER` đòi hỏi cận dưới theo người lớn hơn budget; `NO_EVIDENCE_OVER` khi cận dưới bằng hoặc nhỏ hơn budget; trường hợp thiếu hoặc không so được trả `UNKNOWN`. Khoảng mở dùng được nếu có cận dưới đáng tin và bằng chứng theo người. Giá thiếu không được chuyển thành miễn phí.
+
+`all-candidate-budget-shadow-v2` áp mức thử tối đa 0,05 cho từng cặp có thể vượt. Fair Pareto dùng utility thử; min-sum và min-max dùng điều chỉnh cá nhân qua trung bình và cực đại. Closing dùng giá trị chung, travel shadow đo riêng. Hai lượt dùng cùng candidate, ETA, strategy và seed. Chỉ baseline được persist và dùng để trả kết quả/vote. Đọc và replay từ snapshot không cần Places hay Routes. Log tổng hợp ẩn budget shadow chi tiết khi có dưới năm member có budget; giá và signal từng người không vào log hay API.
+
+Xem [bằng chứng E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên) cho coverage, chi phí, lệnh tái lập và trạng thái gate.

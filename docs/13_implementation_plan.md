@@ -1415,13 +1415,17 @@ Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đâ
 
 **Phụ thuộc:** E0, taxonomy E1a và tách adjustment E1b. Input `budgetVnd` đã nullable int32, `0` hợp lệ, omit giữ và null xóa; không thay contract input hiện tại.
 
-1. [ ] Kiểm tra ý nghĩa provider `priceRange` với use case chi phí theo người/loại hoạt động; giới hạn v1 vào category ăn uống đủ căn cứ. Đo coverage của Text Search thật và cost field mask theo SKU hiện hành. Không dùng `priceLevel` thành VND hoặc midpoint làm giá thực.
-2. [ ] Chuẩn hóa Money có currency, units/nanos, độ hợp lệ, start inclusive/end exclusive, nguồn và thời điểm; kiểm tra overflow, sai currency, start/end ngược và một đầu thiếu. Giá không đáng tin hoặc không áp dụng là `UNKNOWN`, không phạt. Không đồng nhất giá 1 VND với giá thực tế.
-3. [ ] Đặc tả signal dự kiến: có budget hợp lệ và lower bound có ý nghĩa lớn hơn budget → `POSSIBLY_OVER`; budget trong khoảng hoặc lớn hơn không chứng minh phù hợp, giữ trạng thái không có bằng chứng vượt; open-ended phải xử lý cẩn thận. `0` không bị coi là thiếu. Mọi kết luận đều tham khảo, không phải hóa đơn/giá đảm bảo.
-4. [ ] Xây penalty mềm có bound cho từng member; kết hợp với các penalty khác có cap/semantics rõ ràng, không cộng lặp bằng chứng. Không hard filter, không phạt missing. Chỉ hiển thị cảnh báo cá nhân thận trọng, không tiết lộ budget của người khác.
-5. [ ] Shadow trên cùng candidate/ETA với baseline; so sánh top-K, tỷ lệ có signal, fairness/ETA, category, ngân sách và missing/known, confidence/sample; kiểm tra thiên lệch ưu tiên nơi không có giá. Bật production theo flag sau gate chất lượng và cost; đo và rollback nếu guardrail bị vi phạm.
+- [x] Tự động yêu cầu `places.priceRange` trên query của mọi nhóm khi có member được chấm có budget hợp lệ. Giữ mask cũ khi thiếu toàn bộ budget. Dùng chung lịch Places, pagination, dedup và cap E0. Candidate-only giữ hành vi hiện tại.
+- [x] Đánh giá mọi ứng viên đủ điều kiện. Chỉ giá VND có bằng chứng đơn vị theo người hoặc xác nhận miễn phí mới so được. Phân biệt `POSSIBLY_OVER`, `NO_EVIDENCE_OVER` và `UNKNOWN`; giữ `0` hợp lệ cả ở input và giá miễn phí đã xác nhận. Giá thô của Google không nêu đơn vị chi phí. Thiếu giá, sai currency, range malformed, giá tượng trưng, giá theo giờ/nhóm/phòng hoặc nguồn mâu thuẫn đều trung tính.
+- [x] Chạy `all-candidate-budget-shadow-v2` trên cùng candidate, ETA, top-K, seed và strategy; giữ mức thử 0,05 để so được với fixture v1. Giữ privacy, persistence, replay và thứ hạng hiển thị theo baseline. Kiểm tra riêng top-K thiếu giá và các strategy.
+- [x] Khảo sát live 12 attempts trên 6 loại và 2 khu vực. Có 51/170 range, 0/170 xác minh đơn vị theo người từ dữ liệu Google nhận được. Xác nhận nguồn vé chính thức có thể biểu đạt giá theo người cho trường hợp cụ thể. Chưa dùng các ví dụ đó làm nguồn runtime.
+- [x] Diễn tập rollback trên fixture PostgreSQL/Redis. Dùng GET, vote, rank và replay build từ baseline `3336ac2` trên run v2, thứ hạng ổn định và không gọi lại provider.
+- [ ] Xác nhận kết quả theo người trên mẫu được phép, đủ đại diện và khớp đúng activity. Hiện production adapter chỉ có bằng chứng giá gắn với địa điểm từ Google.
+- [ ] Đối chiếu hóa đơn và duyệt các ngưỡng coverage, missingness, fairness/ETA, latency và cost bằng dữ liệu phù hợp trước khi chuyển ranking hiển thị.
 
-**Exit gate E2:** parser và rank tests cho null/0, non-VND, nanos, open-ended, boundaries, malformed, all unknown, mixed budgets và privacy pass; snapshot/replay/old version hợp lệ. Report shadow có coverage Text Search và cost thực tế, so sánh theo missingness, ngưỡng đánh giá được duyệt và rollback được diễn tập. Không đủ độ phủ/ngữ nghĩa → tiếp tục shadow/off, không suy ra giá.
+[Kết quả và lệnh tái lập E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên).
+
+**Exit gate E2:** parser, ranking, privacy, snapshot/replay, tương thích và rollback đạt kiểm chứng kỹ thuật; có coverage Text Search và billing thật, độ phủ giá theo người đủ cho phạm vi rollout, mẫu so sánh missingness và ngưỡng được duyệt. **Gate còn mở**. Shadow chạy tự động; rank hiển thị vẫn dùng baseline.
 
 ### 8.5. E3 — Tìm ứng viên nhiều tâm
 

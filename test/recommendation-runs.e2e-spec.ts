@@ -31,6 +31,11 @@ import { DatabaseModule } from '../src/infrastructure/database/typeorm/database.
 import { RedisModule } from '../src/infrastructure/redis/redis.module';
 import { RedisService } from '../src/infrastructure/redis/redis.service';
 import { RecommendationRunFreshnessGuard } from '../src/bounded-contexts/recommendations/application/public/recommendation-run-freshness.guard';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { GetRecommendationRunUseCase } from '../src/bounded-contexts/recommendations/application/use-cases/get-recommendation-run.use-case';
+import { ReplayRecommendationRunUseCase } from '../src/bounded-contexts/recommendations/application/use-cases/replay-recommendation-run.use-case';
+import { GroupRankerService } from '../src/bounded-contexts/recommendations/application/services/group-ranker.service';
 import { CastMeetupVoteUseCase } from '../src/bounded-contexts/meetups/application/use-cases/cast-meetup-vote.use-case';
 import { FinalizeMeetupUseCase } from '../src/bounded-contexts/meetups/application/use-cases/finalize-meetup.use-case';
 import { VoteWinnerDomainService } from '../src/bounded-contexts/meetups/domain/services/vote-winner.domain-service';
@@ -114,6 +119,8 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'multiple'
     | 'e1Taxonomy'
     | 'parkLegacy'
+    | 'budgetMixed'
+    | 'budgetShadow'
     | 'parkGain'
     | 'parkDuplicate' = 'success';
   let routeRequestCount = 0;
@@ -188,6 +195,45 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
             ? incoming.headers['x-goog-fieldmask']
             : '',
         );
+        if (googleMode === 'budgetMixed') {
+          const venues: Record<string, [string, string | null]> = {
+            restaurant: ['restaurant', '150000'],
+            movie_theater: ['movie_theater', '100000'],
+            park: ['park', null],
+            museum: ['museum', '40000'],
+            sports_complex: ['sports_complex', '200000'],
+          };
+          const venue = venues[parsed.includedType ?? ''];
+          response.end(JSON.stringify({ places: venue ? [{
+            id: venue[0], primaryType: venue[0], types: [venue[0]],
+            displayName: { text: venue[0] }, businessStatus: 'OPERATIONAL',
+            location: { latitude: 10.701, longitude: 106.701 },
+            ...(venue[1] !== null && placeFieldMasks.at(-1)?.includes('places.priceRange')
+              ? { priceRange: { startPrice: { currencyCode: 'VND', units: venue[1] } } }
+              : {}),
+          }] : [] }));
+          return;
+        }
+        if (googleMode === 'budgetShadow') {
+          const hasPriceMask = placeFieldMasks.at(-1)?.includes('places.priceRange');
+          const rows = parsed.pageToken
+            ? [{ id: 'value', rating: 4.9, lower: '50000' }, { id: 'missing', rating: 3 }]
+            : [{ id: 'expensive', rating: 5, lower: '150000' }];
+          response.end(JSON.stringify({
+            places: rows.map(({ id, rating, lower }) => ({
+              id, rating, userRatingCount: 100,
+              displayName: { text: id }, primaryType: 'restaurant', types: ['restaurant'],
+              location: { latitude: 10.701, longitude: 106.701 },
+              businessStatus: 'OPERATIONAL',
+              ...(hasPriceMask && lower ? { priceRange: {
+                startPrice: { currencyCode: 'VND', units: lower },
+                endPrice: { currencyCode: 'VND', units: '250000' },
+              } } : {}),
+            })),
+            ...(parsed.pageToken ? {} : { nextPageToken: 'budget-page-2' }),
+          }));
+          return;
+        }
         if (['e1Taxonomy', 'parkLegacy', 'parkGain', 'parkDuplicate'].includes(googleMode)) {
           const places: Record<string, Array<[string, string, string[]]>> = {
             restaurant: [
@@ -538,6 +584,229 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     } finally {
       googleMode = 'success';
       await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [actorParticipantId]);
+    }
+  });
+
+  it('runs budget shadow automatically without changing displayed ranking, routes or replay', async () => {
+    const base = '/api/v1/meetups/' + meetupId;
+    const actor = 'Bearer ' + await token();
+    const member = 'Bearer ' + await token(memberId, memberSessionId);
+    const obs = jest.spyOn(app.get(RecommendationObservabilityService), 'recordPipeline');
+    const body = { topK: 1, filters: { categories: ['restaurant'], openingFilter: 'ANY', radiusMeters: 1000 } };
+    const put = (auth: string, budgetVnd: number | null) => request(app.getHttpServer())
+      .put(base + '/preferences').set('Authorization', auth)
+      .send({ budgetVnd, preferences: [{ activityTagId: 1, level: 'high' }] }).expect(200);
+    const start = (key: string, input: object = body) => request(app.getHttpServer())
+      .post(base + '/recommendation-runs').set('Authorization', actor)
+      .set('Idempotency-Key', key).send(input).expect(200);
+    const reopen = (expectedRound: number) => request(app.getHttpServer())
+      .post(base + '/preference-collection/reopen').set('Authorization', actor)
+      .send({ expectedRound }).expect(200);
+    const replay = (id: string) => request(app.getHttpServer())
+      .post(base + '/recommendation-runs/' + id + '/replay').set('Authorization', actor).expect(200);
+    const provider = app.get<GooglePlacesAdapter>(PLACE_SEARCH);
+    const searchPage = provider.searchPage.bind(provider);
+    const prices = jest.spyOn(provider, 'searchPage').mockImplementation(async (...args) => {
+      const page = await searchPage(...args);
+      return {
+        ...page,
+        candidates: page.candidates.map((place) => place.priceRange ? {
+          ...place,
+          priceRange: { ...place.priceRange, source: 'verified-place-price', basis: 'PER_PERSON' },
+        } : place),
+      };
+    });
+    googleMode = 'budgetShadow';
+    try {
+      await put(actor, null);
+      await put(member, null);
+      const baselineMaskIndex = placeFieldMasks.length;
+      const baseline = await start(randomUUID());
+      const [, baselineAccounting] = obs.mock.calls.at(-1)!;
+      expect(placeFieldMasks.slice(baselineMaskIndex)).toHaveLength(2);
+      expect(placeFieldMasks.slice(baselineMaskIndex).every((mask) => !mask.includes('places.priceRange'))).toBe(true);
+      expect(baseline.body.results[0].candidate.providerPlaceId).toBe('expensive');
+      await reopen(baseline.body.preferenceRound);
+      await put(actor, 0);
+      await put(member, 100000);
+      const pricedMaskIndex = placeFieldMasks.length;
+      const key = randomUUID();
+      const evaluated = await start(key);
+      const [metrics, accounting] = obs.mock.calls.at(-1)!;
+      expect(placeFieldMasks.slice(pricedMaskIndex)).toHaveLength(2);
+      expect(new Set(placeFieldMasks.slice(pricedMaskIndex)).size).toBe(1);
+      expect(placeFieldMasks[pricedMaskIndex]).toContain('places.priceRange');
+      expect(accounting.snapshot()).toMatchObject({
+        logical: { places: 2, routes: 1 }, attempts: { places: 2, routes: 1 }, routeElements: 6,
+      });
+      expect(accounting.snapshot().attempts).toEqual(baselineAccounting.snapshot().attempts);
+      expect(accounting.snapshot().routeElements).toBe(baselineAccounting.snapshot().routeElements);
+      expect(accounting.snapshot().profiles).toHaveProperty('places-text-basic-mask-primary-type-price-range');
+      expect(metrics.budgetShadow).toMatchObject({
+        validMembersWithBudget: 2, candidatesInScope: 3, candidatesWithUsableRange: 2,
+        pairsInScope: 6, pairsEvaluable: 4, possiblyOver: 3, topKNew: 1,
+        baseline: { withoutUsableRange: 0 }, shadow: { withoutUsableRange: 1 },
+      });
+      expect(evaluated.body.results).toEqual(baseline.body.results);
+      expect(JSON.stringify(evaluated.body)).not.toMatch(/budgetVnd|priceRange|budgetShadow|lowerNanos/);
+      const snapshots = await db.query(
+        'SELECT to_jsonb(c) AS candidate FROM recommendation_candidates c WHERE c.run_id = $1',
+        [evaluated.body.id],
+      );
+      expect(snapshots).toHaveLength(3);
+      expect(JSON.stringify(snapshots)).not.toMatch(/price_?range|budget_?shadow|lower_?nanos/i);
+      const own = await request(app.getHttpServer()).get(base + '/preferences')
+        .set('Authorization', actor).expect(200);
+      expect(own.body.budgetVnd).toBe(0);
+      const summary = await request(app.getHttpServer()).get(base + '/preferences/summary')
+        .set('Authorization', actor).expect(200);
+      expect(summary.body.participants).toEqual(expect.arrayContaining([
+        expect.objectContaining({ participantId: actorParticipantId, budgetVnd: 0 }),
+      ]));
+      expect(summary.body.participants.find((row: { participantId: string }) =>
+        row.participantId === memberParticipantId)).not.toHaveProperty('budgetVnd');
+      const calls = [placeFieldMasks.length, routeRequestCount];
+      expect((await start(key)).body).toEqual(evaluated.body);
+      await replay(evaluated.body.id);
+      expect([placeFieldMasks.length, routeRequestCount]).toEqual(calls);
+      await reopen(evaluated.body.preferenceRound);
+      await put(actor, null);
+      await replay(evaluated.body.id);
+      expect([placeFieldMasks.length, routeRequestCount]).toEqual(calls);
+      const group = await start(randomUUID(), { categoryMode: 'group_preferences', topK: 1, filters: { openingFilter: 'ANY', radiusMeters: 1000 } });
+      expect(group.body.results).toEqual(baseline.body.results);
+      // Group mode gives remaining logical calls to food variants before more pages.
+      expect(obs.mock.calls.at(-1)?.[0].budgetShadow).toMatchObject({ validMembersWithBudget: 1, pairsEvaluable: 1 });
+      if (process.env.RECOMMENDATION_E1_REPORT === '1') {
+        process.stdout.write('E2_BUDGET_FIXTURE ' + JSON.stringify({
+          counts: metrics.counts, shadow: metrics.budgetShadow,
+          attempts: accounting.snapshot().attempts,
+          logical: accounting.snapshot().logical, routeElements: accounting.snapshot().routeElements,
+        }) + '\n');
+      }
+    } finally {
+      obs.mockRestore();
+      prices.mockRestore();
+      googleMode = 'success';
+      await db.query('UPDATE meetup_participants SET budget_vnd = NULL WHERE id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
+    }
+  });
+
+  it('evaluates mixed venue prices without treating unknown units as per-person or exposing prices', async () => {
+    const base = '/api/v1/meetups/' + meetupId;
+    const actor = 'Bearer ' + await token();
+    const member = 'Bearer ' + await token(memberId, memberSessionId);
+    const telemetry = jest.spyOn(app.get(RecommendationObservabilityService), 'recordPipeline');
+    const provider = app.get<GooglePlacesAdapter>(PLACE_SEARCH);
+    const searchPage = provider.searchPage.bind(provider);
+    const prices = jest.spyOn(provider, 'searchPage').mockImplementation(async (...args) => {
+      const page = await searchPage(...args);
+      return {
+        ...page,
+        candidates: page.candidates.map((place) => {
+          // Synthetic independent ticket/hourly evidence. The real Google payload has no unit.
+          if (!place.priceRange || !['movie_theater', 'sports_complex'].includes(place.providerPlaceId)) return place;
+          return {
+            ...place,
+            priceRange: {
+              ...place.priceRange,
+              source: 'verified-place-price',
+              basis: place.providerPlaceId === 'movie_theater' ? 'PER_PERSON' : 'PER_HOUR',
+            },
+          };
+        }),
+      };
+    });
+    const save = (auth: string, preferences: Array<{ activityTagId: number; level: string }>, budgetVnd?: number | null) =>
+      request(app.getHttpServer()).put(base + '/preferences').set('Authorization', auth)
+        .send({ preferences, budgetVnd }).expect(200);
+    const start = (key: string, payload: object) => request(app.getHttpServer()).post(base + '/recommendation-runs')
+      .set('Authorization', actor).set('Idempotency-Key', key).send(payload).expect(200);
+    const tags = [3, 27, 32].map((activityTagId) => ({ activityTagId, level: 'high' }));
+    googleMode = 'budgetMixed';
+    try {
+      // The culture catalog remains inactive outside this fixture.
+      await db.query('UPDATE activity_tags SET is_active = true WHERE id = 27');
+      await save(actor, tags, 0);
+      await save(member, tags, 100000);
+      const legacy = { topK: 3, filters: { categories: ['restaurant', 'movie_theater', 'park'], openingFilter: 'ANY', radiusMeters: 1000 } };
+      const atLegacyStart = placeFieldMasks.length;
+      const key = randomUUID();
+      const run = await start(key, legacy);
+      expect(placeFieldMasks.slice(atLegacyStart)).toHaveLength(3);
+      expect(placeFieldMasks.slice(atLegacyStart).every((mask) => mask.includes('places.priceRange'))).toBe(true);
+      expect(telemetry.mock.calls.at(-1)?.[0].budgetShadow).toMatchObject({
+        candidatesInScope: 3, candidatesWithRange: 2, candidatesWithUsableRange: 1,
+        pairsInScope: 6, pairsEvaluable: 2, possiblyOver: 1,
+        candidateUnknownReasons: { UNKNOWN_UNIT: 1, MISSING_RANGE: 1 },
+      });
+      const [park] = await db.query(
+        "SELECT id FROM recommendation_places WHERE run_id = $1 AND canonical_candidate_key = 'google-places:park'",
+        [run.body.id],
+      );
+      const calls = [placeFieldMasks.length, routeRequestCount];
+      expect((await start(key, legacy)).body.results).toEqual(run.body.results);
+      const baselineDist = process.env.E2_REHEARSAL_BASELINE_DIST;
+      const rollback = [];
+      if (baselineDist) {
+        const baselineRequire = createRequire(join(baselineDist, 'rollback-rehearsal.cjs'));
+        const recUseCases = 'bounded-contexts/recommendations/application/use-cases/';
+        const get = baselineRequire('./' + recUseCases + 'get-recommendation-run.use-case.js').GetRecommendationRunUseCase;
+        const replay = baselineRequire('./' + recUseCases + 'replay-recommendation-run.use-case.js').ReplayRecommendationRunUseCase;
+        const vote = baselineRequire('./bounded-contexts/meetups/application/use-cases/cast-meetup-vote.use-case.js').CastMeetupVoteUseCase;
+        const ranker = baselineRequire('./bounded-contexts/recommendations/application/services/group-ranker.service.js').GroupRankerService;
+        rollback.push(
+          jest.spyOn(app.get(GetRecommendationRunUseCase), 'execute').mockImplementation(get.prototype.execute),
+          jest.spyOn(app.get(ReplayRecommendationRunUseCase), 'execute').mockImplementation(replay.prototype.execute),
+          jest.spyOn(app.get(CastMeetupVoteUseCase), 'execute').mockImplementation(vote.prototype.execute),
+          jest.spyOn(app.get(GroupRankerService), 'rank').mockImplementation(ranker.prototype.rank),
+        );
+      }
+      try {
+        await request(app.getHttpServer()).put(base + '/recommendation-runs/' + run.body.id + '/vote')
+          .set('Authorization', actor).send({ recommendationPlaceId: park.id }).expect(200);
+        await request(app.getHttpServer()).post(base + '/recommendation-runs/' + run.body.id + '/replay')
+          .set('Authorization', actor).expect(200).expect(({ body }) => expect(body.replayConsistent).toBe(true));
+        const detail = await request(app.getHttpServer()).get(base + '/recommendation-runs/' + run.body.id)
+          .set('Authorization', actor).expect(200);
+        expect(detail.body.results).toEqual(run.body.results);
+        expect(JSON.stringify(detail.body)).not.toMatch(/budgetVnd|priceRange|budgetShadow|lowerNanos/);
+        expect([placeFieldMasks.length, routeRequestCount]).toEqual(calls);
+        if (baselineDist) process.stdout.write('E2_ROLLBACK_REHEARSAL get, vote, rank and replay passed\n');
+      } finally {
+        rollback.forEach((replacement) => replacement.mockRestore());
+      }
+      await request(app.getHttpServer()).post(base + '/preference-collection/reopen')
+        .set('Authorization', actor).send({ expectedRound: run.body.preferenceRound }).expect(200);
+      const omitted = await save(actor, tags);
+      expect(omitted.body.budgetVnd).toBe(0);
+      const atGroupStart = placeRequestBodies.length;
+      const group = await start(randomUUID(), { categoryMode: 'group_preferences', topK: 3, filters: { openingFilter: 'ANY', radiusMeters: 1000 } });
+      expect(placeRequestBodies.slice(atGroupStart).map((body) => body.includedType)).toEqual(
+        expect.arrayContaining(['movie_theater', 'museum', 'sports_complex']),
+      );
+      expect(placeFieldMasks.slice(atGroupStart).every((mask) => mask.includes('places.priceRange'))).toBe(true);
+      const [measurement, accounting] = telemetry.mock.calls.at(-1)!;
+      expect(measurement.budgetShadow).toMatchObject({
+        validMembersWithBudget: 2, candidatesInScope: 3, candidatesWithRange: 3,
+        candidatesWithUsableRange: 1, pairsInScope: 6, pairsEvaluable: 2, possiblyOver: 1,
+        candidateUnknownReasons: { UNKNOWN_UNIT: 1, NON_PERSON_UNIT: 1 },
+      });
+      if (process.env.RECOMMENDATION_E1_REPORT === '1') {
+        process.stdout.write('E2_ALL_VENUES_FIXTURE ' + JSON.stringify({
+          shadow: measurement.budgetShadow, attempts: accounting.snapshot().attempts,
+          logical: accounting.snapshot().logical, routeElements: accounting.snapshot().routeElements,
+        }) + '\n');
+      }
+      expect(JSON.stringify(group.body)).not.toMatch(/priceRange|lowerNanos/);
+    } finally {
+      telemetry.mockRestore();
+      prices.mockRestore();
+      googleMode = 'success';
+      await db.query('UPDATE activity_tags SET is_active = false WHERE id = 27');
+      await db.query('UPDATE meetup_participants SET budget_vnd = NULL WHERE id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
+      await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id IN ($1, $2)', [actorParticipantId, memberParticipantId]);
     }
   });
 

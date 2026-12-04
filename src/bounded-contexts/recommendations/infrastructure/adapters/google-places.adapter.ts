@@ -2,6 +2,7 @@ import {
   ProviderBudgetExceeded,
   type ProviderAccounting,
 } from '../../application/services/provider-accounting';
+import { parseGooglePlacePriceRange } from './google-place-price-range';
 import { providerHttpAttempt } from './provider-http-attempt';
 import { Injectable } from '@nestjs/common';
 import type {
@@ -46,6 +47,7 @@ interface GooglePlace {
   displayName?: { text?: unknown };
   types?: unknown;
   primaryType?: unknown;
+  priceRange?: unknown;
   location?: { latitude?: unknown; longitude?: unknown };
   formattedAddress?: unknown;
   rating?: unknown;
@@ -107,9 +109,12 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
       : input.openNow
         ? 'places-text-current-opening-mask'
         : 'places-text-basic-mask';
-    const profile = input.includePrimaryType
+    const typeProfile = input.includePrimaryType
       ? (`${maskProfile}-primary-type` as const)
       : maskProfile;
+    const profile = input.includePriceRange
+      ? (`${typeProfile}-price-range` as const)
+      : typeProfile;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
         if (attempt > 1) await accounting?.waitBeforeRetry();
@@ -130,6 +135,7 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
                 'X-Goog-Api-Key': this.apiKey,
                 'X-Goog-FieldMask': [
                   ...BASE_FIELD_MASK,
+                  ...(input.includePriceRange ? ['places.priceRange'] : []),
                   ...(input.includePrimaryType ? ['places.primaryType'] : []),
                   ...(input.openNow === true
                     ? ['places.currentOpeningHours.openNow']
@@ -163,13 +169,7 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
             const retrievedAt = this.now();
             return {
               candidates: (payload.places ?? [])
-                .map((place) =>
-                  toCandidate(
-                    place,
-                    input.includeScheduledOpeningFields === true,
-                    retrievedAt,
-                  ),
-                )
+                .map((place) => toCandidate(place, input, retrievedAt))
                 .filter(
                   (candidate): candidate is PlaceCandidate =>
                     candidate !== null,
@@ -199,7 +199,7 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
 
 function toCandidate(
   place: GooglePlace,
-  includeScheduledOpeningFields: boolean,
+  input: PlaceSearchInput,
   retrievedAt: Date,
 ): PlaceCandidate | null {
   if (
@@ -235,7 +235,12 @@ function toCandidate(
     ...(typeof place.currentOpeningHours?.openNow === 'boolean'
       ? { openingHours: { openNow: place.currentOpeningHours.openNow } }
       : {}),
-    ...(includeScheduledOpeningFields
+    ...(input.includePriceRange && place.priceRange !== undefined
+      ? {
+          priceRange: parseGooglePlacePriceRange(place.priceRange, retrievedAt),
+        }
+      : {}),
+    ...(input.includeScheduledOpeningFields
       ? scheduledOpeningFields(place, retrievedAt)
       : {}),
     ...(typeof place.primaryType === 'string'

@@ -65,7 +65,11 @@ export class GroupRankerService {
         values[0].sharedClosingPenalty ??
         values[0].memberUtility -
           (values[0].rankingUtility ?? values[0].memberUtility);
-      const personal = values.map((value) => value.personalTravelPenalty ?? 0);
+      const personal = values.map(
+        (value) =>
+          (value.personalTravelPenalty ?? 0) +
+          (value.personalBudgetPenalty ?? 0),
+      );
       return {
         canonicalCandidateKey: key,
         finalRank: 0,
