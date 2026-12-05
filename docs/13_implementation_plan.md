@@ -1282,9 +1282,9 @@ Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 
 
 Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Các checkbox trong mỗi mục ghi trạng thái theo bằng chứng của giai đoạn đó.
 
-Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 tâm nhóm + tự mở rộng bán kính → E4 category/group → E5 future ETA`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
+Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 tâm nhóm + tự mở rộng bán kính → E4 category/group/weather/vehicle → 8.8 release (E5 deferred)`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
 
-**Thực trạng cần giữ đúng:** context hiện lấy `budgetVnd` nhưng scoring chưa dùng; travel mode context gán `TWO_WHEELER` dù planner có chia mode; `tauSeconds` là tham số đường cong, không phải thời gian tối đa; Places Text Search runtime không yêu cầu price; candidate generator dùng một medoid và residual radius quanh medoid. Dev config hiện có target 20, max 30, Places `providerCallBudget=4`, tối đa 3 category, `routeElementLimit=625` là giới hạn batch, không phải tổng ngân sách run. `fair-pareto-v1` dùng rank tương đối và least-misery chủ yếu để tie-break, không bảo đảm ngưỡng tối đa.
+**Baseline ban đầu và mốc hiện tại.** Baseline E0 dùng medoid, chưa lấy giá và mặc định định tuyến xe máy. Bản bàn giao hiện tại ở Mục 8.8 đọc phương tiện đã lưu, tự đánh giá budget trong shadow và giữ medoid cố định theo config bàn giao. `tauSeconds` là tham số đường cong, độc lập với ngưỡng cá nhân. `fair-pareto-v1` dùng rank tương đối và least-misery chủ yếu để tie-break.
 
 **Quy tắc xuyên suốt:**
 
@@ -1468,6 +1468,12 @@ Các nhánh dùng cùng snapshot và giới hạn E0. E4a và E4b mặc định 
 
 ### 8.7. E5 — ETA theo giờ khởi hành dự kiến
 
+**Quyết định 05/12/2026 — Deferred / Not promoted.** Bản bàn giao dùng một lượt tính ETA tại thời điểm gọi Routes, chia batch theo phương tiện của participant. Retry và fallback toàn ma trận vẫn theo policy hiện hành. `scheduledAt` là giờ hẹn dùng cho các bước hiện tại, như kiểm tra mở cửa và forecast khi pilot weather bật. Request Routes của engine không gửi `departureTime`.
+
+**Probe TP.HCM ngày 05/12/2026.** Sáu HTTP request thành công, 36/36 elements dùng được. Khi so 18:00 với 14:00 cùng ngày làm việc, ETA tăng trung vị 3 phút 48 giây với ô tô và 3 phút 30 giây với xe máy. Cả hai mode giữ nguyên thứ tự ba điểm đến theo max ETA. Probe dùng origin cố định, chưa chạy xếp hạng top-K của `fair-pareto-v1` và chưa so với thời gian đi thực tế. Script khảo sát thủ công tại `src/scripts/probe-routes-departure.ts` khi có trong workspace. Chạy `npx ts-node -r tsconfig-paths/register src/scripts/probe-routes-departure.ts` để xem dry-run. Thêm `--live` mới gửi request thật và có thể phát sinh chi phí. Smoke release dùng provider fixture.
+
+**Điều kiện mở lại.** Thu tín hiệu từ các meetup hẹn trước nhiều giờ hoặc giờ cao điểm, đánh giá sai số ETA theo phương tiện và giờ đi bằng các chuyến có quyền sử dụng, đo thay đổi top-K và fairness của engine trên mẫu đại diện, rồi chốt guardrail chi phí và latency trước khi xét pilot. Thiết kế hai lượt và exit gate bên dưới được giữ để tiếp tục khi đủ dữ liệu.
+
 1. [ ] Chốt availability/terms/quota/supported routing preference của Google Routes cho `TWO_WHEELER` ở Việt Nam; beta và chất lượng thực tế được trình bày đúng. `scheduledAt` là giờ đến, không gửi trực tiếp như `departureTime`; không gọi ETA dự báo là cam kết.
 2. [ ] Lượt 1 route đầy đủ và ranking baseline. Chọn shortlist lớn hơn top-K, bao gồm phương án đa dạng/fairness theo policy versioned; xác định nguy cơ bỏ sót ứng viên tốt. Mỗi cặp member–place ước lượng `scheduledAt − ETA₁`; do departureTime ở cấp request, thiết kế bucket theo mode/time và batch index mapping, tính cả elements dư.
 3. [ ] Nếu departure đã qua dùng now theo policy và ghi trạng thái không còn đủ thời gian ước tính; kiểm tra timestamp và horizon provider. Route origin vẫn là vị trí hiện tại, không giả định là nơi xuất phát ngày mai. Nếu sau này hỗ trợ planned origin phải thiết kế API/quyền/retention riêng.
@@ -1478,15 +1484,48 @@ Các nhánh dùng cùng snapshot và giới hạn E0. E4a và E4b mặc định 
 
 ### 8.8. Bàn giao và release
 
-- [ ] Mỗi phase cập nhật Doc 12 (thuật toán/version), Doc 22 khi đổi budget/Places, evaluator khi đổi feature/metrics, OpenAPI/FE handoff khi đổi contract, DBML + migration khi đổi schema; workbook chỉ cập nhật khi nhóm quyết định quản trị backlog mới.
-- [ ] Release dùng flag mặc định off → fixture/staging → shadow → rollout có giới hạn; theo dõi coverage/fairness/ETA/error/latency/attempts/elements/cost, cảnh báo và rollback. Giữ run cũ bất biến, không tái tính âm thầm; ghi thay đổi effective version và stale policy.
-- [ ] Gate cuối là evidence thực tế, không phải việc đã viết code: nếu threshold, permission provider hoặc dữ liệu chưa đủ, ghi rõ `blocked/not promoted` cho phase liên quan và tiếp tục các phần độc lập.
+**Trạng thái ngày 05/12/2026 — bàn giao kỹ thuật local.** Baseline runtime là commit `b12c3c833f22ce6df1ca031ed7705403e22a9a8c`; phần bổ sung trong working tree gồm tài liệu và công cụ/kiểm thử release, không đổi runtime. Phê duyệt release, cấu hình hiệu lực trên đích và triển khai production còn chờ xác nhận.
+
+| Hạng mục | Hành vi đã triển khai | Cấu hình bàn giao kiểm chứng local | Bằng chứng | Gate còn mở | Rollback |
+| --- | --- | --- | --- | --- | --- |
+| E0 | 4 lượt Places logical, 625 elements/batch ở routing mặc định, target 20 và tối đa 30 candidates. Retry và fallback toàn ma trận khi policy traffic cho phép. Candidate-only giữ đường riêng. | `provider-budget-v1`, hard cap bật trong smoke: 8 Places HTTP, 12 Routes HTTP, 300 elements toàn run, concurrency 1 và deadline 30.000 ms. Mặc định hard cap trong repo là `false`. | Unit/E2E chứa 429, timeout, no-route, cap, retry, deadline và fallback. | Chốt cap và cảnh báo theo tải và chi phí môi trường đích. | Khôi phục bộ cấu hình đã xác nhận, áp dụng cho run mới và kiểm tra accounting. |
+| E1a | Một catalog active và taxonomy `google-group-taxonomy-v4-unified`. Cả legacy và `group_preferences` dùng mapping hiện hành. | Hai kiểu request cùng khả dụng, giữ hash và replay theo dữ liệu lưu. | Smoke cả hai kiểu, integration xác nhận 29 active/34 seed và giữ ID khi đổi schema. | Theo dõi coverage thực tế và tương thích client đang triển khai. | Rollback app trong nhóm build đã bỏ phụ thuộc hai cột. Xem thứ tự schema bên dưới nếu cần lùi xa hơn. |
+| E1b | `maxTravelSeconds` actor-only, omit giữ, null xóa. | `RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED=false`. Kết quả công khai theo ranker chính. | Test preference lock/receipt, contract và travel shadow. | Cần đánh giá chất lượng trước khi đưa penalty vào ranking. | Tắt shadow; giữ dữ liệu preference và run cũ. |
+| E2 | `all-candidate-budget-shadow-v2` chạy tự động, dữ liệu không so được là UNKNOWN. Giá và budget cá nhân không đi vào ranking phục vụ vote. | Không có cờ budget. Kết quả hiển thị theo ranking chính. | Test parser, shadow và giới hạn provider. [Bằng chứng E2](recommendation_budget_shadow_evidence.md). | Coverage giá theo người, billing và ngưỡng/phê duyệt promotion. | Khi cần, lùi phiên bản ứng dụng/policy tương thích snapshot. |
+| E3 | Bán kính cố định quanh medoid trên baseline. `average-adaptive` dùng `average-radius-v1`, bán kính nhập là mức bắt đầu và có thể mở rộng. | `RECOMMENDATION_SEARCH_POLICY=medoid-fixed`. Pilot adaptive chờ duyệt. | Smoke medoid, E2E so ba policy và kiểm tra run đã lưu sau rollback. | Guardrail coverage, latency, cost và phê duyệt pilot. | Về `medoid-fixed`; giữ snapshot run cũ. |
+| E4 | Group fit/daylight chỉ shadow hoặc nội bộ pilot. Weather pilot cảnh báo trên kết quả phù hợp. `travelMode` qua manual/AI review, null hoặc chưa khai báo route bằng `TWO_WHEELER`. | Suitability/weather OFF. AI Suggest OFF trong smoke baseline, kiểm chứng riêng bằng Gemini fixture. Mode đã lưu vẫn có hiệu lực. | E2E mixed mode, weather snapshot, rollback E4, AI review/receipt và migration schema. | Duyệt từng pilot, coverage/SKU E4a và điều kiện dùng nguồn weather; đo live routing/chi phí nếu mở rộng pilot. | Tắt suitability/weather, giữ `travel_mode` khi lùi app. |
+| E5 | ETA theo giờ khởi hành dự kiến được hoãn. | Routes một lượt đánh giá chính, không gửi `departureTime`. `ROUTES_ROUTING_PREFERENCE=TRAFFIC_UNAWARE`. | Assertion payload trong E2E và probe tại 8.7. | Sai số ETA trên chuyến thật, top-K/fairness và guardrail chi phí/latency. | Tiếp tục pipeline hiện hành. |
+
+Engine version `recommendation-engine-v2`, feature schema `recommendation-features-e1a-v1`. Ranker hiện vẫn dùng strategy của run, mặc định `fair-pareto-v1`. Production config trong code là `recommendation-config-production-v2`, closing policy `closing-policy-off-v1`. Fixture chạy chế độ test thông thường dùng `recommendation-config-dev-v2`. Kết quả test, candidate release và release production được ghi riêng.
+
+#### Kiểm chứng và checklist bàn giao
+
+- [x] Chốt phạm vi và versions từ source. Hai shape recommendation và các semantics API được đối chiếu với [FE integration](fe-integration/fe-api-integration.md).
+- [x] Build, typecheck, compile FE types và kiểm tra whitespace pass. Unit 432/432, integration 49/49, E2E 103/103, không skip. Smoke production profile 2/2 luồng hoàn tất. Rollback E3 qua artifact local `127b353` kiểm chứng GET/rank/replay/vote/finalize; rollback E4 tắt hai pilot giữ nguyên kết quả đã lưu, exact retry/replay không gọi provider, vote còn hợp lệ khi vòng active và finalize bị từ chối sau reopen.
+- [x] PostgreSQL/PostGIS local mới áp dụng 36/36 migrations; integration kiểm tra hợp nhất taxonomy up/down/up, giữ preference và chặn rollback làm mất travel mode đã lưu.
+- [ ] Xác minh artifact, config và migration pending trên đúng database triển khai, cùng phê duyệt release/pilot và các ngưỡng vận hành. Chưa có bằng chứng môi trường đích cho đợt này.
+
+Lệnh, thống kê suite và môi trường kiểm chứng xem [Offline evaluation — Release smoke](recommendation_offline_evaluation.md#release-smoke-doc-13-mục-88).
+
+#### Schema, deploy và rollback
+
+1. Xác định artifact đang chạy, database thực sự mà API và CLI migration dùng, migration pending và bản sao lưu trước khi thay đổi. Có thể kiểm tra chỉ đọc `migrations`, `information_schema.columns` cho `activity_tags.e1_only`, `activity_tags.diverse_only`, `meetup_participants.travel_mode`, cùng ràng buộc enum trên PostgreSQL. Kết quả Neon lịch sử ghi 36/36 và các migration `1792370000000`, `1792380000000`, `1792390000000`, cột `travel_mode` nullable. Workflow Azure dùng PostgreSQL/Redis nội bộ do `compose.prod.yaml` ghim, vì vậy phải kiểm tra độc lập đích Azure.
+2. Workflow Azure hiện build image, chạy `migration:run:prod` rồi thay API. Nếu `1792380000000` còn pending và app cũ đọc hai cột rollout, phải chuyển traffic sang build tương thích trước khi drop hoặc dừng các instance cũ trong cửa sổ migration. `1792370000000` thêm tag ổn định; khi down, tag đã được preference tham chiếu có thể chặn xóa. `1792390000000` thêm cột nullable, app E4c cần schema có cột trước khi nhận traffic.
+3. Nếu phải rollback, dùng image tương thích và giữ schema khi có thể. App cũ đã bỏ phụ thuộc hai cột taxonomy có thể chạy khi đã drop. App còn đọc hai cột cần migration khôi phục metadata trước; down tái tạo seed đã biết, các tag tùy chỉnh cần đối chiếu riêng. Với vehicle, giữ cột khi rollback app; down chặn nếu có lựa chọn đã lưu. Kiểm tra saved runs qua GET/replay, vote/finalize theo vòng active, và tạo một run mới với config đã phục hồi. Không ghi đè snapshot hoặc tự vote/chốt run cũ.
+
+#### Theo dõi sau release
+
+Đo tỷ lệ thành công bằng success / (success + failure), phân nhóm lỗi provider theo outcome, p95 `recommendation_end_to_end_latency_ms`, `recommendation_provider_http_attempts_total`, `recommendation_provider_route_elements_dispatched_total`, tỷ lệ `recommendation_traffic_fallback_total`, tỷ lệ `RESULT_COUNT_BELOW_REQUESTED_K` trên run COMPLETED và kết quả `recommendation_replay_consistency_total`. Đối chiếu với log tổng hợp `recommendation_pipeline` và warning lưu trên run. Track lỗi weather riêng khi pilot hoạt động. Kiểm tra metric ingestion trên đích. Ngưỡng cảnh báo và cửa sổ so sánh do người chịu trách nhiệm release duyệt. Số đo fixture dùng cho hồi quy kỹ thuật; chi phí thực cần đối chiếu billing.
+
+#### Điểm bàn giao sang 9.1
+
+Mốc đối chiếu cho chọn/đổi giờ và cập nhật recommendation là pipeline đã kiểm chứng tại mục này. Dùng mốc này để bắt đầu thiết kế/phát triển 9.1 sau bàn giao kỹ thuật. E5 hoãn và gate pilot không chặn công việc độc lập ở 9.1. Release production vẫn theo các bước xác minh và phê duyệt ở trên.
 
 ## 9. Gói mở rộng Meetup sau cải tiến engine
 
 Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao là 9.1–9.4 lịch hẹn và cập nhật gợi ý → 9.5 thông báo và nhắc lịch → 9.6 báo không tham gia sau khi chốt → 9.7 album riêng → 9.8 newsfeed → 9.9 video. Một meetup tiếp tục có một điểm hẹn chính. Xem [tóm tắt tính năng](23_meetup_scheduling_summary.md) và [phạm vi thiết kế FE](24_meetup_scheduling_fe_design.md).
 
-**Trạng thái** — Đã thống nhất phạm vi, chưa triển khai. Xếp sau bàn giao Mục 8. Mốc đầu vào là engine E0–E5 đã có kết quả gate được ghi nhận và pipeline dùng cho release đã ổn định. Experiment chưa đạt gate tiếp tục theo chính sách fallback của Mục 8. Hạng mục này dùng pipeline đã được phép chạy, kể cả khi future ETA còn tắt.
+**Trạng thái** — Đã thống nhất phạm vi, chưa triển khai. Xếp sau bàn giao Mục 8. Mốc đầu vào là baseline đã kiểm chứng tại Mục 8.8, với E5 Deferred / Not promoted. Experiment chưa đạt gate tiếp tục theo chính sách fallback của Mục 8. Hạng mục này dùng pipeline đã được phép chạy, kể cả khi future ETA còn tắt.
 
 **Phân công đề xuất** — Backend Meetup phụ trách lịch, quyền, deadline, poll và lưu dữ liệu. Backend Recommendations phụ trách kiểm tra giờ trước khi tạo lượt, tính hiệu lực của run và đường chạy cập nhật gợi ý. FE thiết kế bằng dữ liệu mẫu theo [hướng dẫn giao diện](24_meetup_scheduling_fe_design.md), sau đó tích hợp theo hợp đồng đã kiểm chứng. Xem [nghiệp vụ](02_nghiep_vu_va_dac_ta.md#36-chọn-giờ-hẹn-và-cập-nhật-gợi-ý-địa-điểm) và [backlog PB-29/PB-35](04_product_backlog.md).
 

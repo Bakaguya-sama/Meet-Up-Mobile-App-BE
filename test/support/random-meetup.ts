@@ -66,6 +66,7 @@ const help = `Usage: npm run test:meetup:random -- [options]
 --min-members <2..10>   Minimum participants including organizer (default 2)
 --max-members <2..10>   Maximum participants including organizer (default 5)
 --mode <mode>           mock (default), mock-places, or google
+--production-config    Use the production recommendation config with mock providers
 --output <directory>    Parent for the run directory (default .tmp/meetup-smoke)
 --help                  Show this message
 
@@ -83,15 +84,20 @@ function options() {
       'max-members': { type: 'string', default: '5' },
       mode: { type: 'string', default: 'mock' },
       output: { type: 'string', default: join(root, '.tmp', 'meetup-smoke') },
+      'production-config': { type: 'boolean', default: false },
       help: { type: 'boolean' },
     },
   });
   if (values.help) return null;
   const mode = modes.find((value) => value === values.mode);
   if (!mode) throw new Error('Choose --mode mock, mock-places, or google.');
+  if (values['production-config'] && mode !== 'mock') {
+    throw new Error('--production-config requires --mode mock.');
+  }
   const min = integer(values['min-members'], 'min-members', 2, 10);
   return {
     mode,
+    productionConfig: values['production-config'],
     min,
     max: integer(values['max-members'], 'max-members', min, 10),
     runs: integer(values.runs, 'runs', 1, 20),
@@ -261,9 +267,10 @@ async function startApp(
   placesFetch: typeof fetch,
   routesFetch: typeof fetch,
   key: string,
+  productionConfig: boolean,
 ) {
   Object.assign(process.env, {
-    NODE_ENV: 'test',
+    NODE_ENV: productionConfig ? 'production' : 'test',
     API_PREFIX: 'api/v1',
     SWAGGER_ENABLED: 'false',
     DATABASE_URL: databaseUrl,
@@ -281,6 +288,13 @@ async function startApp(
     RECOMMENDATION_RETENTION_ENABLED: 'false',
     FIREBASE_ENABLED: 'false',
     CLOUDINARY_ENABLED: 'false',
+    ...(productionConfig && {
+      PUBLIC_APP_BASE_URL: 'https://localhost',
+      FRIEND_QR_SESSION_TTL_SECONDS: '300',
+      MEETUP_INVITE_RATE_LIMIT: '30',
+      FRIEND_QR_RATE_LIMIT: '20',
+      DEVICE_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    }),
   });
   const module = await Test.createTestingModule({
     imports: [
@@ -460,6 +474,7 @@ async function runScenario(
   dir: string,
   scenario: Scenario,
   providerCalls: ProviderCall[],
+  productionConfig: boolean,
 ) {
   await mkdir(dir);
   const db = app.get(DataSource);
@@ -616,6 +631,13 @@ async function runScenario(
         `Recommendation returned ${recommendation.status} with ${summary.candidates} candidates.`,
       );
     }
+    if (
+      productionConfig &&
+      (recommendation.configVersion !== 'recommendation-config-production-v2' ||
+        recommendation.closingPolicyVersion !== 'closing-policy-off-v1')
+    ) {
+      throw new Error('The run did not use the expected production recommendation policy.');
+    }
     const places: { id: string }[] = await db.query(
       'SELECT id FROM recommendation_places WHERE run_id=$1 ORDER BY rank LIMIT $2',
       [recommendation.id, summary.candidates],
@@ -741,6 +763,7 @@ async function main() {
         record,
       ),
       key,
+      config.productionConfig,
     );
     for (const scenario of scenarios) {
       activeCalls = [];
@@ -749,11 +772,13 @@ async function main() {
         join(output, scenario.id),
         scenario,
         activeCalls,
+        config.productionConfig,
       );
       results.push(result);
       await saveJson(join(output, 'index.json'), {
         seed: config.seed,
         mode: config.mode,
+        productionConfig: config.productionConfig,
         results,
       });
       console.log(

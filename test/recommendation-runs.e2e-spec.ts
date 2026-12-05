@@ -1260,11 +1260,30 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       expect(accounting.snapshot()).toMatchObject({ routeElements: 40, attempts: { routes: 1 } });
       expect(placeFieldMasks.some((mask) => mask.includes('places.goodForGroups') && mask.includes('places.reservable'))).toBe(true);
       expect((await saved(shadow.body))[0].round_preference_snapshot.expectedAttendeeCount).toBe(12);
+
+      // Roll back both E4 pilots with a completed, active run still in storage.
+      suitability.replaceValue(false);
+      weatherPolicy.replaceValue('OFF');
+      weatherProvider.replaceValue(undefined);
+      const savedRunPath = base + '/recommendation-runs/' + shadow.body.id;
+      const providerCalls = [placeRequestBodies.length, routeRequestCount];
+      const afterRollback = await request(app.getHttpServer()).get(savedRunPath)
+        .set('Authorization', actor).expect(200);
+      expect(afterRollback.body.results).toEqual(shadow.body.results);
       expect((await start(key)).body.results).toEqual(shadow.body.results);
-      await request(app.getHttpServer()).post(base + '/recommendation-runs/' + shadow.body.id + '/replay').set('Authorization', actor).expect(200);
+      await request(app.getHttpServer()).post(savedRunPath + '/replay').set('Authorization', actor).expect(200);
+      const [place] = await db.query(
+        'SELECT id FROM recommendation_places WHERE run_id = $1 AND rank = 1',
+        [shadow.body.id],
+      );
+      await request(app.getHttpServer()).put(savedRunPath + '/vote').set('Authorization', actor)
+        .send({ recommendationPlaceId: place.id }).expect(200);
       expect(weatherFetch).toHaveBeenCalledTimes(1);
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(providerCalls);
       await put(member, { preferences: [], travelMode: null }).expect(409);
       await reopen(shadow.body.preferenceRound);
+      await request(app.getHttpServer()).post(savedRunPath + '/finalize').set('Authorization', actor)
+        .send({ recommendationPlaceId: place.id }).expect(409);
       const suggest = (payload: object) => request(app.getHttpServer()).post(base + '/preferences/suggest')
         .set('Authorization', member).send(payload).expect(200);
       const draft = await suggest({ message: 'Mình đi ô tô, bạn mình đi xe máy' });
@@ -1284,6 +1303,10 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       const mixed = await start();
       expect(e4Routes.slice(beforeMixed).map((call) => [call.travelMode, call.origins.length, call.destinations.length]))
         .toEqual([['DRIVE', 2, 5], ['TWO_WHEELER', 6, 5]]);
+      expect(e4Routes.every((batch) => !('departureTime' in batch))).toBe(true);
+      expect(mixed.body.weatherPolicyEffective).toBe('OFF');
+      expect(mixed.body.results.every((result: { weatherWarning?: unknown }) => !result.weatherWarning)).toBe(true);
+      expect(weatherFetch).toHaveBeenCalledTimes(1);
       expect(mixed.body.results[0].maxEtaSeconds).toBeGreaterThan(baseline.body.results[0].maxEtaSeconds);
       expect(JSON.stringify(mixed.body)).not.toMatch(/declaredTravelMode|effectiveTravelMode/);
       expect((await saved(mixed.body))[0].round_preference_snapshot.preferences)

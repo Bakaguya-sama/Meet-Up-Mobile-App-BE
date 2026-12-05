@@ -84,9 +84,11 @@ npm run migration:revert
 
 Schema changes are append-only TypeORM migrations. Runtime connections use `DATABASE_URL`; migration commands prefer `DATABASE_DIRECT_URL`.
 
+Recommendation release checks and migration order are in [Doc 13 section 8.8](docs/13_implementation_plan.md#88-bàn-giao-và-release). Confirm the target database before migration. Azure Compose uses its own PostgreSQL service; migration history checked on Neon is specific to Neon.
+
 ## Kiểm thử meetup ngẫu nhiên
 
-Chạy từ thư mục backend với Node.js 22+, các dependency đã cài và Docker đang chạy. Script tự tạo PostgreSQL/PostGIS và Redis trên cổng loopback riêng, chạy migrations, rồi dọn project Docker kiểm thử khi kết thúc. Tài khoản, phiên đăng nhập và quan hệ bạn bè là dữ liệu thử. Các bước tạo meetup, chấp nhận lời mời, chia sẻ vị trí, lưu sở thích, đề xuất, bình chọn, chốt và kết thúc đều đi qua HTTP backend. Script mô phỏng giờ hẹn đã qua trên database test để kiểm tra bước kết thúc.
+Chạy từ thư mục backend với Node.js 22+, các dependency đã cài và Docker đang chạy. Script tự tạo PostgreSQL/PostGIS và Redis trên cổng loopback riêng, chạy migrations, rồi dọn project Docker kiểm thử khi kết thúc. Tài khoản, phiên đăng nhập và quan hệ bạn bè là dữ liệu thử. Các bước tạo meetup, chấp nhận lời mời, chia sẻ vị trí, lưu sở thích, đề xuất, bình chọn, chốt và kết thúc đều đi qua HTTP backend. Script mô phỏng giờ hẹn đã qua trên database test để kiểm tra bước kết thúc. Dùng `--mode mock --production-config` để thử đúng config recommendation production trên fixture local, xem [lệnh smoke 8.8](docs/recommendation_offline_evaluation.md#release-smoke-doc-13-mục-88).
 
 ```bash
 npm run test:meetup:random -- --runs 6 --seed 42 --min-members 2 --max-members 6

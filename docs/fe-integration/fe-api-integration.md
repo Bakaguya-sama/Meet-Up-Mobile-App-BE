@@ -163,6 +163,12 @@ Dưới `topK` vẫn thành công khi có ứng viên đi được. Dùng `RESUL
 
 Khi weather pilot có dữ liệu, một card outdoor có thể có `weatherWarning: { code: 'POSSIBLE_RAIN', forecastWindow: { startsAt, endsAt } }`. Hai timestamp là ISO date-time. Hiển thị “Có khả năng mưa quanh giờ hẹn”. Khi field vắng, giữ card hiện hành; run có thể dùng warning chung `WEATHER_DATA_UNAVAILABLE`. Cảnh báo giữ nguyên danh sách vote. Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public.
 
+#### Release 8.8 — Cách đọc ETA trên kết quả
+
+Hiển thị ETA dưới dạng “Thời gian di chuyển ước tính”. Engine tính theo phương tiện hiệu lực tại lúc chạy, chưa dự báo theo giờ participant sẽ khởi hành. Nhãn giờ hẹn vẫn lấy từ `scheduledAt`.
+
+Với bản bàn giao `medoid-fixed`, FE mô tả bán kính là cố định. Nếu API trả metadata mở rộng của một run pilot đã lưu, hiển thị theo chính metadata đó. Weather warning cũng đọc từ từng kết quả. Khi AI Suggest tắt ở môi trường triển khai, tiếp tục dùng trình nhập thủ công. Nếu mất response, retry nguyên key và payload hoặc GET run đã biết. Chỉ cho vote khi run có hiệu lực và trong hạn. Một kết quả vẫn cho vote và cần organizer chốt tường minh.
+
 ## 6. Recommendations và favorites
 
 | STT | Nhóm             | Tên                | Method + Endpoint                                                           | Auth                        | Input                                                                                                                                                                                         | Response                                 | Error                                                                                                                                                                              | Mục đích                                                                                                      |

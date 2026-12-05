@@ -168,7 +168,7 @@ Thông tin thuần túy về contract, quota hoặc trạng thái tính năng c�
 | Origin | Điểm bắt đầu của route. | Latest location của một thành viên. |
 | Destination | Điểm kết thúc của route. | Tọa độ hoặc Place ID của quán. |
 | Route element | Một cặp origin–destination trong Route Matrix. | Route từ An đến quán A là một element. |
-| `TWO_WHEELER` | Travel mode của Google Routes cho xe hai bánh có động cơ. | Xe máy là `TWO_WHEELER`, không phải `BICYCLE`. |
+| `TWO_WHEELER` | Travel mode của member được nhập/lưu qua API nào? | Actor khai báo qua PUT preference hiện tại, có thể review trong AI draft. | Context dùng `TWO_WHEELER` khi thiếu hoặc null. Xem E4. |
 | `DRIVE` | Travel mode của Google Routes cho ô tô. | Một member chọn đi ô tô thì route của member đó dùng `DRIVE`. |
 | Routing preference | Tùy chọn cho biết Routes có dùng traffic hiện tại hay không. | `TRAFFIC_UNAWARE` ưu tiên latency thấp; `TRAFFIC_AWARE` xét traffic hiện tại. |
 | `TRAFFIC_AWARE` | Routing preference dùng live traffic với một số tối ưu để giảm latency. | ETA lúc 17:30 có thể dài hơn ETA không xét traffic. |
@@ -2240,3 +2240,9 @@ Dùng `RECOMMENDATION_SEARCH_POLICY` để chọn `medoid-fixed` (mặc định)
 - Preference lưu riêng mode do từng actor khai báo. Context snapshot mode khai báo và hiệu lực, dùng `TWO_WHEELER` khi thiếu hoặc null. Planner chia nhóm origin theo mode và ghép cùng tập destination. ETA mới đi vào ranking hiện có. E3 cache theo phạm vi run với origins/modes cố định và giữ fallback toàn ma trận. Client tiếp tục retry bằng cùng key/payload, replay dùng feature lịch sử.
 
 Rollback E4a và E4b bằng cách tắt hai cờ pilot cho run mới. Áp migration `1792390000000` trước khi triển khai code đọc `travel_mode`. Khi rollback ứng dụng, giữ cột để bảo toàn phương tiện đã lưu. Migration down chặn thao tác xóa cột nếu còn giá trị đã khai báo. [Roadmap và điều kiện phát hành E4](13_implementation_plan.md)
+
+## Bản bàn giao 8.8 — ETA tại thời điểm gọi Routes
+
+E5 ở trạng thái Deferred / Not promoted. Một run tính ma trận theo mode đã snapshot, có thể cần nhiều batch, retry và một lần fallback toàn ma trận khi policy yêu cầu. Adapter không gửi `departureTime`. `scheduledAt` vẫn dùng cho logic giờ hẹn, opening và weather pilot. ETA hiển thị ước tính thời gian di chuyển; nó chưa phản ánh dự báo ở giờ đi của meetup tương lai.
+
+Bản bàn giao kiểm chứng `medoid-fixed`, `TRAFFIC_UNAWARE`, travel shadow/suitability/weather OFF và E2 budget shadow tự động. Mixed vehicle vẫn áp dụng. Trong production profile, closing penalty OFF. Trường `searchRadius` hoặc weather warning được đọc theo snapshot/response của từng run. GET, exact retry và replay giữ kết quả lưu trước khi đổi policy. Vote/finalize tiếp tục kiểm tra vòng active và deadline, kể cả khi một candidate duy nhất được hiển thị. [Kết quả kiểm chứng và runbook](13_implementation_plan.md#88-bàn-giao-và-release)

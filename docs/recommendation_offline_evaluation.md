@@ -105,3 +105,56 @@ npm run test:e2e -- --runInBand recommendation-runs.e2e-spec.ts -t 'E4 keeps'
 node node_modules/ts-node/dist/bin.js src/scripts/probe-open-meteo.ts
 node node_modules/ts-node/dist/bin.js src/scripts/preference-ai-benchmark.ts
 ```
+
+## Release smoke Doc 13 Mục 8.8
+
+Chạy tại thư mục backend với Node.js 22+ và Docker. Dùng PostgreSQL/PostGIS và Redis loopback disposable. Mock fixture không gọi Places/Routes/Gemini/Open-Meteo thật. Bật profile production chỉ cho smoke mock. Runner nạp cấu hình recommendation production và xác minh versions trên response, dùng URL/credentials test và tự tạo/dọn Docker project. Jest integration/E2E khác runner này vì loader ưu tiên file `.env`; các biến `PREFERENCE_TEST_*` ghi đè kết nối local. Kiểm tra policy/budget trong `.env` trước khi chạy và tránh cấu hình average nếu hard cap đang tắt.
+
+```powershell
+$env:RECOMMENDATION_SEARCH_POLICY = 'medoid-fixed'
+$env:ROUTES_ROUTING_PREFERENCE = 'TRAFFIC_UNAWARE'
+$env:RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED = 'false'
+$env:RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED = 'false'
+$env:RECOMMENDATION_WEATHER_WARNINGS_ENABLED = 'false'
+$env:RECOMMENDATION_PROVIDER_BUDGET_ENABLED = 'true'
+$env:RECOMMENDATION_PLACES_HTTP_ATTEMPTS = '8'
+$env:RECOMMENDATION_ROUTES_HTTP_ATTEMPTS = '12'
+$env:RECOMMENDATION_ROUTES_TOTAL_ELEMENTS = '300'
+$env:RECOMMENDATION_PROVIDER_CONCURRENCY = '1'
+$env:RECOMMENDATION_PROVIDER_DEADLINE_MS = '30000'
+npm run test:meetup:random -- --mode mock --production-config --runs 2 --seed 42 --min-members 2 --max-members 2
+```
+
+Seed 42 cố định input, dùng một legacy request và một `group_preferences`. Xem `index.json` và các stage trong thư mục `.tmp/meetup-smoke/seed-42-*/` vừa được in. Mỗi flow đi từ tạo meetup đến finish có organizer finalize. Dữ liệu fixture và provider accounting kiểm tra hành vi release, với live coverage, latency production, billing và E5 nằm ngoài kết quả smoke.
+
+Kết quả 05/12/2026, artifact local `.tmp/meetup-smoke/seed-42-b9e06c69/index.json`, 2/2 meetup `finished` (15 bước HTTP mỗi flow). Cả hai response xác nhận `recommendation-config-production-v2`, `closing-policy-off-v1`, `TRAFFIC_UNAWARE`, weather OFF và provider budget suffix `8.12.300.1.30000`.
+
+| Request | Kết quả / top-K | Places HTTP attempts | Routes HTTP attempts | Routes elements |
+| --- | ---: | ---: | ---: | ---: |
+| Legacy | 2/2 | 1 | 1 | 12 |
+| `group_preferences` | 4/4 | 4 | 1 | 48 |
+
+Để chạy bộ hồi quy, chuẩn bị PostgreSQL/PostGIS 17 và Redis 7 local trên cổng loopback riêng, rồi dùng đúng URL của database disposable. Integration và E2E dùng chung Redis/database nên chạy tuần tự.
+
+```powershell
+docker run -d --name meetup-e88-postgres -p 127.0.0.1:25442:5432 -e POSTGRES_USER=meetup -e POSTGRES_PASSWORD=meetup -e POSTGRES_DB=meetup postgis/postgis:17-3.5-alpine
+docker run -d --name meetup-e88-redis -p 127.0.0.1:26389:6379 redis:7-alpine
+# Wait for pg_isready and redis-cli ping before migrating.
+docker exec meetup-e88-postgres pg_isready -U meetup -d meetup
+docker exec meetup-e88-redis redis-cli ping
+$env:DATABASE_URL = 'postgresql://meetup:meetup@127.0.0.1:25442/meetup'
+$env:DATABASE_DIRECT_URL = $env:DATABASE_URL
+$env:REDIS_URL = 'redis://127.0.0.1:26389'
+$env:PREFERENCE_TEST_DATABASE_URL = $env:DATABASE_URL
+$env:PREFERENCE_TEST_REDIS_URL = $env:REDIS_URL
+npm run migration:run
+npm run typecheck
+npm run build
+npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts
+npm test -- --runInBand
+npm run test:integration
+npm run test:e2e -- --runInBand
+git diff --check
+```
+
+Kết quả local gồm 77 unit suites (432 pass), 6 integration suites (49 pass) và 9 E2E suites (103 pass). Không skip. Lần chạy E2E đầu phát hiện `.env` chọn `average-adaptive` mà shell chưa bật hard cap. Lần kiểm chứng bật bộ cap ở trên theo yêu cầu validator; runner smoke vẫn nạp cấu hình độc lập. Rollback policy nằm trong E2E recommendation. Khi có artifact local của commit `127b353`, có thể đặt `E3_REHEARSAL_BASELINE_DIST` tới thư mục `dist` để thử cả code trước E3 với snapshot mới. Integration kiểm tra taxonomy và vehicle up/down/up trên PostgreSQL thật. Xem [kết quả và checklist](13_implementation_plan.md#88-bàn-giao-và-release).
