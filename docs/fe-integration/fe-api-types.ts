@@ -277,20 +277,21 @@ interface CreateMeetupBase {
  * API 33 (POST /api/v1/meetups). Send a fixed time or a poll, and omit the unused field.
  * The new FE sets a response deadline in both flows; legacy fixed-time requests may omit it.
  */
-export type CreateMeetupRequest = CreateMeetupBase & (
-  | {
-      scheduledAt: ISODateTime;
-      preferenceDeadlineAt?: ISODateTime;
-      timePoll?: never;
-    }
-  | {
-      scheduledAt?: never;
-      /** At least two distinct future instants, each with an explicit UTC offset. */
-      timePoll: { options: ISODateTime[] };
-      /** Shared deadline for the time poll and the first preference round. */
-      preferenceDeadlineAt: ISODateTime;
-    }
-);
+export type CreateMeetupRequest = CreateMeetupBase &
+  (
+    | {
+        scheduledAt: ISODateTime;
+        preferenceDeadlineAt?: ISODateTime;
+        timePoll?: never;
+      }
+    | {
+        scheduledAt?: never;
+        /** At least two distinct future instants, each with an explicit UTC offset. */
+        timePoll: { options: ISODateTime[] };
+        /** Shared deadline for the time poll and the first preference round. */
+        preferenceDeadlineAt: ISODateTime;
+      }
+  );
 
 export interface UpdateMeetupRequest {
   title?: string;
@@ -330,6 +331,7 @@ export interface PreferenceCollectionState {
   preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
   preferenceRound: number;
   preferenceDeadlineAt?: ISODateTime;
+  preferenceClosedAt?: ISODateTime;
   activeRecommendationRunId: UUID | null;
 }
 
@@ -364,12 +366,54 @@ export interface MeetupSummaryResponse extends PreferenceCollectionState {
   chosenAt: ISODateTime | null;
 }
 
+export type MeetupTimePollStatus =
+  'OPEN' | 'AWAITING_FINALIZATION' | 'FINALIZED' | 'EXPIRED' | 'CLOSED';
+
+export interface MeetupTimePollResponse {
+  id: UUID;
+  deadlineAt: ISODateTime;
+  status: MeetupTimePollStatus;
+  closedAt?: ISODateTime;
+  chosenOptionId?: UUID;
+  /** Present on GET detail and finalize responses. */
+  myOptionIds?: UUID[];
+  options: Array<{ id: UUID; scheduledAt: ISODateTime; voteCount?: number }>;
+}
+
+export interface ReplaceTimePollVotesRequest {
+  optionIds: UUID[];
+}
+export type ReplaceTimePollVotesResponse = ReplaceTimePollVotesRequest;
+
+export interface FinalizeTimePollRequest {
+  optionId: UUID;
+  invitationDeadlineAt?: ISODateTime;
+  voteDeadlineAt?: ISODateTime | null;
+}
+export type FinalizeTimePollResponse = MeetupDetailResponse;
+
+export type ClosePreferenceCollectionEarlyRequest =
+  | ({ expectedRound: number } & FinalizeTimePollRequest)
+  | {
+      expectedRound: number;
+      optionId?: never;
+      invitationDeadlineAt?: never;
+      voteDeadlineAt?: never;
+    };
+export type ClosePreferenceCollectionEarlyResponse = Omit<
+  PreferenceCollectionState,
+  'preferenceDeadlineAt'
+> & {
+  meetupId: UUID;
+  preferenceDeadlineAt: ISODateTime;
+  // Returned when this operation also confirms the time poll.
+  scheduledAt?: ISODateTime;
+  chosenOptionId?: UUID;
+  timePollClosedAt?: ISODateTime;
+};
+
 export interface MeetupDetailResponse extends MeetupSummaryResponse {
-  timePoll?: {
-    id: UUID;
-    deadlineAt: ISODateTime;
-    options: Array<{ id: UUID; scheduledAt: ISODateTime }>;
-  };
+  timePoll?: MeetupTimePollResponse;
   participants: MeetupParticipantResponse[];
 }
 

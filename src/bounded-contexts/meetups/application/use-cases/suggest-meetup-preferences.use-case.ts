@@ -132,6 +132,11 @@ export class SuggestMeetupPreferencesUseCase {
         'PREFERENCE_COLLECTION_CLOSED',
         'Preference collection is locked',
       );
+    if (meetup?.preferenceClosedAt)
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED_EARLY',
+        'The organizer ended preference collection early',
+      );
     if (meetup && preferenceResponsesExpired(meetup, new Date()))
       throw new MeetupError(
         'PREFERENCE_DEADLINE_PASSED',

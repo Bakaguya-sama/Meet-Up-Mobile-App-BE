@@ -32,6 +32,8 @@ export class MeetupEntity implements Omit<MeetupState, 'participants'> {
   scheduledAt: Date | null;
   @Column('timestamptz', { name: 'preference_deadline_at', nullable: true })
   preferenceDeadlineAt: Date | null;
+  @Column('timestamptz', { name: 'preference_closed_at', nullable: true })
+  preferenceClosedAt: Date | null;
   @Column('timestamptz', { name: 'invitation_deadline_at' })
   invitationDeadlineAt: Date;
   @Column('timestamptz', { name: 'vote_deadline_at', nullable: true })

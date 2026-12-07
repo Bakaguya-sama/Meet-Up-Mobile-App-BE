@@ -656,9 +656,11 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       .set('Authorization', authorization).send({
         title: 'Pending time meetup', inviteeIds: [outsiderId], placeType: 'cafe', searchRadiusM: 1500,
         timePoll: { options: [time(90), time(120)] }, preferenceDeadlineAt: time(30),
-        invitationDeadlineAt: time(60),
+        invitationDeadlineAt: time(60), voteDeadlineAt: time(150),
       });
     let pollMeetupId: string | undefined;
+    const lateId = randomUUID();
+    const lateSession = randomUUID();
     const before = [placeRequestBodies.length, routeRequestCount];
     try {
       await createPoll().expect(409).expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_POLL_UNAVAILABLE'));
@@ -669,7 +671,10 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       expect(created.body).toMatchObject({ scheduledAt: null, scheduleStatus: 'PENDING' });
       toggle.replaceValue(false);
       await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
-        .expect(({ body }) => expect(body.timePoll).toEqual(created.body.timePoll));
+        .expect(({ body }) => expect(body.timePoll).toMatchObject({
+          ...created.body.timePoll,
+          options: created.body.timePoll.options.map((option: object) => ({ ...option, voteCount: 0 })),
+        }));
       await request(app.getHttpServer()).get('/api/v1/meetups').set('Authorization', authorization).expect(200)
         .expect(({ body }) => expect(body.items).toEqual(expect.arrayContaining([
           expect.objectContaining({ id: pollMeetupId, scheduledAt: null, scheduleStatus: 'PENDING' }),
@@ -685,19 +690,126 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       await request(app.getHttpServer()).post(pollPath + '/recommendations/candidates')
         .set('Authorization', authorization).expect(409)
         .expect(({ body }) => expect(body.code).toBe('MEETUP_SCHEDULE_REQUIRED'));
+      const [first, second] = created.body.timePoll.options;
+      const vote = (authorization: string, optionIds: string[]) => request(app.getHttpServer())
+        .put(pollPath + '/time-poll/votes/me').set('Authorization', authorization).send({ optionIds });
+      const finalize = (input: object, actor = authorization) => request(app.getHttpServer())
+        .post(pollPath + '/time-poll/finalize').set('Authorization', actor).send(input);
+      await vote(invited, [first.id]).expect(403);
+      await request(app.getHttpServer()).post(pollPath + '/invitations/accept')
+        .set('Authorization', invited).expect(200);
+      const link = await request(app.getHttpServer()).post(pollPath + '/invite-links')
+        .set('Authorization', authorization).send({ expiresAt: time(50) }).expect(201);
+      const linkToken = new URL(link.body.inviteUrl).pathname.split('/').at(-1)!;
+      const joinedByLink = 'Bearer ' + await token(memberId, memberSessionId);
+      await vote(joinedByLink, [first.id]).expect(404);
+      await request(app.getHttpServer()).post('/api/v1/meetup-invites/' + linkToken + '/accept')
+        .set('Authorization', joinedByLink).expect(200);
+      await vote(invited, [first.id, second.id]).expect(200);
+      await vote(invited, [second.id, first.id]).expect(200);
+      await vote(invited, [randomUUID()]).expect(400);
+      await vote(invited, [first.id, first.id]).expect(400);
+      await vote(joinedByLink, [second.id]).expect(200);
+      await request(app.getHttpServer()).get(pollPath).set('Authorization', joinedByLink).expect(200)
+        .expect(({ body }) => {
+          expect(body.timePoll.myOptionIds).toEqual([second.id]);
+          expect(body.timePoll.options.every((option: { voteCount?: number }) => option.voteCount === undefined)).toBe(true);
+        });
+      await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
+        .expect(({ body }) => expect(body.timePoll.options.map((option: { voteCount: number }) => option.voteCount)).toEqual([1, 2]));
+      await vote(invited, []).expect(200, { optionIds: [] });
+      await finalize({ optionId: first.id }, invited).expect(403);
+      await finalize({ optionId: first.id }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_POLL_OPEN'));
+      await db.query("UPDATE meetup_time_polls SET deadline_at = NOW() WHERE meetup_id = $1", [pollMeetupId]);
+      await db.query("UPDATE meetup_sessions SET preference_deadline_at = NOW() WHERE id = $1", [pollMeetupId]);
+      await db.query(
+        "INSERT INTO user_accounts (id, email, display_name, created_at, updated_at) VALUES ($1, $2, 'Late guest', NOW(), NOW())",
+        [lateId, `${lateId}@test.invalid`],
+      );
+      await db.query(
+        "INSERT INTO user_sessions (id, user_account_id, refresh_token_hash, refresh_token_family_id, expires_at, created_at) VALUES ($1, $2, $3, $4, NOW() + interval '1 day', NOW())",
+        [lateSession, lateId, randomUUID(), randomUUID()],
+      );
+      const late = 'Bearer ' + await token(lateId, lateSession);
+      await request(app.getHttpServer()).post('/api/v1/meetup-invites/' + linkToken + '/accept')
+        .set('Authorization', late).expect(200)
+        .expect(({ body }) => expect(body.alreadyMember).toBe(false));
+      await vote(late, [first.id]).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_POLL_CLOSED'));
+      await db.query("UPDATE meetup_sessions SET invitation_deadline_at = NOW() WHERE id = $1", [pollMeetupId]);
+      await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
+        .expect(({ body }) => expect(body.timePoll.status).toBe('AWAITING_FINALIZATION'));
+      await finalize({ optionId: first.id }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_DEADLINE_CONFLICT'));
+      const decision = { optionId: first.id, voteDeadlineAt: null };
+      const attempts = await Promise.all([
+        finalize(decision),
+        finalize({ optionId: second.id, voteDeadlineAt: null }),
+        vote(invited, [second.id]),
+      ]);
+      expect(attempts.slice(0, 2).map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(attempts[2].status).toBe(409);
+      expect(attempts[2].body.code).toBe('MEETUP_TIME_POLL_CLOSED');
+      const confirmed = attempts.find((result) => result.status === 200)!;
+      const selected = confirmed.body.timePoll.chosenOptionId as string;
+      await finalize({ optionId: selected, voteDeadlineAt: null }).expect(200);
+      await finalize({ optionId: selected, voteDeadlineAt: time(70) }).expect(409);
+      await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
+        .expect(({ body }) => {
+          expect(body.scheduledAt).toEqual(confirmed.body.scheduledAt);
+          expect(body.timePoll).toMatchObject({ status: 'FINALIZED', chosenOptionId: selected });
+          expect(body.timePoll.options.map((option: { voteCount: number }) => option.voteCount)).toEqual([0, 1]);
+          expect(body.timePoll).not.toHaveProperty('finalizationRequestHash');
+        });
+      expect(await db.query('SELECT id FROM recommendation_runs WHERE meetup_id = $1', [pollMeetupId])).toEqual([]);
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(before);
+      for (const [user, latitude] of [[actorId, 10.7], [memberId, 10.704]] as const) {
+        await redis.set(`meetup-location:${pollMeetupId}:${user}`, JSON.stringify({
+          latitude, longitude: 106.7, accuracy: 10, recordedAt: new Date().toISOString(),
+        }), 300);
+      }
+      await start(pollPath).expect(200).expect(({ body }) =>
+        expect(body.scheduledAtSnapshot).toBe(confirmed.body.scheduledAt));
+      const beforeEarly = [placeRequestBodies.length, routeRequestCount];
+
       await db.query(
         "UPDATE meetup_sessions SET preference_deadline_at = NOW() + interval '5 minutes' WHERE id = $1",
         [meetupId],
       );
       await start().expect(409).expect(({ body }) => expect(body.code).toBe('PREFERENCE_COLLECTION_OPEN'));
-      expect([placeRequestBodies.length, routeRequestCount]).toEqual(before);
-      await db.query('UPDATE meetup_sessions SET preference_deadline_at = NOW() WHERE id = $1', [meetupId]);
-      await start().expect(200);
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(beforeEarly);
+      const closeEarly = (actor: string, expectedRound: number) => request(app.getHttpServer())
+        .post(base + '/preference-collection/close-early').set('Authorization', actor).send({ expectedRound });
+      const [{ preference_round: round }] = await db.query('SELECT preference_round FROM meetup_sessions WHERE id = $1', [meetupId]);
+      await closeEarly(joinedByLink, round).expect(403);
+      const closed = await closeEarly(authorization, round).expect(200);
+      expect(closed.body).toMatchObject({ preferenceCollectionStatus: 'COLLECTING', preferenceClosedAt: expect.any(String) });
+      await closeEarly(authorization, round).expect(200, closed.body);
+      await request(app.getHttpServer()).put(base + '/preferences').set('Authorization', authorization)
+        .send({ preferences: [] }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('PREFERENCE_COLLECTION_CLOSED_EARLY'));
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(beforeEarly);
+      googleMode = 'routeFailure';
+      await start().expect(503);
+      await request(app.getHttpServer()).get(base).set('Authorization', authorization).expect(200)
+        .expect(({ body }) => expect(body).toMatchObject({ preferenceCollectionStatus: 'COLLECTING', preferenceClosedAt: closed.body.preferenceClosedAt }));
+      googleMode = 'success';
+      const key = randomUUID();
+      const run = () => request(app.getHttpServer()).post(base + '/recommendation-runs')
+        .set('Authorization', authorization).set('Idempotency-Key', key).send(body());
+      const completed = await run().expect(200);
+      await run().expect(200).expect(({ body }) => expect(body.id).toBe(completed.body.id));
     } finally {
+      googleMode = 'success';
       toggle.restore();
       eligibility.mockRestore();
-      await db.query('UPDATE meetup_sessions SET preference_deadline_at = NULL WHERE id = $1', [meetupId]);
+      await db.query('UPDATE meetup_sessions SET preference_deadline_at = NULL, preference_closed_at = NULL WHERE id = $1', [meetupId]);
       if (pollMeetupId) {
+        await redis.del(`meetup-location:${pollMeetupId}:${actorId}`);
+        await redis.del(`meetup-location:${pollMeetupId}:${memberId}`);
+        await db.query("UPDATE meetup_sessions SET preference_collection_status = 'COLLECTING', active_recommendation_run_id = NULL WHERE id = $1", [pollMeetupId]);
+        await db.query('DELETE FROM recommendation_runs WHERE meetup_id = $1', [pollMeetupId]);
         await db.query("DELETE FROM outbox_events WHERE payload->>'meetupId' = $1", [pollMeetupId]);
         await db.query(
           'DELETE FROM chat_conversation_members WHERE conversation_id IN (SELECT id FROM chat_conversations WHERE meetup_id = $1)',
@@ -705,6 +817,136 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         );
         await db.query('DELETE FROM chat_conversations WHERE meetup_id = $1', [pollMeetupId]);
         await db.query('DELETE FROM meetup_sessions WHERE id = $1', [pollMeetupId]);
+      }
+      await db.query('DELETE FROM user_sessions WHERE id = $1', [lateSession]);
+      await db.query('DELETE FROM user_accounts WHERE id = $1', [lateId]);
+    }
+  });
+
+  it('confirms an open time poll and closes both response windows atomically', async () => {
+    const host = 'Bearer ' + await token();
+    const member = 'Bearer ' + await token(memberId, memberSessionId);
+    const createMeetup = app.get(CreateMeetupUseCase) as unknown as { timePollCreationEnabled: boolean };
+    const toggle = jest.replaceProperty(createMeetup, 'timePollCreationEnabled', true);
+    const eligibility = jest.spyOn(app.get<InviteeEligibilityPort>(INVITEE_ELIGIBILITY), 'eligibleIds')
+      .mockResolvedValue([memberId]);
+    const time = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const deadline = time(30);
+    const inviteDeadline = time(45);
+    let id: string | undefined;
+    const providerCalls = [placeRequestBodies.length, routeRequestCount];
+    try {
+      const created = await request(app.getHttpServer()).post('/api/v1/meetups')
+        .set('Authorization', host).send({
+          title: 'End responses early', inviteeIds: [memberId], placeType: 'cafe',
+          searchRadiusM: 1500, timePoll: { options: [time(90), time(120)] },
+          preferenceDeadlineAt: deadline, invitationDeadlineAt: inviteDeadline, voteDeadlineAt: time(150),
+        }).expect(201);
+      id = created.body.id as string;
+      const path = '/api/v1/meetups/' + id;
+      const [first, second] = created.body.timePoll.options;
+      const close = (payload: object, authorization = host) => request(app.getHttpServer())
+        .post(path + '/preference-collection/close-early').set('Authorization', authorization).send(payload);
+      const vote = () => request(app.getHttpServer()).put(path + '/time-poll/votes/me')
+        .set('Authorization', member).send({ optionIds: [second.id] });
+      const put = (payload: object) => request(app.getHttpServer()).put(path + '/preferences')
+        .set('Authorization', member).send(payload);
+
+      await request(app.getHttpServer()).post(path + '/invitations/accept')
+        .set('Authorization', member).expect(200);
+      const outsider = 'Bearer ' + await token(outsiderId, outsiderSessionId);
+      await close({ expectedRound: 1 }).expect(400);
+      await close({ expectedRound: 1, voteDeadlineAt: null }).expect(400);
+      await close({ expectedRound: 1, optionId: first.id }, member).expect(403);
+      await close({ expectedRound: 2, optionId: first.id }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('PREFERENCE_ROUND_MISMATCH'));
+      await close({ expectedRound: 1, optionId: randomUUID() }).expect(400);
+      await close({ expectedRound: 1, optionId: first.id }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_DEADLINE_CONFLICT'));
+
+      // Isolate AI quota from the other tests that reuse the member account.
+      const draftStore = app.get<PreferenceDraftStore>(PREFERENCE_DRAFT_STORE);
+      const providerAllowance = jest.spyOn(draftStore, 'allowRequest').mockResolvedValueOnce(true);
+      const sessionAllowance = jest.spyOn(draftStore, 'registerSession').mockResolvedValueOnce(true);
+      let receipt: { confirmation: object; response: object };
+      try {
+        const draft = await request(app.getHttpServer()).post(path + '/preferences/suggest')
+          .set('Authorization', member).send({ message: 'Muon di cong vien' }).expect(200);
+        expect(draft.body.mode).toBe('proposal');
+        const confirmation = draft.body.confirmation as object;
+        const saved = await put(confirmation).expect(200);
+        receipt = { confirmation, response: saved.body as object };
+      } finally {
+        providerAllowance.mockRestore();
+        sessionAllowance.mockRestore();
+      }
+      const decision = { expectedRound: 1, optionId: first.id, voteDeadlineAt: null };
+      const [closed, contemporaneousVote, contemporaneousWrite, finalize] = await Promise.all([
+        close(decision),
+        vote(),
+        put({ preferences: [], budgetVnd: 50_000 }),
+        request(app.getHttpServer()).post(path + '/time-poll/finalize')
+          .set('Authorization', host).send({ optionId: second.id }),
+      ]);
+      expect(closed.status).toBe(200);
+      expect([200, 409]).toContain(contemporaneousVote.status);
+      expect([200, 409]).toContain(contemporaneousWrite.status);
+      expect(finalize.status).toBe(409);
+      expect(closed.body).toMatchObject({
+        scheduledAt: first.scheduledAt,
+        chosenOptionId: first.id,
+        timePollClosedAt: expect.any(String),
+        preferenceDeadlineAt: deadline,
+      });
+      expect(closed.body.timePollClosedAt).toBe(closed.body.preferenceClosedAt);
+      await vote().expect(409).expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_POLL_CLOSED'));
+      await put({ preferences: [], aiSuggestionId: randomUUID(), aiSuggestionRevision: 1 }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('PREFERENCE_COLLECTION_CLOSED_EARLY'));
+      await put(receipt.confirmation).expect(200, receipt.response);
+      await close(decision).expect(200, closed.body);
+      await close({ ...decision, optionId: second.id }).expect(409);
+      await close({ ...decision, voteDeadlineAt: time(60) }).expect(409);
+      await request(app.getHttpServer()).get(path).set('Authorization', host).expect(200)
+        .expect(({ body }) => expect(body).toMatchObject({
+          scheduledAt: first.scheduledAt, invitationDeadlineAt: inviteDeadline, voteDeadlineAt: null,
+          timePoll: { status: 'FINALIZED', chosenOptionId: first.id, deadlineAt: deadline },
+        }));
+      expect(await db.query('SELECT id FROM recommendation_runs WHERE meetup_id = $1', [id])).toEqual([]);
+      expect([placeRequestBodies.length, routeRequestCount]).toEqual(providerCalls);
+
+      for (const [user, latitude] of [[actorId, 10.7], [memberId, 10.704]] as const) {
+        await redis.set(`meetup-location:${id}:${user}`, JSON.stringify({
+          latitude, longitude: 106.7, accuracy: 10, recordedAt: new Date().toISOString(),
+        }), 300);
+      }
+      const key = randomUUID();
+      const start = () => request(app.getHttpServer()).post(path + '/recommendation-runs')
+        .set('Authorization', host).set('Idempotency-Key', key).send(body());
+      const run = await start().expect(200);
+      expect(run.body.scheduledAtSnapshot).toBe(first.scheduledAt);
+      await start().expect(200).expect(({ body }) => expect(body.id).toBe(run.body.id));
+
+      await request(app.getHttpServer()).post(path + '/preference-collection/reopen')
+        .set('Authorization', host).send({ expectedRound: 1, preferenceDeadlineAt: time(45) }).expect(200);
+      await close(decision).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('PREFERENCE_ROUND_MISMATCH'));
+      await put({ preferences: [], budgetVnd: 20_000 }).expect(200);
+      await request(app.getHttpServer()).get(path).set('Authorization', outsider).expect(404);
+    } finally {
+      toggle.restore();
+      eligibility.mockRestore();
+      if (id) {
+        await redis.del(`meetup-location:${id}:${actorId}`);
+        await redis.del(`meetup-location:${id}:${memberId}`);
+        await db.query("UPDATE meetup_sessions SET preference_collection_status = 'COLLECTING', active_recommendation_run_id = NULL WHERE id = $1", [id]);
+        await db.query('DELETE FROM recommendation_runs WHERE meetup_id = $1', [id]);
+        await db.query("DELETE FROM outbox_events WHERE payload->>'meetupId' = $1", [id]);
+        await db.query(
+          'DELETE FROM chat_conversation_members WHERE conversation_id IN (SELECT id FROM chat_conversations WHERE meetup_id = $1)',
+          [id],
+        );
+        await db.query('DELETE FROM chat_conversations WHERE meetup_id = $1', [id]);
+        await db.query('DELETE FROM meetup_sessions WHERE id = $1', [id]);
       }
     }
   });
@@ -1296,7 +1538,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           VALUES ($1,$2,$3,'accepted',$4,NOW(),NOW())`, [participant.id, meetupId, participant.user, actorId]);
         if (index < 6) {
           await db.query(`INSERT INTO privacy_settings (id,user_id,sharing_mode,is_location_sharing_enabled,use_approximate_location,nearby_feature_enabled,selected_friend_ids,updated_at)
-            VALUES ($1,$2,'meetup_only',true,false,false,'{}',NOW())`, [randomUUID(), participant.user]);
+            VALUES ($1,$2,'meetup_only',true,false,false,'{}',NOW() - interval '1 minute')`, [randomUUID(), participant.user]);
           await redis.set('meetup-location:' + meetupId + ':' + participant.user,
             JSON.stringify({ latitude: 10.701, longitude: 106.701, accuracy: 10, recordedAt: new Date().toISOString() }), 300);
         }
@@ -1654,8 +1896,15 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         .expect(({ body }) => expect(body.code).toBe('PREFERENCE_DEADLINE_PASSED'));
       await put(edited.confirmation).expect(409).expect(({ body }) =>
         expect(body.code).toBe('PREFERENCE_DRAFT_CONFLICT'));
+      await db.query("UPDATE meetup_sessions SET preference_deadline_at = NOW() + interval '5 minutes' WHERE id = $1", [meetupId]);
+      const [{ preference_round: round }] = await db.query('SELECT preference_round FROM meetup_sessions WHERE id = $1', [meetupId]);
+      await request(app.getHttpServer()).post(`/api/v1/meetups/${meetupId}/preference-collection/close-early`)
+        .set('Authorization', 'Bearer ' + await token()).send({ expectedRound: round }).expect(200);
+      await put(confirm).expect(200).expect(saved.body);
+      await put({ ...confirm, aiSuggestionId: randomUUID() }).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('PREFERENCE_COLLECTION_CLOSED_EARLY'));
     } finally {
-      await db.query('UPDATE meetup_sessions SET preference_deadline_at = NULL WHERE id = $1', [meetupId]);
+      await db.query('UPDATE meetup_sessions SET preference_deadline_at = NULL, preference_closed_at = NULL WHERE id = $1', [meetupId]);
       await db.query('DELETE FROM meetup_participant_preferences WHERE meetup_participant_id = $1', [memberParticipantId]);
       await db.query('UPDATE meetup_participants SET max_travel_seconds = NULL, latest_preference_confirmation = NULL WHERE id = $1', [memberParticipantId]);
     }

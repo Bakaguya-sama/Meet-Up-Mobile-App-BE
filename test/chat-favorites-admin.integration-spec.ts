@@ -1,3 +1,4 @@
+import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
@@ -34,6 +35,8 @@ import { ListMeetupHistoryQuery } from '../src/bounded-contexts/meetups/applicat
 import { CastMeetupVoteUseCase } from '../src/bounded-contexts/meetups/application/use-cases/cast-meetup-vote.use-case';
 import { FinalizeMeetupUseCase } from '../src/bounded-contexts/meetups/application/use-cases/finalize-meetup.use-case';
 import { VoteWinnerDomainService } from '../src/bounded-contexts/meetups/domain/services/vote-winner.domain-service';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
@@ -113,6 +116,8 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
         UserSessionEntity,
         AuditLogEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         MeetupVoteEntity,
@@ -147,6 +152,7 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
+        FinalizeMeetupTimePolls1792410000000,
         CreateRecommendationResults1792110000000,
         AddPublicHandleToUserAccounts1792130000000,
         AddChatFavoritesAndAdminAudit1792140000000,
@@ -165,6 +171,7 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
     await expectUnifiedSchema(true);
     // Undo the complete Step-5 tail as well, so this preserves the original
     // migration-cycle assertion for the unified-chat migration.
+    await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns

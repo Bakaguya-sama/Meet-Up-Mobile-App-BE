@@ -149,6 +149,7 @@ export class RecommendationsController {
         meetupId: { type: 'string', format: 'uuid' },
         preferenceRound: { type: 'integer' },
         preferenceDeadlineAt: { type: 'string', format: 'date-time' },
+        preferenceClosedAt: { type: 'string', format: 'date-time' },
         preferenceCollectionStatus: {
           type: 'string',
           enum: ['COLLECTING', 'LOCKED'],

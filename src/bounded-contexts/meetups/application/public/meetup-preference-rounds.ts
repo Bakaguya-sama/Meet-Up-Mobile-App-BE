@@ -12,6 +12,7 @@ export function preferenceRoundView(state: MeetupState) {
     preferenceCollectionStatus:
       state.preferenceCollectionStatus ?? 'COLLECTING',
     activeRecommendationRunId: state.activeRecommendationRunId ?? null,
+    ...(state.preferenceClosedAt && { preferenceClosedAt: state.preferenceClosedAt.toISOString() }),
     ...(state.preferenceDeadlineAt && {
       preferenceDeadlineAt: state.preferenceDeadlineAt.toISOString(),
     }),

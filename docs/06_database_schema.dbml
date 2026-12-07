@@ -171,6 +171,7 @@
     description varchar(1000)
     scheduled_at timestamptz [note: 'Null while time is pending; required for selected/finished meetups.']
     preference_deadline_at timestamptz [note: 'Response deadline of the current preference round. Null for legacy rounds.']
+    preference_closed_at timestamptz [note: 'Explicit early closure of the current preference round. Cleared on reopen.']
     invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
     vote_deadline_at timestamptz
     search_radius_m integer [not null]
@@ -197,6 +198,9 @@
     id uuid [pk]
     meetup_id uuid [not null, unique]
     deadline_at timestamptz [not null]
+    chosen_option_id uuid
+    closed_at timestamptz
+    finalization_request_hash varchar(64) [note: 'Canonical retry identity after finalization. Combined early close also binds the action and preference round.']
 
     Indexes {
       (id, meetup_id) [unique]
@@ -224,11 +228,12 @@
     Indexes {
       (poll_id, participant_id, option_id) [pk]
     }
-    Note: 'Persistence reserved for phase 9.2.'
+    Note: 'History is retained. The organizer projection counts only votes from currently accepted participants.'
   }
 
   Ref: meetup_time_polls.meetup_id > meetup_sessions.id [delete: cascade]
   Ref: meetup_time_options.poll_id > meetup_time_polls.id [delete: cascade]
+  Ref: meetup_time_polls.(id, chosen_option_id) > meetup_time_options.(poll_id, id)
   Ref: meetup_time_votes.(poll_id, meetup_id) > meetup_time_polls.(id, meetup_id) [delete: cascade]
   Ref: meetup_time_votes.(poll_id, option_id) > meetup_time_options.(poll_id, id) [delete: cascade]
   Ref: meetup_time_votes.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]

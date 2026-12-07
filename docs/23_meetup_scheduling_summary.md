@@ -4,16 +4,16 @@
 
 ## 1. Chọn giờ hẹn
 
-Backend 9.1 đã có dữ liệu lịch, hạn preferences và đường đọc. Tạo poll mặc định tắt. Bình chọn giờ, chốt giờ và kết thúc thu thập sớm là hành vi dự kiến ở 9.2.
+Backend 9.2 bổ sung API bình chọn giờ, chốt giờ và kết thúc thu thập sớm. Tạo poll vẫn mặc định tắt trong giai đoạn tích hợp.
 
 | Khi tạo meetup         | Nhóm sẽ làm gì?                                                                                                                                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Hẹn ngay một giờ**   | Host nhập giờ hẹn và hạn gửi sở thích. Khi đến hạn, hoặc sau khi host xác nhận kết thúc thu thập sớm, host có thể bấm **Tìm địa điểm**.                                                                       |
-| **Bình chọn giờ rảnh** | Host đưa từ hai lựa chọn và một hạn phản hồi chung cho chọn giờ và sở thích. Thành viên có thể thao tác hai phần trên cùng màn hình. **Bình chọn giờ** do thành viên tự chọn; **Sở thích** có thể nhập tay hoặc dùng AI Suggest rồi xem lại và xác nhận. Hai phần lưu riêng. Hết hạn, host chốt một giờ còn hiệu lực rồi bấm **Tìm địa điểm**. |
+| **Bình chọn giờ rảnh** | Host đưa từ hai lựa chọn và một hạn phản hồi chung cho chọn giờ và sở thích. Thành viên có thể thao tác hai phần trên cùng màn hình. **Bình chọn giờ** do thành viên tự chọn; **Sở thích** có thể nhập tay hoặc dùng AI Suggest rồi xem lại và xác nhận. Hai phần lưu riêng. Host có thể chọn một giờ để đóng cả hai phần trước hạn, hoặc đợi hết hạn rồi chốt giờ. Sau đó host bấm **Tìm địa điểm**. |
 
 Link mời hiển thị **Đang chọn giờ** khi nhóm chưa chốt. Người vào sau hạn bình chọn vẫn có thể tham gia nếu link và đợt nhận thành viên còn mở. Giờ rảnh là thông tin để host quyết định. Thành viên vẫn có thể tham gia dù chưa phản hồi hoặc đã chọn giờ khác.
 
-Host kết thúc thu thập sớm bằng xác nhận riêng khi đã có giờ chính thức. Thành viên dừng gửi hoặc sửa sở thích ngay. Khi cần thu tiếp, host mở vòng mới và đặt hạn mới, còn sở thích cũ được giữ lại.
+Khi poll còn mở, hộp xác nhận đóng sớm yêu cầu host chọn giờ và báo rõ cả hai phần sẽ chuyển sang chỉ đọc. Khi đã có giờ chính thức, hộp xác nhận chỉ đóng preferences. Khi cần thu tiếp, host mở vòng preferences mới với hạn mới. Giờ chính thức, lịch sử poll và sở thích cũ được giữ lại.
 
 ## 2. Đổi giờ hẹn
 

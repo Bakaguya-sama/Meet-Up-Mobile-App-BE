@@ -1,5 +1,9 @@
 import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
-import { preferenceResponsesExpired } from '../../domain/aggregates/meetup.aggregate';
+import type { VisibleMeetup } from '../ports/persistence/meetup-store.port';
+import {
+  preferenceResponsesExpired,
+  timePollStatus,
+} from '../../domain/aggregates/meetup.aggregate';
 import type {
   MeetupState,
   ParticipantState,
@@ -62,6 +66,9 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
       preferenceDeadlineAt: state.preferenceDeadlineAt.toISOString(),
       preferenceDeadlinePassed: preferenceResponsesExpired(state, new Date()),
     }),
+    ...(state.preferenceClosedAt && {
+      preferenceClosedAt: state.preferenceClosedAt.toISOString(),
+    }),
     invitationDeadlineAt: state.invitationDeadlineAt.toISOString(),
     voteDeadlineAt: state.voteDeadlineAt?.toISOString() ?? null,
     searchRadiusM: state.searchRadiusM,
@@ -78,16 +85,28 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
   };
 }
 
-export function toMeetupDetail(state: MeetupState, actorId: string) {
+export function toMeetupDetail(state: VisibleMeetup, actorId: string) {
   return {
     ...toMeetupSummary(state),
     ...(state.timePoll && {
       timePoll: {
         id: state.timePoll.id,
         deadlineAt: state.timePoll.deadlineAt.toISOString(),
+        status: timePollStatus(state.timePoll, state.status, new Date()),
+        ...(state.timePoll.closedAt && {
+          closedAt: state.timePoll.closedAt.toISOString(),
+          chosenOptionId: state.timePoll.chosenOptionId,
+        }),
+        ...(state.timePollVotes && {
+          myOptionIds: state.timePollVotes.myOptionIds,
+        }),
         options: state.timePoll.options.map(({ id, scheduledAt }) => ({
           id,
           scheduledAt: scheduledAt.toISOString(),
+          ...(state.organizerId === actorId.toLowerCase() &&
+            state.timePollVotes?.counts && {
+              voteCount: state.timePollVotes.counts[id] ?? 0,
+            }),
         })),
       },
     }),

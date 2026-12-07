@@ -129,6 +129,7 @@ export const meetupSummarySchema: SchemaObject = {
     scheduleStatus: { type: 'string', enum: ['PENDING'] },
     preferenceDeadlineAt: date,
     preferenceDeadlinePassed: { type: 'boolean' },
+    preferenceClosedAt: date,
     id: uuid,
     organizerId: uuid,
     status: {
@@ -159,16 +160,33 @@ export const meetupDetailSchema: SchemaObject = {
     ...meetupSummarySchema.properties,
     timePoll: {
       type: 'object',
-      required: ['id', 'deadlineAt', 'options'],
+      required: ['id', 'deadlineAt', 'status', 'options'],
       properties: {
         id: uuid,
         deadlineAt: date,
+        status: {
+          type: 'string',
+          enum: [
+            'OPEN',
+            'AWAITING_FINALIZATION',
+            'FINALIZED',
+            'EXPIRED',
+            'CLOSED',
+          ],
+        },
+        chosenOptionId: uuid,
+        closedAt: date,
+        myOptionIds: { type: 'array', items: uuid },
         options: {
           type: 'array',
           items: {
             type: 'object',
             required: ['id', 'scheduledAt'],
-            properties: { id: uuid, scheduledAt: date },
+            properties: {
+              id: uuid,
+              scheduledAt: date,
+              voteCount: { type: 'integer', minimum: 0 },
+            },
           },
         },
       },

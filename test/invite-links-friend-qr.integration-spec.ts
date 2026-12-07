@@ -1,3 +1,4 @@
+import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
@@ -27,6 +28,8 @@ import { RedisFriendQrSessionStore } from '../src/bounded-contexts/friends/infra
 import { TypeOrmFriendshipRepository } from '../src/bounded-contexts/friends/infrastructure/persistence/typeorm/typeorm-friendship-repository';
 import { MeetupInviteLinkToken } from '../src/bounded-contexts/meetups/domain/aggregates/meetup-invite-link';
 import { MeetupInviteLinkEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-invite-link.typeorm-entity';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantPreferenceEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
@@ -85,6 +88,8 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
         UserAccountEntity,
         FriendshipEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         MeetupInviteLinkEntity,
@@ -110,6 +115,7 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
+        FinalizeMeetupTimePolls1792410000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,
@@ -121,6 +127,7 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
     await db.runMigrations();
     expect(await hasColumn('user_accounts', 'public_handle')).toBe(true);
     expect(await hasTable('meetup_invite_links')).toBe(true);
+    await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns

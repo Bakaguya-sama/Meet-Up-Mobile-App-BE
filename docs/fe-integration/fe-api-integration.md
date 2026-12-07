@@ -1,6 +1,6 @@
 # Tài liệu tích hợp API cho Frontend
 
-Nguồn chuẩn: 14 file controller, 16 controller class, 73 HTTP route decorator, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
+Nguồn chuẩn: 16 file controller, 18 controller class, 80 HTTP route decorators, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
 
 ## 1. Quy ước chung
 
@@ -140,9 +140,9 @@ Cả hai gửi `title` (1–150 ký tự sau khi trim), `invitationDeadlineAt`, 
 }
 ```
 
-- Gửi datetime ISO 8601 có `Z` hoặc UTC offset. Poll cần ít nhất hai lựa chọn tương lai khác nhau theo thời điểm tuyệt đối. `preferenceDeadlineAt` phải ở tương lai và sớm hơn giờ hẹn cố định hoặc lựa chọn sớm nhất. Trong poll, backend dùng một hạn để khởi tạo cả `timePoll.deadlineAt` và hạn preferences vòng đầu. Cả hai nhánh yêu cầu hạn nhận thành viên còn ở tương lai. Với giờ cố định, hạn nhận thành viên và hạn vote địa điểm nếu có phải ở trước hoặc bằng giờ hẹn.
+- Gửi datetime ISO 8601 có `Z` hoặc UTC offset. Poll cần ít nhất hai lựa chọn tương lai khác nhau theo thời điểm tuyệt đối. `preferenceDeadlineAt` phải ở tương lai và sớm hơn giờ hẹn cố định hoặc lựa chọn sớm nhất. Trong poll, backend dùng một hạn để khởi tạo cả `timePoll.deadlineAt` và hạn preferences vòng đầu. Host có thể chốt và đóng cả hai trước hạn theo Mục 9.2. Cả hai nhánh yêu cầu hạn nhận thành viên còn ở tương lai. Với giờ cố định, hạn nhận thành viên và hạn vote địa điểm nếu có phải ở trước hoặc bằng giờ hẹn.
 - `400 INVALID_INPUT` khi trộn hai nhánh, thiếu giờ/poll, thiếu hạn của nhánh poll hoặc dữ liệu sai. `400 MEETUP_INVITEE_UNAVAILABLE` khi invitee không đủ điều kiện. `409 MEETUP_TIME_POLL_UNAVAILABLE` khi nhánh tạo poll đang tắt. FE giữ dữ liệu form, báo poll chưa khả dụng và cho organizer chủ động chuyển sang **Hẹn ngay một giờ**.
-- Tạo poll mặc định tắt qua `MEETUP_TIME_POLL_CREATION_ENABLED`. Migration schema riêng lẻ chưa phát hành khả năng tạo poll. FE triển khai đọc meetup pending trước khi bật khả năng gửi nhánh poll. Vote giờ, chốt giờ và đóng thu thập sớm thuộc 9.2.
+- Tạo poll mặc định tắt qua `MEETUP_TIME_POLL_CREATION_ENABLED`. Migration schema riêng lẻ chưa phát hành khả năng tạo poll. FE triển khai đọc meetup pending trước khi bật khả năng gửi nhánh poll. Xem [API vote giờ, chốt giờ và đóng thu thập sớm](#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm).
 
 ### BE-33 — Preview và tham gia bằng link
 
@@ -157,7 +157,7 @@ Preview công khai `GET /api/v1/meetup-invites/:token/preview` (STT 52) trả `t
 }
 ```
 
-Preview chỉ dùng cho thông tin công khai. Sau khi người dùng đăng nhập và `POST /api/v1/meetup-invites/:token/accept` (STT 53) trả `meetupId`, mở chi tiết meetup bằng Bearer token để lấy poll và trạng thái hiện tại. Accept link không gửi phiếu giờ hoặc lưu preferences. Nếu link hết hạn, bị thu hồi hoặc hết hạn nhận thành viên, xử lý `404` theo luồng link hiện có.
+Preview chuyển sang giờ chính thức sau khi host chốt theo hạn hoặc chốt và đóng sớm. Preview chỉ dùng cho thông tin công khai. Sau khi người dùng đăng nhập và `POST /api/v1/meetup-invites/:token/accept` (STT 53) trả `meetupId`, mở chi tiết meetup bằng Bearer token để lấy poll và trạng thái hiện tại. Accept link không gửi phiếu giờ hoặc lưu preferences. Nếu link hết hạn, bị thu hồi hoặc hết hạn nhận thành viên, xử lý `404` theo luồng link hiện có.
 
 ### Catalog sở thích
 
@@ -233,18 +233,55 @@ Với bản bàn giao `medoid-fixed`, FE mô tả bán kính là cố định. N
 
 Xem [API 33](#api-33--tạo-meetup) cho payload tạo và [BE-33](#be-33--preview-và-tham-gia-bằng-link) cho luồng mở link.
 
-Response pending có `scheduledAt: null`, `scheduleStatus: "PENDING"`. Detail có thêm `timePoll: { id, deadlineAt, options: [{ id, scheduledAt }] }`. List và preview dùng trạng thái lịch; preview công khai không trả poll options, participant hay preferences. Khi có hạn, response meetup có `preferenceDeadlineAt` và `preferenceDeadlinePassed`. Ví dụ `preferenceCollectionStatus: "COLLECTING"` cùng `preferenceDeadlinePassed: true` nghĩa là đã hết quyền sửa dù chưa có run.
+Response pending có `scheduledAt: null`, `scheduleStatus: "PENDING"`. Detail có thêm `timePoll` theo contract Mục 9.2. List và preview dùng trạng thái lịch; preview công khai không trả poll options, participant hay preferences. Khi có hạn, response meetup có `preferenceDeadlineAt` và `preferenceDeadlinePassed`. Ví dụ `preferenceCollectionStatus: "COLLECTING"` cùng `preferenceDeadlinePassed: true` nghĩa là đã hết quyền sửa dù chưa có run.
 
 Khi có poll, FE có thể hiển thị hai phần trên cùng màn hình và giữ trạng thái lưu riêng:
 
-- **Bình chọn giờ**. Người dùng tự chọn hoặc bỏ chọn một hay nhiều lựa chọn từ poll. Dùng luồng vote giờ của Mục 9.2 khi phát hành. Phần này không có AI Suggest.
+- **Bình chọn giờ**. Người dùng tự chọn hoặc bỏ chọn một hay nhiều lựa chọn từ poll. Dùng luồng vote giờ của Mục 9.2. Phần này không có AI Suggest.
 - **Sở thích**. Người dùng nhập tay hoặc chọn **Dùng AI gợi ý** nếu khả dụng. Gọi `POST /api/v1/meetups/:meetupId/preferences/suggest` để tạo bản nháp. Sau khi xem và sửa, xác nhận bằng `PUT /api/v1/meetups/:meetupId/preferences`. Phần này xử lý tag/mức độ, budget cá nhân, ngưỡng di chuyển và phương tiện. Câu như “Mình rảnh 19:30, thích ăn pizza” chỉ có thể tạo đề xuất sở thích. Để vote 19:30, người dùng tự chọn khung giờ đó trong phần **Bình chọn giờ**.
 
 Sau hạn hoặc khi host đã đóng sớm, sở thích chuyển chỉ đọc. Hiển thị riêng trạng thái **Đã khóa sở thích** khi run đã bắt đầu và khôi phục trạng thái từ API khi reconnect.
 
 Ở 9.1, PUT và AI Suggest/confirmation mới sau hạn trả `409 PREFERENCE_DEADLINE_PASSED`. Retry đúng payload đã commit vẫn replay. Run mới bị từ chối với `409 MEETUP_SCHEDULE_REQUIRED` nếu chưa có giờ chính thức, hoặc `409 PREFERENCE_COLLECTION_OPEN` nếu còn hạn preferences. Khi mở vòng mới có hạn qua route reopen hiện có, gửi `expectedRound` cùng `preferenceDeadlineAt` mới. Client legacy chưa có hạn tiếp tục dùng luồng cũ.
 
-**Mục 9.2 dự kiến** bổ sung vote giờ, chốt giờ và xác nhận **Kết thúc thu thập sớm**. Thao tác đóng sớm sẽ đứng riêng trước **Tìm địa điểm**. [Prototype và nội dung xác nhận](../24_meetup_scheduling_fe_design.md#lịch-hẹn-và-gợi-ý-địa-điểm)
+#### Mục 9.2 — Bình chọn giờ, chốt giờ và đóng preferences sớm
+
+**Tách hai khu vực trên FE**, kể cả khi đặt trên cùng màn hình chi tiết. Mỗi khu vực có nút lưu, validation, loading, lỗi và retry riêng:
+
+1. **Bình chọn giờ** dùng checkbox và gửi mảng ID của poll. Thành viên thao tác trực tiếp. Ẩn khu vực này nếu meetup không có poll.
+2. **Chọn preferences** hỗ trợ nhập tay hoặc **Dùng AI gợi ý** khi khả dụng. Người dùng review, sửa và xác nhận bản nháp bằng API preferences hiện có. Nội dung AI nhắc đến giờ vẫn chỉ tạo đề xuất sở thích.
+
+| Hành động | HTTP và body | Response |
+| --- | --- | --- |
+| Lưu phiếu giờ của tôi | `PUT /api/v1/meetups/:meetupId/time-poll/votes/me` với `{ "optionIds": ["<option-1>", "<option-2>"] }` | `200 { optionIds }`. Gửi `[]` để bỏ toàn bộ. |
+| Host chốt giờ sau hạn poll | `POST /api/v1/meetups/:meetupId/time-poll/finalize` với `{ "optionId": "<option-1>" }` | `200 MeetupDetailResponse` có `scheduledAt` chính thức và poll lịch sử, ví dụ `timePoll: { status: "FINALIZED", chosenOptionId, closedAt, ... }`. |
+| Host chốt giờ và đóng cả hai phần khi poll còn mở | `POST /api/v1/meetups/:meetupId/preference-collection/close-early` với `{ "expectedRound": 1, "optionId": "<option-1>", "voteDeadlineAt": null }` | `200 ClosePreferenceCollectionEarlyResponse` gồm trạng thái vòng, `preferenceClosedAt`, `scheduledAt`, `chosenOptionId` và `timePollClosedAt`. |
+| Host đóng preferences khi đã có giờ chính thức | Cùng route `close-early` với `{ "expectedRound": 1 }` | `200 ClosePreferenceCollectionEarlyResponse` có trạng thái vòng và `preferenceClosedAt` khi đóng sớm. |
+
+Ví dụ response rút gọn khi chốt poll sớm. `COLLECTING` là trạng thái khóa của recommendation. `preferenceClosedAt` cho biết quyền gửi và sửa đã đóng.
+
+```json
+{
+  "meetupId": "52c57f9c-c01d-4221-982e-01a1e3ad238a",
+  "preferenceRound": 1,
+  "preferenceCollectionStatus": "COLLECTING",
+  "activeRecommendationRunId": null,
+  "preferenceDeadlineAt": "2026-12-11T05:00:00.000Z",
+  "preferenceClosedAt": "2026-12-11T04:00:00.000Z",
+  "scheduledAt": "2026-12-12T12:30:00.000Z",
+  "chosenOptionId": "ac849852-9633-4c38-a1ef-810253d6de50",
+  "timePollClosedAt": "2026-12-11T04:00:00.000Z"
+}
+```
+
+- **Vote giờ** yêu cầu caller `accepted`. Deadline dùng giờ server. `409 MEETUP_TIME_POLL_CLOSED` nghĩa là phiếu đã đóng. Nếu mất response, GET chi tiết và dùng `timePoll.myOptionIds` để đối chiếu, kể cả khi đã quá hạn. Host có `voteCount` trên từng option khi GET detail. Số đếm chỉ gồm thành viên đang `accepted`. Hệ thống giữ các phiếu cũ và sẽ tính lại nếu thành viên quay lại với cùng ID participant. Thành viên chỉ xem lựa chọn của chính mình. Response từ mutation meetup khác có thể omit dữ liệu phiếu. Khi đó FE giữ dữ liệu vừa đọc hoặc tải lại GET detail.
+- **Poll detail** có `OPEN`, `AWAITING_FINALIZATION`, `FINALIZED`, `EXPIRED` hoặc `CLOSED`. Khi finalized, đọc `chosenOptionId` và `closedAt`. **Chốt giờ** chỉ hiển thị cho host khi đang chờ chốt, với những lựa chọn còn ở tương lai. Preview công khai BE-33 giữ dữ liệu tối thiểu và hiện giờ chính thức sau khi chốt.
+- **Chốt giờ** có thể gửi thêm `invitationDeadlineAt` và `voteDeadlineAt` nếu có `409 MEETUP_TIME_DEADLINE_CONFLICT`. Omit giữ giá trị. `voteDeadlineAt: null` xóa hạn vote địa điểm. Hạn mới gửi phải còn ở tương lai và không muộn hơn giờ chọn. Retry cùng body trả quyết định đã lưu. Nếu nhận `MEETUP_TIME_POLL_FINALIZED`, tải lại detail để xem quyết định hiện hành. Với `MEETUP_TIME_POLL_EXPIRED` hay `MEETUP_TIME_OPTION_EXPIRED`, tải lại poll và hiển thị lựa chọn còn hợp lệ nếu có.
+- **Đóng sớm khi poll còn mở** yêu cầu host chọn giờ và xác nhận cả hai phần chuyển sang chỉ đọc. `optionId` bắt buộc. Hai hạn còn lại có cùng quy tắc omit/null và kiểm tra xung đột như `finalize`. Tại hoặc sau deadline poll, lần đóng mới trả `409 MEETUP_TIME_POLL_DEADLINE_PASSED`. Tải lại detail và chuyển sang **Chốt giờ** nếu còn lựa chọn hợp lệ. Retry đúng payload đã commit vẫn trả quyết định ngay cả sau deadline, miễn còn đúng vòng. Nếu đổi lựa chọn hoặc các hạn đã gửi, `409 MEETUP_TIME_POLL_FINALIZED` yêu cầu đọc lại detail. Sau thành công, poll detail là `FINALIZED` và `closedAt` giữ mốc thực tế.
+- **Đóng sớm khi đã có giờ** chỉ gửi `expectedRound` và xác nhận tác động đến sở thích. Nếu hạn sở thích vừa qua, response có thể trả vòng hiện tại và omit `preferenceClosedAt`. Cả hai nhánh dùng `expectedRound` từ GET. `409 PREFERENCE_ROUND_MISMATCH` yêu cầu tải lại detail để tránh thao tác trên vòng mới. Khi đóng sớm, AI Suggest và ghi mới trả `PREFERENCE_COLLECTION_CLOSED_EARLY` nếu vòng chưa bị run khóa. Exact retry của receipt AI đã commit vẫn đọc lại kết quả đã lưu. Sau khi mất response hoặc reconnect, dùng GET detail để khôi phục giờ chính thức, poll và trạng thái vòng.
+- **Tìm địa điểm** là thao tác riêng sau khi đã có giờ chính thức và hết hạn hoặc đã đóng preferences sớm. Client legacy thiếu hạn tiếp tục dùng hành vi cũ. Sau một run lỗi, `COLLECTING` vẫn có thể kèm `preferenceClosedAt` hoặc `preferenceDeadlinePassed: true`. Host có thể retry tạo run hoặc reopen với hạn mới để cho sửa. Khi reconnect, lấy detail mới và dùng API GET run nếu có `activeRecommendationRunId`. Chốt giờ và đóng sớm chỉ lưu trạng thái.
+
+[Prototype và nội dung xác nhận](../24_meetup_scheduling_fe_design.md#lịch-hẹn-và-gợi-ý-địa-điểm) · [Roadmap 9.2](../13_implementation_plan.md#92-bình-chọn-giờ-và-host-chốt-giờ)
 
 ## 6. Recommendations và favorites
 
@@ -325,10 +362,8 @@ Tài liệu và `fe-api-types.ts` theo code/DTO/use case, không theo phần Swa
 
 ## 11. Đối chiếu số lượng
 
-- Controller files: **14**.
-- Controller classes: **16**.
-- HTTP route decorators trong source: **74**.
-- HTTP endpoint rows trong tài liệu: **74** (STT 1–74).
+- Source có **16** file controller, **18** controller class và **80** HTTP route decorators.
+- Bảng chính giữ các STT hiện có. Ba endpoint lịch 9.2 được liệt kê trong [mục riêng](#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm).
 - Socket client events: **3**; server event channels/contracts được liệt kê riêng.
 
 ## Friend Live Location extension

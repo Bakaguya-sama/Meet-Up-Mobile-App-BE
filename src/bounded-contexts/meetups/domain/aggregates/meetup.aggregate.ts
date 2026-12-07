@@ -79,7 +79,36 @@ export type PreferenceCollectionStatus = 'COLLECTING' | 'LOCKED';
 export interface MeetupTimePoll {
   id: string;
   deadlineAt: Date;
+  closedAt?: Date | null;
+  chosenOptionId?: string | null;
+  finalizationRequestHash?: string | null;
   options: Array<{ id: string; scheduledAt: Date }>;
+}
+
+export function timePollStatus(
+  poll: MeetupTimePoll,
+  status: MeetupStatus,
+  now: Date,
+) {
+  if (poll.closedAt) return 'FINALIZED' as const;
+  if (status !== 'inviting' && status !== 'choosing') return 'CLOSED' as const;
+  if (now < poll.deadlineAt) return 'OPEN' as const;
+  return poll.options.some((option) => option.scheduledAt > now)
+    ? ('AWAITING_FINALIZATION' as const)
+    : ('EXPIRED' as const);
+}
+
+export interface TimePollDecision {
+  optionId: string;
+  invitationDeadlineAt?: Date;
+  voteDeadlineAt?: Date | null;
+  requestHash: string;
+}
+
+interface TimePollVoteReplacement {
+  pollId: string;
+  participantId: string;
+  optionIds: string[];
 }
 
 export function preferenceResponsesExpired(
@@ -93,6 +122,7 @@ export function preferenceResponsesExpired(
 
 export interface MeetupState extends MeetupDetails {
   preferenceDeadlineAt?: Date | null;
+  preferenceClosedAt?: Date | null;
   timePoll?: MeetupTimePoll;
   preferenceCollectionStatus?: PreferenceCollectionStatus;
   preferenceRound?: number;
@@ -136,6 +166,7 @@ export type MeetupEvent = {
 /** BR-02/07/19, UC-05/06. All participant mutations belong to this aggregate. */
 export class Meetup {
   private readonly events: MeetupEvent[] = [];
+  private timePollVoteReplacement?: TimePollVoteReplacement;
 
   private constructor(private readonly state: MeetupState) {}
 
@@ -320,6 +351,12 @@ export class Meetup {
       throw new MeetupError(
         'MEETUP_SCHEDULE_REQUIRED',
         'Confirm the meetup time through the time poll',
+      );
+    }
+    if (patch.scheduledAt !== undefined && this.state.timePoll?.closedAt) {
+      throw new MeetupError(
+        'MEETUP_INVALID_TRANSITION',
+        'A confirmed poll time cannot be edited through meetup details',
       );
     }
     if (
@@ -612,6 +649,194 @@ export class Meetup {
     }
   }
 
+  replaceTimePollVotes(actorId: string, optionIds: string[], now: Date): void {
+    this.assertVisible(actorId);
+    const participant = this.state.participants.find(
+      (member) => member.userId === actorId,
+    );
+    if (participant?.status !== 'accepted') {
+      throw new MeetupError(
+        'MEETUP_FORBIDDEN',
+        'Only accepted participants can vote for a time',
+      );
+    }
+    const poll = this.requireTimePoll();
+    if (timePollStatus(poll, this.state.status, now) !== 'OPEN') {
+      throw new MeetupError(
+        'MEETUP_TIME_POLL_CLOSED',
+        'Time voting has closed',
+      );
+    }
+    const options = new Set(poll.options.map((option) => option.id));
+    if (
+      new Set(optionIds).size !== optionIds.length ||
+      optionIds.some((id) => !options.has(id))
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Choose distinct options from this time poll',
+      );
+    }
+    this.timePollVoteReplacement = {
+      pollId: poll.id,
+      participantId: participant.id,
+      optionIds,
+    };
+  }
+
+  pendingTimePollVoteReplacement(): TimePollVoteReplacement | undefined {
+    return structuredClone(this.timePollVoteReplacement);
+  }
+
+  finalizeTimePoll(
+    actorId: string,
+    input: TimePollDecision,
+    now: Date,
+  ): boolean {
+    this.assertOrganizer(actorId);
+    const poll = this.requireTimePoll();
+    if (this.replayTimePollDecision(poll, input)) return false;
+    this.assertEditable();
+    const status = timePollStatus(poll, this.state.status, now);
+    if (status === 'OPEN') {
+      throw new MeetupError(
+        'MEETUP_TIME_POLL_OPEN',
+        'Wait for the time voting deadline',
+      );
+    }
+    if (status === 'EXPIRED') {
+      throw new MeetupError(
+        'MEETUP_TIME_POLL_EXPIRED',
+        'No future time options remain',
+      );
+    }
+    this.applyTimePollDecision(poll, input, now);
+    return true;
+  }
+
+  private replayTimePollDecision(
+    poll: MeetupTimePoll,
+    input: TimePollDecision,
+  ): boolean {
+    if (!poll.closedAt) return false;
+    if (poll.finalizationRequestHash === input.requestHash) return true;
+    throw new MeetupError(
+      'MEETUP_TIME_POLL_FINALIZED',
+      'The time poll already has a different decision',
+    );
+  }
+
+  private applyTimePollDecision(
+    poll: MeetupTimePoll,
+    input: TimePollDecision,
+    now: Date,
+  ): void {
+    const choice = poll.options.find((option) => option.id === input.optionId);
+    if (!choice)
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Choose an option from this time poll',
+      );
+    if (choice.scheduledAt <= now) {
+      throw new MeetupError(
+        'MEETUP_TIME_OPTION_EXPIRED',
+        'Choose a time that is still in the future',
+      );
+    }
+
+    const invitationDeadlineAt =
+      input.invitationDeadlineAt ?? this.state.invitationDeadlineAt;
+    const voteDeadlineAt =
+      input.voteDeadlineAt === undefined
+        ? this.state.voteDeadlineAt
+        : input.voteDeadlineAt;
+    if (
+      invitationDeadlineAt > choice.scheduledAt ||
+      (input.invitationDeadlineAt !== undefined &&
+        (!Number.isFinite(invitationDeadlineAt.getTime()) ||
+          invitationDeadlineAt <= now)) ||
+      (voteDeadlineAt !== null && voteDeadlineAt > choice.scheduledAt) ||
+      (input.voteDeadlineAt != null &&
+        (!Number.isFinite(input.voteDeadlineAt.getTime()) ||
+          input.voteDeadlineAt <= now))
+    ) {
+      throw new MeetupError(
+        'MEETUP_TIME_DEADLINE_CONFLICT',
+        'Adjust the invitation or place voting deadline for the selected time',
+      );
+    }
+    this.state.scheduledAt = new Date(choice.scheduledAt);
+    this.state.invitationDeadlineAt = invitationDeadlineAt;
+    this.state.voteDeadlineAt = voteDeadlineAt;
+    this.state.updatedAt = new Date(now);
+    poll.chosenOptionId = choice.id;
+    poll.closedAt = new Date(now);
+    poll.finalizationRequestHash = input.requestHash;
+  }
+
+  private requireTimePoll(): MeetupTimePoll {
+    if (!this.state.timePoll) {
+      throw new MeetupError(
+        'MEETUP_TIME_POLL_NOT_FOUND',
+        'Time poll not found',
+      );
+    }
+    return this.state.timePoll;
+  }
+
+  closePreferenceCollectionEarly(
+    actorId: string,
+    expectedRound: number,
+    now: Date,
+    decision?: TimePollDecision,
+  ): boolean {
+    this.assertOrganizer(actorId);
+    if (expectedRound !== (this.state.preferenceRound ?? 1)) {
+      throw new MeetupError(
+        'PREFERENCE_ROUND_MISMATCH',
+        'Refresh the meetup before closing collection',
+      );
+    }
+    if (decision) {
+      if (this.state.scheduledAt && !this.state.timePoll?.closedAt) {
+        throw new MeetupError(
+          'INVALID_INPUT',
+          'Omit the time option when the meetup already has an official time',
+        );
+      }
+      const poll = this.requireTimePoll();
+      if (this.replayTimePollDecision(poll, decision)) return false;
+      this.assertPreferenceCollectionUnlocked();
+      if (now >= poll.deadlineAt) {
+        throw new MeetupError(
+          'MEETUP_TIME_POLL_DEADLINE_PASSED',
+          'Use normal finalization after the time voting deadline',
+        );
+      }
+      this.applyTimePollDecision(poll, decision, now);
+    } else {
+      if (this.state.preferenceClosedAt) return false;
+      this.assertEditable();
+      if (!this.state.scheduledAt) {
+        throw new MeetupError(
+          'INVALID_INPUT',
+          'Choose a time option to end an open poll early',
+        );
+      }
+      if (!this.state.preferenceDeadlineAt) {
+        throw new MeetupError(
+          'PREFERENCE_CLOSE_EARLY_UNAVAILABLE',
+          'This preference round has no response deadline',
+        );
+      }
+      if (preferenceResponsesExpired(this.state, now)) return false;
+      this.assertPreferenceCollectionUnlocked();
+    }
+    this.state.preferenceClosedAt = new Date(now);
+    this.record('PreferenceCollectionChanged', now);
+    return true;
+  }
+
   private assertPreferenceCollectionUnlocked(): void {
     this.assertEditable();
     if (this.state.preferenceCollectionStatus === 'LOCKED') {
@@ -624,6 +849,12 @@ export class Meetup {
 
   assertPreferenceCollectionOpen(now: Date): void {
     this.assertPreferenceCollectionUnlocked();
+    if (this.state.preferenceClosedAt) {
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED_EARLY',
+        'The organizer ended preference collection early',
+      );
+    }
     if (preferenceResponsesExpired(this.state, now)) {
       throw new MeetupError(
         'PREFERENCE_DEADLINE_PASSED',
@@ -643,6 +874,7 @@ export class Meetup {
     }
     if (
       this.state.preferenceDeadlineAt &&
+      !this.state.preferenceClosedAt &&
       !preferenceResponsesExpired(this.state, now)
     ) {
       throw new MeetupError(
@@ -686,7 +918,11 @@ export class Meetup {
     if (
       expectedRound < current ||
       (this.state.preferenceCollectionStatus !== 'LOCKED' &&
-        !(preferenceDeadlineAt && preferenceResponsesExpired(this.state, now)))
+        !(
+          preferenceDeadlineAt &&
+          (this.state.preferenceClosedAt ||
+            preferenceResponsesExpired(this.state, now))
+        ))
     )
       return false;
     if (this.state.preferenceDeadlineAt && !preferenceDeadlineAt) {
@@ -703,6 +939,7 @@ export class Meetup {
       validatePreferenceDeadline(preferenceDeadlineAt, now, firstMeetingTime);
     }
     this.state.preferenceDeadlineAt = preferenceDeadlineAt ?? null;
+    this.state.preferenceClosedAt = null;
     this.state.preferenceRound = current + 1;
     this.state.preferenceCollectionStatus = 'COLLECTING';
     this.state.activeRecommendationRunId = null;

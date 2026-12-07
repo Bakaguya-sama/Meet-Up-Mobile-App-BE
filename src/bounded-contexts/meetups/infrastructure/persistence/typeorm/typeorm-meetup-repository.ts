@@ -70,11 +70,12 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       if (!row) throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
       const { participants, preferences } =
         await this.participantsAndPreferences(manager, id);
+      const originalPoll = await this.readTimePoll(manager, row);
       const meetup = MeetupTypeOrmMapper.toDomain(
         row,
         participants,
         preferences,
-        await this.readTimePoll(manager, row),
+        originalPoll,
       );
       const changedAggregate = await preferenceTransaction.run(manager, () =>
         change(meetup, {
@@ -100,7 +101,29 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         }),
       );
       const state = meetup.snapshot();
+      const replacement = meetup.pendingTimePollVoteReplacement();
+      if (replacement) {
+        const { pollId, participantId, optionIds } = replacement;
+        await manager.query(
+          'DELETE FROM meetup_time_votes WHERE poll_id = $1 AND participant_id = $2 AND NOT (option_id = ANY($3::uuid[]))',
+          [pollId, participantId, optionIds],
+        );
+        await manager.query(
+          `INSERT INTO meetup_time_votes (poll_id, meetup_id, participant_id, option_id)
+           SELECT $1, $2, $3, option_id FROM unnest($4::uuid[]) AS option_id
+           ON CONFLICT (poll_id, participant_id, option_id) DO NOTHING`,
+          [pollId, id, participantId, optionIds],
+        );
+      }
       if (changedAggregate === false) return state;
+      const poll = state.timePoll;
+      if (poll?.closedAt && !originalPoll?.closedAt) {
+        await manager.update(MeetupTimePollEntity, poll.id, {
+          chosenOptionId: poll.chosenOptionId,
+          closedAt: poll.closedAt,
+          finalizationRequestHash: poll.finalizationRequestHash,
+        });
+      }
       const rows = MeetupTypeOrmMapper.toPersistence(state);
       await manager.update(MeetupEntity, id, rows.meetup);
       const changedIds = new Set(
@@ -159,12 +182,42 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       if (!row) return null;
       const { participants, preferences } =
         await this.participantsAndPreferences(manager, id);
-      return MeetupTypeOrmMapper.toDomain(
+      const poll = await this.readTimePoll(manager, row);
+      const state = MeetupTypeOrmMapper.toDomain(
         row,
         participants,
         preferences,
-        await this.readTimePoll(manager, row),
+        poll,
       ).snapshot();
+      if (!poll) return state;
+      const organizer = row.organizerId === actorId.toLowerCase();
+      const caller = participants.find(
+        (member) => member.userId === actorId.toLowerCase(),
+      );
+      const votes: { optionId: string; count: number; mine: boolean }[] =
+        await manager.query(
+          `SELECT vote.option_id AS "optionId", COUNT(*)::int AS count,
+                bool_or(vote.participant_id = $2::uuid) AS mine
+           FROM meetup_time_votes vote
+           JOIN meetup_participants member ON member.id = vote.participant_id
+          WHERE vote.poll_id = $1 AND member.status = 'accepted'
+            AND ($3::boolean OR vote.participant_id = $2::uuid)
+          GROUP BY vote.option_id`,
+          [poll.id, caller?.id ?? null, organizer],
+        );
+      return {
+        ...state,
+        timePollVotes: {
+          myOptionIds: votes
+            .filter((vote) => vote.mine)
+            .map((vote) => vote.optionId),
+          ...(organizer && {
+            counts: Object.fromEntries(
+              votes.map((vote) => [vote.optionId, vote.count]),
+            ),
+          }),
+        },
+      };
     });
   }
 
@@ -194,7 +247,6 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
   }
 
   private async readTimePoll(manager: EntityManager, meetup: MeetupEntity) {
-    if (meetup.scheduledAt !== null) return undefined;
     const poll = await manager.findOneBy(MeetupTimePollEntity, {
       meetupId: meetup.id,
     });
@@ -206,6 +258,11 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     return {
       id: poll.id,
       deadlineAt: poll.deadlineAt,
+      ...(poll.closedAt && {
+        closedAt: poll.closedAt,
+        chosenOptionId: poll.chosenOptionId,
+        finalizationRequestHash: poll.finalizationRequestHash,
+      }),
       options: options.map(({ id, scheduledAt }) => ({ id, scheduledAt })),
     };
   }

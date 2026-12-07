@@ -37,6 +37,10 @@ export interface LatestPreferenceConfirmationStore {
   replaceLatest(receipt: PreferenceConfirmationReceipt): Promise<void>;
 }
 
+export type VisibleMeetup = MeetupState & {
+  timePollVotes?: { myOptionIds: string[]; counts?: Record<string, number> };
+};
+
 export interface MeetupStorePort {
   /** Persist aggregate and pending integration deliveries atomically. */
   insert(meetup: Meetup): Promise<void>;
@@ -49,7 +53,7 @@ export interface MeetupStorePort {
       confirmations: LatestPreferenceConfirmationStore,
     ) => void | false | Promise<void | false>,
   ): Promise<MeetupState>;
-  findVisible(id: string, actorId: string): Promise<MeetupState | null>;
+  findVisible(id: string, actorId: string): Promise<VisibleMeetup | null>;
   findById(id: string): Promise<MeetupState | null>;
   listVisible(input: {
     actorId: string;

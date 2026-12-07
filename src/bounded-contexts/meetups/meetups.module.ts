@@ -21,6 +21,10 @@ import { MeetupScheduleReader } from './application/public/meetup-schedule-reade
 import { GetMeetupDetailQuery } from './application/queries/get-meetup-detail.query';
 import { ListMeetupsQuery } from './application/queries/list-meetups.query';
 import { GetMeetupPreferencesSummaryQuery } from './application/queries/get-meetup-preferences-summary.query';
+import { ReplaceTimePollVotesUseCase } from './application/use-cases/replace-time-poll-votes.use-case';
+import { FinalizeTimePollUseCase } from './application/use-cases/finalize-time-poll.use-case';
+import { ClosePreferenceCollectionEarlyUseCase } from './application/use-cases/close-preference-collection-early.use-case';
+import { MeetupSchedulingController } from './presentation/http/meetup-scheduling.controller';
 import { CreateMeetupUseCase } from './application/use-cases/create-meetup.use-case';
 import { UpdateMeetupUseCase } from './application/use-cases/update-meetup.use-case';
 import { InviteParticipantsUseCase } from './application/use-cases/invite-participants.use-case';
@@ -102,11 +106,21 @@ import {
   ],
   controllers: [
     MeetupsController,
+    MeetupSchedulingController,
     MeetupInviteLinksController,
     MeetupInviteLinkPreviewController,
     MeetupInviteLinkAcceptController,
   ],
   providers: [
+    ...[
+      ReplaceTimePollVotesUseCase,
+      FinalizeTimePollUseCase,
+      ClosePreferenceCollectionEarlyUseCase,
+    ].map((useCase) => ({
+      provide: useCase,
+      useFactory: (store: MeetupStorePort) => new useCase(store),
+      inject: [MEETUP_STORE],
+    })),
     {
       provide: MeetupPreferenceRounds,
       useFactory: (

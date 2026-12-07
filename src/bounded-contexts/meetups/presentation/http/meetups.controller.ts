@@ -311,7 +311,7 @@ export class MeetupsController {
   @ApiResponse({
     status: 409,
     description:
-      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DEADLINE_PASSED, PREFERENCE_DRAFT_STALE or PREFERENCE_DRAFT_CONFLICT (busy, expired or different payload for the latest confirmation)',
+      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_COLLECTION_CLOSED_EARLY, PREFERENCE_DEADLINE_PASSED, PREFERENCE_DRAFT_STALE or PREFERENCE_DRAFT_CONFLICT (busy, expired or different payload for the latest confirmation)',
   })
   @ApiResponse({
     status: 503,
@@ -353,7 +353,7 @@ export class MeetupsController {
   })
   @ApiConflictResponse({
     description:
-      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DEADLINE_PASSED or stale/conflicting draft',
+      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_COLLECTION_CLOSED_EARLY, PREFERENCE_DEADLINE_PASSED or stale/conflicting draft',
   })
   @ApiBody({ schema: preferenceSuggestionRequestSchema })
   @ApiOkResponse({ schema: preferenceSuggestionResponseSchema })

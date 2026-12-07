@@ -1,3 +1,4 @@
+import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
@@ -11,6 +12,8 @@ import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/d
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { UserAccountEntity } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/entities/user-account.typeorm-entity';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
@@ -94,6 +97,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
       entities: [
         UserAccountEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         RecommendationRunEntity,
@@ -123,6 +128,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
+        FinalizeMeetupTimePolls1792410000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
         AddRecommendationTrafficWeatherContext1792160000000,
@@ -167,6 +173,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         'weather_evidence',
       ]),
     );
+    await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
@@ -280,6 +287,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
   it('preserves pre-round meetup and recommendation rows across down/up', async () => {
     const historical = run({ preferenceFingerprint: 'a'.repeat(64) });
     await repository.create(historical);
+    await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
