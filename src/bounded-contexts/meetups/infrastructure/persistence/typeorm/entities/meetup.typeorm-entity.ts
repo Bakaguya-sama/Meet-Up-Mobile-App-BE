@@ -28,7 +28,10 @@ export class MeetupEntity implements Omit<MeetupState, 'participants'> {
   @Column('varchar', { length: 150 }) title: string;
   @Column('varchar', { length: 1000, nullable: true }) description:
     string | null;
-  @Column('timestamptz', { name: 'scheduled_at' }) scheduledAt: Date;
+  @Column('timestamptz', { name: 'scheduled_at', nullable: true })
+  scheduledAt: Date | null;
+  @Column('timestamptz', { name: 'preference_deadline_at', nullable: true })
+  preferenceDeadlineAt: Date | null;
   @Column('timestamptz', { name: 'invitation_deadline_at' })
   invitationDeadlineAt: Date;
   @Column('timestamptz', { name: 'vote_deadline_at', nullable: true })

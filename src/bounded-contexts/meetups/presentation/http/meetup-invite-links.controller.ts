@@ -56,7 +56,8 @@ const inviteLinkPreviewSchema = {
   required: ['title', 'scheduledAt', 'expiresAt'],
   properties: {
     title: { type: 'string' },
-    scheduledAt: { type: 'string', format: 'date-time' },
+    scheduledAt: { type: 'string', format: 'date-time', nullable: true },
+    scheduleStatus: { type: 'string', enum: ['PENDING'] },
     expiresAt: { type: 'string', format: 'date-time' },
   },
 };

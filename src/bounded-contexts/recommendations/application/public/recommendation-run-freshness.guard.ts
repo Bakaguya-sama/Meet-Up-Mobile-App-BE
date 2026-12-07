@@ -49,7 +49,7 @@ export class RecommendationRunFreshnessGuard {
         current.preferenceCollectionStatus === 'LOCKED' &&
         current.activeRecommendationRunId === run.id &&
         current.preferenceRound === run.preferenceRound &&
-        current.scheduledAt.getTime() === run.scheduledAtSnapshot.getTime() &&
+        current.scheduledAt?.getTime() === run.scheduledAtSnapshot.getTime() &&
         current.membershipKey === run.roundPreferenceSnapshot.membershipKey
         ? 'CURRENT_CONTEXT'
         : 'STALE_CONTEXT';
@@ -64,7 +64,7 @@ export class RecommendationRunFreshnessGuard {
     ) {
       return 'STALE_CONTEXT';
     }
-    return current.getTime() === run.scheduledAtSnapshot.getTime()
+    return current?.getTime() === run.scheduledAtSnapshot.getTime()
       ? 'CURRENT_CONTEXT'
       : 'STALE_CONTEXT';
   }

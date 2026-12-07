@@ -13,6 +13,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsISO8601,
   IsString,
   IsUUID,
@@ -44,6 +45,16 @@ export class InviteParticipantsRequest {
   inviteeIds: string[];
 }
 
+const timezoneOffset = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
+
+export class MeetupTimePollRequest {
+  @IsArray()
+  @ArrayMinSize(2)
+  @IsISO8601({ strict: true }, { each: true })
+  @Matches(timezoneOffset, { each: true })
+  options: string[];
+}
+
 export class CreateMeetupRequest extends InviteParticipantsRequest {
   @Transform(trim)
   @IsString()
@@ -55,9 +66,21 @@ export class CreateMeetupRequest extends InviteParticipantsRequest {
   @MaxLength(1000)
   description?: string | null;
 
+  @ValidateIf(optional)
   @IsISO8601({ strict: true })
-  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
-  scheduledAt: string;
+  @Matches(timezoneOffset)
+  scheduledAt?: string;
+
+  @ValidateIf(optional)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MeetupTimePollRequest)
+  timePoll?: MeetupTimePollRequest;
+
+  @ValidateIf(optional)
+  @IsISO8601({ strict: true })
+  @Matches(timezoneOffset)
+  preferenceDeadlineAt?: string;
 
   @IsISO8601({ strict: true })
   @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)

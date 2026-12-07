@@ -123,6 +123,7 @@ export class MeetupsController {
   })
   @ApiBody({ schema: createMeetupSchema })
   @ApiCreatedResponse({ schema: meetupDetailSchema })
+  @ApiConflictResponse({ description: 'MEETUP_TIME_POLL_UNAVAILABLE' })
   create(
     @CurrentUser('id') actorId: string,
     @Body() body: CreateMeetupRequest,
@@ -190,6 +191,9 @@ export class MeetupsController {
     summary: 'Update meetup details as organizer before finalization',
   })
   @ApiBody({ schema: updateMeetupSchema })
+  @ApiConflictResponse({
+    description: 'MEETUP_SCHEDULE_REQUIRED for a pending time poll',
+  })
   @ApiOkResponse({ schema: meetupDetailSchema })
   update(
     @CurrentUser('id') actorId: string,
@@ -307,7 +311,7 @@ export class MeetupsController {
   @ApiResponse({
     status: 409,
     description:
-      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DRAFT_STALE or PREFERENCE_DRAFT_CONFLICT (busy, expired or different payload for the latest confirmation)',
+      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DEADLINE_PASSED, PREFERENCE_DRAFT_STALE or PREFERENCE_DRAFT_CONFLICT (busy, expired or different payload for the latest confirmation)',
   })
   @ApiResponse({
     status: 503,
@@ -348,7 +352,8 @@ export class MeetupsController {
     description: 'Draft admission temporarily unavailable',
   })
   @ApiConflictResponse({
-    description: 'PREFERENCE_COLLECTION_CLOSED or stale/conflicting draft',
+    description:
+      'PREFERENCE_COLLECTION_CLOSED, PREFERENCE_DEADLINE_PASSED or stale/conflicting draft',
   })
   @ApiBody({ schema: preferenceSuggestionRequestSchema })
   @ApiOkResponse({ schema: preferenceSuggestionResponseSchema })

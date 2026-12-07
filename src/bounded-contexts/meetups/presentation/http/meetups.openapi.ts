@@ -86,15 +86,28 @@ export const createMeetupSchema: SchemaObject = {
   ...updateMeetupSchema,
   required: [
     'title',
-    'scheduledAt',
     'invitationDeadlineAt',
     'searchRadiusM',
     'placeType',
     'inviteeIds',
   ],
+  oneOf: [
+    { required: ['scheduledAt'], not: { required: ['timePoll'] } },
+    {
+      required: ['timePoll', 'preferenceDeadlineAt'],
+      not: { required: ['scheduledAt'] },
+    },
+  ],
   properties: {
     ...updateMeetupSchema.properties,
     ...inviteParticipantsSchema.properties,
+    preferenceDeadlineAt: date,
+    timePoll: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['options'],
+      properties: { options: { type: 'array', minItems: 2, items: date } },
+    },
   },
 };
 export const meetupSummarySchema: SchemaObject = {
@@ -112,6 +125,10 @@ export const meetupSummarySchema: SchemaObject = {
     },
 
     ...updateMeetupSchema.properties,
+    scheduledAt: nullableDate,
+    scheduleStatus: { type: 'string', enum: ['PENDING'] },
+    preferenceDeadlineAt: date,
+    preferenceDeadlinePassed: { type: 'boolean' },
     id: uuid,
     organizerId: uuid,
     status: {
@@ -140,6 +157,22 @@ export const meetupDetailSchema: SchemaObject = {
   ...meetupSummarySchema,
   properties: {
     ...meetupSummarySchema.properties,
+    timePoll: {
+      type: 'object',
+      required: ['id', 'deadlineAt', 'options'],
+      properties: {
+        id: uuid,
+        deadlineAt: date,
+        options: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'scheduledAt'],
+            properties: { id: uuid, scheduledAt: date },
+          },
+        },
+      },
+    },
     participants: {
       type: 'array',
       items: {

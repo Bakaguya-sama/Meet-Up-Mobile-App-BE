@@ -158,6 +158,12 @@ export class RecommendationContextBuilder {
     }
     const requestedAt = this.now();
     const scheduledAt = meetup.scheduledAt;
+    if (!scheduledAt) {
+      throw new RecommendationError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time before searching for places',
+      );
+    }
     if (
       !Number.isFinite(requestedAt.getTime()) ||
       !Number.isFinite(scheduledAt.getTime())

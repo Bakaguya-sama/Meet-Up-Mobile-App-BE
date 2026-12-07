@@ -1,3 +1,4 @@
+import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { ActivityTagEntity } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/entities/activity-tag.typeorm-entity';
 import { TypeOrmUserPreferenceRepository } from '../src/bounded-contexts/auth/infrastructure/persistence/typeorm/typeorm-user-preference-repository';
@@ -23,6 +24,8 @@ import { AddRecommendationRankingSnapshots1792090000000 } from '../src/infrastru
 import { AddRecommendationTemporalContext1792100000000 } from '../src/infrastructure/database/migrations/1792100000000-add-recommendation-temporal-context';
 import { CreateRecommendationResults1792110000000 } from '../src/infrastructure/database/migrations/1792110000000-create-recommendation-results';
 import { AddMeetupVoting1792150000000 } from '../src/infrastructure/database/migrations/1792150000000-add-meetup-voting';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { TypeOrmMeetupRepository } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/typeorm-meetup-repository';
@@ -66,6 +69,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       entities: [
         ActivityTagEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         OutboxEventTypeOrmEntity,
@@ -91,6 +96,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
+        AddMeetupSchedulePolls1792400000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -147,6 +153,95 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       .where("event.payload->>'meetupId' = :id", { id })
       .getMany();
 
+  it('stores poll options atomically, protects their membership, and guards a lossy down migration', async () => {
+    const now = new Date();
+    const time = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const { participants: [host, invitee], ...base } = aggregate().snapshot();
+    const pending = (duplicateId = false) => {
+      const firstOptionId = randomUUID();
+      return Meetup.create({
+        ...base,
+        id: randomUUID(),
+        organizerParticipantId: randomUUID(),
+        organizerId: host.userId,
+        invitees: [{ id: randomUUID(), userId: invitee.userId }],
+        scheduledAt: null,
+        preferenceDeadlineAt: time(30),
+        timePoll: {
+          id: randomUUID(), deadlineAt: time(30),
+          options: [
+            { id: firstOptionId, scheduledAt: time(90) },
+            { id: duplicateId ? firstOptionId : randomUUID(), scheduledAt: time(120) },
+          ],
+        },
+      }, now);
+    };
+    const rejected = pending(true);
+    await expect(store.insert(rejected)).rejects.toMatchObject({ code: '23505' });
+    const rejectedId = rejected.snapshot().id;
+    expect(await db.query('SELECT id FROM meetup_sessions WHERE id = $1', [rejectedId])).toEqual([]);
+    expect(await db.query('SELECT id FROM meetup_participants WHERE meetup_id = $1', [rejectedId])).toEqual([]);
+    expect(await deliveries(rejectedId)).toEqual([]);
+
+    const fixedId = await create();
+    const meetup = pending();
+    const { id, timePoll } = meetup.snapshot();
+    await store.insert(meetup);
+    try {
+      expect(await store.findVisible(id, bob)).toMatchObject({ scheduledAt: null, timePoll });
+      const [{ id: wrongMember }] = await db.query('SELECT id FROM meetup_participants WHERE meetup_id = $1 LIMIT 1', [fixedId]);
+      const [{ id: member }] = await db.query('SELECT id FROM meetup_participants WHERE meetup_id = $1 AND user_id = $2', [id, bob]);
+      const vote = (participantId: string, optionId: string) => db.query(
+        'INSERT INTO meetup_time_votes (poll_id, meetup_id, participant_id, option_id) VALUES ($1, $2, $3, $4)',
+        [timePoll!.id, id, participantId, optionId],
+      );
+      await expect(vote(wrongMember, timePoll!.options[0].id)).rejects.toMatchObject({ code: '23503' });
+      await vote(member, timePoll!.options[0].id);
+      await vote(member, timePoll!.options[1].id);
+      await expect(vote(member, timePoll!.options[0].id)).rejects.toMatchObject({ code: '23505' });
+      await expect(db.undoLastMigration()).rejects.toThrow('Schedule data exists');
+      expect((await store.findById(fixedId))?.scheduledAt?.getTime()).toBeGreaterThan(now.getTime());
+      expect((await store.findById(id))?.timePoll).toEqual(timePoll);
+    } finally {
+      await db.query('DELETE FROM meetup_sessions WHERE id IN ($1, $2)', [id, fixedId]);
+    }
+  });
+
+  it('checks an expired deadline after acquiring the meetup write lock', async () => {
+    const meetupId = await create();
+    const holder = db.createQueryRunner();
+    await holder.connect();
+    await holder.startTransaction();
+    try {
+      const [{ pid }] = await holder.query('SELECT pg_backend_pid() AS pid');
+      await holder.query('UPDATE meetup_sessions SET preference_deadline_at = NOW() WHERE id = $1', [meetupId]);
+      const outcome = store.updateLocked(meetupId, (meetup) => {
+        meetup.setParticipantPreferences(bob, [], 200, new Date());
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      // Wait for the other connection to reach the locked row while the deadline is uncommitted.
+      let waiting = false;
+      for (let attempt = 0; attempt < 80 && !waiting; attempt++) {
+        const [{ blocked }] = await db.query(
+          'SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))) AS blocked',
+          [pid],
+        );
+        waiting = blocked;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(waiting).toBe(true);
+      await holder.commitTransaction();
+      expect(await outcome).toMatchObject({ code: 'PREFERENCE_DEADLINE_PASSED' });
+      expect((await store.findById(meetupId))?.participants.find((member) => member.userId === bob)?.budgetVnd).toBeNull();
+    } finally {
+      if (holder.isTransactionActive) await holder.rollbackTransaction();
+      await holder.release();
+      await db.query('DELETE FROM meetup_sessions WHERE id = $1', [meetupId]);
+    }
+  });
+
   it('keeps the catalog and saved tags identical before and after dropping rollout metadata', async () => {
     const meetupId = await create();
     const [{ id: participantId }] = await db.query(
@@ -160,6 +255,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const current = await catalog();
     expect(current).toHaveLength(29);
     expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
+    await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     try {
@@ -257,6 +353,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags
@@ -280,6 +377,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // meetup schedule polls
       await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
       await db.undoLastMigration(); // diverse activity tags

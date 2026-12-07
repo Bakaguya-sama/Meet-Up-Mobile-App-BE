@@ -40,6 +40,8 @@ import { RevokeMeetupInviteLinkUseCase } from './application/use-cases/revoke-me
 import { InviteeEligibilityAdapter } from './infrastructure/adapters/invitee-eligibility.adapter';
 import { ProfilePreferenceFallbackAdapter } from './infrastructure/adapters/profile-preference-fallback.adapter';
 import { TypeOrmMeetupPreferenceReader } from './infrastructure/adapters/meetup-preference-reader.adapter';
+import { MeetupTimePollEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from './infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from './infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from './infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
@@ -90,6 +92,8 @@ import {
     RecommendationHistoryModule,
     TypeOrmModule.forFeature([
       MeetupEntity,
+      MeetupTimePollEntity,
+      MeetupTimeOptionEntity,
       ParticipantEntity,
       ParticipantPreferenceEntity,
       MeetupInviteLinkEntity,
@@ -103,7 +107,14 @@ import {
     MeetupInviteLinkAcceptController,
   ],
   providers: [
-    { provide: MeetupPreferenceRounds, useFactory: (store: MeetupStorePort, profiles: ProfilePreferenceFallbackPort) => new MeetupPreferenceRounds(store, profiles), inject: [MEETUP_STORE, PROFILE_PREFERENCE_FALLBACK] },
+    {
+      provide: MeetupPreferenceRounds,
+      useFactory: (
+        store: MeetupStorePort,
+        profiles: ProfilePreferenceFallbackPort,
+      ) => new MeetupPreferenceRounds(store, profiles),
+      inject: [MEETUP_STORE, PROFILE_PREFERENCE_FALLBACK],
+    },
     { provide: PREFERENCE_DRAFT_STORE, useClass: RedisPreferenceDraftStore },
     { provide: PREFERENCE_AUDIO, useClass: PreferenceAudioAdapter },
     { provide: MEETUP_STORE, useClass: TypeOrmMeetupRepository },
@@ -118,10 +129,7 @@ import {
         uow: MeetupVotingUnitOfWork,
         recommendations: RecommendationVotingReader,
       ) => new CastMeetupVoteUseCase(uow, recommendations, true),
-      inject: [
-        MEETUP_VOTING_UNIT_OF_WORK,
-        RecommendationVotingReader,
-      ],
+      inject: [MEETUP_VOTING_UNIT_OF_WORK, RecommendationVotingReader],
     },
     {
       provide: FinalizeMeetupUseCase,
@@ -225,14 +233,28 @@ import {
       useFactory: (store: MeetupInviteLinkStorePort) => new useCase(store),
       inject: [MEETUP_INVITE_LINK_STORE],
     })),
-    ...[CreateMeetupUseCase, InviteParticipantsUseCase].map((useCase) => ({
-      provide: useCase,
+    {
+      provide: CreateMeetupUseCase,
       useFactory: (
         store: MeetupStorePort,
         eligibility: InviteeEligibilityPort,
-      ) => new useCase(store, eligibility),
+        config: ConfigService,
+      ) =>
+        new CreateMeetupUseCase(
+          store,
+          eligibility,
+          config.get<boolean>('MEETUP_TIME_POLL_CREATION_ENABLED') === true,
+        ),
+      inject: [MEETUP_STORE, INVITEE_ELIGIBILITY, ConfigService],
+    },
+    {
+      provide: InviteParticipantsUseCase,
+      useFactory: (
+        store: MeetupStorePort,
+        eligibility: InviteeEligibilityPort,
+      ) => new InviteParticipantsUseCase(store, eligibility),
       inject: [MEETUP_STORE, INVITEE_ELIGIBILITY],
-    })),
+    },
     ...[GetMeetupMemberPreferenceUseCase, GetMeetupPreferencesSummaryQuery].map(
       (useCase) => ({
         provide: useCase,

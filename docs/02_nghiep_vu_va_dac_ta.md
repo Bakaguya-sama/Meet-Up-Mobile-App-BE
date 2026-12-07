@@ -75,6 +75,10 @@ Giờ hẹn, hạn mời, hạn bình chọn giờ và hạn vote địa điểm
 
 Sau khi có giờ chính thức, host bấm **Tìm địa điểm**. Nếu host đổi giờ trước khi chốt quán, lưu giờ mới ngay. Nếu có lượt gợi ý theo giờ cũ, đánh dấu lượt đó hết hiệu lực để vote/chốt. Giữ thành viên, sở thích và lịch sử. Host chỉ tạo lượt mới khi bấm **Cập nhật gợi ý**. Bước này bắt đầu từ tìm địa điểm ứng viên trong cùng meetup và vòng vote quán mới bắt đầu trên lượt mới. MVP khóa đổi giờ từ khi chốt địa điểm. [Roadmap và exit gate](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
 
+**Hạn preferences theo vòng (backend 9.1).** Host đặt một hạn phản hồi khi tạo meetup mới ở cả hai nhánh. Hẹn ngay một giờ dùng hạn đó cho preferences. Nhánh bình chọn dùng cùng mốc cho bình chọn giờ và preferences vòng đầu. Thành viên có thể nhập preferences cùng màn với chọn giờ. Hai phần lưu độc lập. Ở phần **Bình chọn giờ**, thành viên tự chọn hoặc bỏ chọn từng giờ. Ở phần **Sở thích**, thành viên có thể nhập tay hoặc dùng AI Suggest để tạo bản nháp, xem lại và xác nhận trước khi lưu. AI Suggest không tạo, sửa hoặc xóa phiếu giờ. Xác nhận bản nháp sở thích không gửi kèm phiếu giờ. Tại hạn, phần tương ứng chuyển chỉ đọc. Hạn mời vẫn quyết định quyền tham gia và hạn vote địa điểm vẫn quyết định quyền vote quán.
+
+Khi đã có giờ chính thức, host có thể đợi đến hạn. Ở 9.2, host có thêm lựa chọn xác nhận **Kết thúc thu thập sớm** để ngừng nhận sở thích ngay. Xác nhận phải nêu rõ tác động đến thành viên. Sau đó host mới bấm **Tìm địa điểm**. Đóng sớm chỉ tác động vòng preferences hiện tại và không rút ngắn poll giờ. Khi mở lại thu thập, host đặt hạn mới, giữ sở thích đã lưu và giữ poll đã đóng. Meetup legacy thiếu hạn tiếp tục theo luồng cũ trong rollout. [Chi tiết triển khai](13_implementation_plan.md#91-dữ-liệu-lịch-và-tương-thích)
+
 ### 3.7 Thông báo lịch và báo không tham gia
 
 Push thông báo khi chốt hoặc đổi giờ mở chi tiết với trạng thái mới nhất. Sau khi chốt điểm hẹn, hệ thống nhắc trước 30 phút nếu còn ngoài cửa sổ nhắc. Lần nhắc được bỏ qua nếu lịch đã đổi, meetup bị hủy/kết thúc hoặc giờ gặp đã qua. Danh sách nhận được kiểm tra lúc gửi.

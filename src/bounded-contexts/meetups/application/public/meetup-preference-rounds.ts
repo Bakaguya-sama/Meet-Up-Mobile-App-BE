@@ -12,6 +12,9 @@ export function preferenceRoundView(state: MeetupState) {
     preferenceCollectionStatus:
       state.preferenceCollectionStatus ?? 'COLLECTING',
     activeRecommendationRunId: state.activeRecommendationRunId ?? null,
+    ...(state.preferenceDeadlineAt && {
+      preferenceDeadlineAt: state.preferenceDeadlineAt.toISOString(),
+    }),
   };
 }
 
@@ -43,6 +46,7 @@ export class MeetupPreferenceRounds {
       reopen(
         actorId: string,
         expectedRound: number,
+        preferenceDeadlineAt?: Date,
       ): ReturnType<typeof preferenceRoundView>;
       snapshot<V>(read: () => Promise<V>): Promise<V>;
     }) => Promise<T>,
@@ -59,8 +63,13 @@ export class MeetupPreferenceRounds {
           meetup.startPreferenceRun(actorId, runId, new Date()),
         release: (runId, round) =>
           meetup.releaseFailedPreferenceRun(runId, round, new Date()),
-        reopen: (actorId, expectedRound) => {
-          meetup.reopenPreferenceCollection(actorId, expectedRound, new Date());
+        reopen: (actorId, expectedRound, preferenceDeadlineAt) => {
+          meetup.reopenPreferenceCollection(
+            actorId,
+            expectedRound,
+            new Date(),
+            preferenceDeadlineAt,
+          );
           return preferenceRoundView(meetup.snapshot());
         },
         snapshot: (read) =>

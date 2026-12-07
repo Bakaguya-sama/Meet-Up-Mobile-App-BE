@@ -74,7 +74,7 @@ export class SetMeetupMemberPreferenceUseCase {
             replayed = true;
             return false as const;
           }
-          meetup.assertPreferenceCollectionOpen();
+          meetup.assertPreferenceCollectionOpen(new Date());
           try {
             lease = (await this.drafts?.acquire(aiSuggestionId)) ?? null;
             draft = lease ? await this.drafts!.load(aiSuggestionId) : null;
@@ -98,7 +98,7 @@ export class SetMeetupMemberPreferenceUseCase {
             );
           }
         }
-        meetup.assertPreferenceCollectionOpen();
+        meetup.assertPreferenceCollectionOpen(new Date());
         const apply = async () => {
           const activeTags = (await this.fallbackPort.getActiveTags()).sort(
             (a, b) => a.id - b.id,

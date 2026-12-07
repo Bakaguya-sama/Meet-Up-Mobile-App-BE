@@ -34,6 +34,12 @@ export class MeetupCandidateSearchReader {
         'Candidate places are unavailable for a finalized or closed meetup',
       );
     }
+    if (!meetup.scheduledAt) {
+      throw new MeetupError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time before searching for places',
+      );
+    }
     const acceptedMembers = meetup.participants
       .filter((participant) => participant.status === 'accepted')
       .map((participant) => ({

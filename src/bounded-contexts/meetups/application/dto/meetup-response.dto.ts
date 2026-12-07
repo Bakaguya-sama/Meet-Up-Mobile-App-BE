@@ -1,4 +1,5 @@
 import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
+import { preferenceResponsesExpired } from '../../domain/aggregates/meetup.aggregate';
 import type {
   MeetupState,
   ParticipantState,
@@ -55,7 +56,12 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
     activeRecommendationRunId: state.activeRecommendationRunId ?? null,
     title: state.title,
     description: state.description,
-    scheduledAt: state.scheduledAt.toISOString(),
+    scheduledAt: state.scheduledAt?.toISOString() ?? null,
+    ...(state.scheduledAt === null && { scheduleStatus: 'PENDING' as const }),
+    ...(state.preferenceDeadlineAt && {
+      preferenceDeadlineAt: state.preferenceDeadlineAt.toISOString(),
+      preferenceDeadlinePassed: preferenceResponsesExpired(state, new Date()),
+    }),
     invitationDeadlineAt: state.invitationDeadlineAt.toISOString(),
     voteDeadlineAt: state.voteDeadlineAt?.toISOString() ?? null,
     searchRadiusM: state.searchRadiusM,
@@ -75,6 +81,16 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
 export function toMeetupDetail(state: MeetupState, actorId: string) {
   return {
     ...toMeetupSummary(state),
+    ...(state.timePoll && {
+      timePoll: {
+        id: state.timePoll.id,
+        deadlineAt: state.timePoll.deadlineAt.toISOString(),
+        options: state.timePoll.options.map(({ id, scheduledAt }) => ({
+          id,
+          scheduledAt: scheduledAt.toISOString(),
+        })),
+      },
+    }),
     participants: state.participants.map((participant) =>
       toParticipant(participant, actorId.toLowerCase()),
     ),

@@ -5,11 +5,11 @@ import type { MeetupStorePort } from '../ports/persistence/meetup-store.port';
 export class MeetupScheduleReader {
   constructor(private readonly store: MeetupStorePort) {}
 
-  async getScheduledAt(meetupId: string): Promise<Date> {
+  async getScheduledAt(meetupId: string): Promise<Date | null> {
     const meetup = await this.store.findById(meetupId.toLowerCase());
     if (!meetup) {
       throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
     }
-    return new Date(meetup.scheduledAt);
+    return meetup.scheduledAt && new Date(meetup.scheduledAt);
   }
 }

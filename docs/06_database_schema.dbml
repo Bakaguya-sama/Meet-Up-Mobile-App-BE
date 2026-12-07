@@ -1,8 +1,8 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
-  // Current schema. Planned scheduling polls, nullable confirmed time, schedule revision,
-  // reminder state and Moments tables are described in docs/13_implementation_plan.md, section 9.
+  // Includes section 9.1 time polls and nullable meetup time. Schedule revision,
+  // reminders and Moments remain in docs/13_implementation_plan.md, section 9.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'
@@ -169,8 +169,9 @@
     organizer_id uuid [not null]
     title varchar(150) [not null]
     description varchar(1000)
-    scheduled_at timestamptz [not null]
-    invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at.']
+    scheduled_at timestamptz [note: 'Null while time is pending; required for selected/finished meetups.']
+    preference_deadline_at timestamptz [note: 'Response deadline of the current preference round. Null for legacy rounds.']
+    invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
     vote_deadline_at timestamptz
     search_radius_m integer [not null]
     status meetup_status [not null, default: 'draft']
@@ -191,6 +192,46 @@
       (scheduled_at, status)
     }
   }
+
+  Table meetup_time_polls {
+    id uuid [pk]
+    meetup_id uuid [not null, unique]
+    deadline_at timestamptz [not null]
+
+    Indexes {
+      (id, meetup_id) [unique]
+    }
+  }
+
+  Table meetup_time_options {
+    id uuid [pk]
+    poll_id uuid [not null]
+    scheduled_at timestamptz [not null]
+
+    Indexes {
+      (poll_id, id) [unique]
+      (poll_id, scheduled_at) [unique]
+    }
+  }
+
+  Table meetup_time_votes {
+    poll_id uuid [not null]
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    option_id uuid [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (poll_id, participant_id, option_id) [pk]
+    }
+    Note: 'Persistence reserved for phase 9.2.'
+  }
+
+  Ref: meetup_time_polls.meetup_id > meetup_sessions.id [delete: cascade]
+  Ref: meetup_time_options.poll_id > meetup_time_polls.id [delete: cascade]
+  Ref: meetup_time_votes.(poll_id, meetup_id) > meetup_time_polls.(id, meetup_id) [delete: cascade]
+  Ref: meetup_time_votes.(poll_id, option_id) > meetup_time_options.(poll_id, id) [delete: cascade]
+  Ref: meetup_time_votes.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
 
   // BE-33 durable invite-link state. Raw token is never persisted.
   Table meetup_invite_links {

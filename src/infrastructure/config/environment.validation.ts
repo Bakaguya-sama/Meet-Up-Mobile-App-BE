@@ -90,6 +90,7 @@ const environmentSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  MEETUP_TIME_POLL_CREATION_ENABLED: Joi.boolean().default(false),
   MEETUP_PREFERENCE_AI_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')

@@ -1,3 +1,4 @@
+import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
 import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
@@ -136,6 +137,7 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
+        AddMeetupSchedulePolls1792400000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,
@@ -356,10 +358,21 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         expect(body).not.toHaveProperty('location');
         expect(body).not.toHaveProperty('preferences');
       });
-    await request(app.getHttpServer())
-      .post(`/api/v1/meetup-invites/${token}/accept`)
-      .set(auth(bobId))
-      .expect(200, { meetupId, status: 'accepted', alreadyMember: false });
+    const [{ scheduled_at: scheduledAt }] = await db.query('SELECT scheduled_at FROM meetup_sessions WHERE id = $1', [meetupId]);
+    await db.query('UPDATE meetup_sessions SET scheduled_at = NULL WHERE id = $1', [meetupId]);
+    try {
+      await request(app.getHttpServer()).get(`/api/v1/meetup-invites/${token}/preview`).expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ scheduledAt: null, scheduleStatus: 'PENDING' });
+          expect(Object.keys(body).sort()).toEqual(['expiresAt', 'scheduleStatus', 'scheduledAt', 'title']);
+        });
+      await request(app.getHttpServer())
+        .post(`/api/v1/meetup-invites/${token}/accept`)
+        .set(auth(bobId))
+        .expect(200, { meetupId, status: 'accepted', alreadyMember: false });
+    } finally {
+      await db.query('UPDATE meetup_sessions SET scheduled_at = $2 WHERE id = $1', [meetupId, scheduledAt]);
+    }
     await request(app.getHttpServer())
       .post(`/api/v1/meetup-invites/${token}/accept`)
       .set(auth(bobId))

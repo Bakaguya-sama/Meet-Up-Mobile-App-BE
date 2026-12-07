@@ -40,6 +40,8 @@ export async function writeMeetupEvents(
         };
         break;
       case 'MeetupFinalized':
+        if (!state.scheduledAt)
+          throw new Error('Finalized meetup requires a scheduled time');
         integration = {
           ...metadata,
           eventName: 'MeetupFinalized.v1',

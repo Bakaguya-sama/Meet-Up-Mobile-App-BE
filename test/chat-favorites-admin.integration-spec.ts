@@ -1,3 +1,4 @@
+import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
 import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
 import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
@@ -145,6 +146,7 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
         AddDiverseActivityTags1792370000000,
         DropTaxonomyRolloutColumns1792380000000,
         AddMeetupTravelMode1792390000000,
+        AddMeetupSchedulePolls1792400000000,
         CreateRecommendationResults1792110000000,
         AddPublicHandleToUserAccounts1792130000000,
         AddChatFavoritesAndAdminAudit1792140000000,
@@ -163,6 +165,7 @@ describe('BE-10, BE-11, BE-12, BE-19 and BE-20 PostgreSQL integration', () => {
     await expectUnifiedSchema(true);
     // Undo the complete Step-5 tail as well, so this preserves the original
     // migration-cycle assertion for the unified-chat migration.
+    await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
     await db.undoLastMigration(); // rollout columns
     await db.undoLastMigration(); // diverse activity tags

@@ -37,7 +37,12 @@ export class RecommendationRoundService {
       await this.recover(meetupId, state.activeRecommendationRunId);
   }
 
-  async reopen(actorId: string, meetupId: string, expectedRound: number) {
+  async reopen(
+    actorId: string,
+    meetupId: string,
+    expectedRound: number,
+    preferenceDeadlineAt?: Date,
+  ) {
     return this.rounds.locked(meetupId, async (round) => {
       round.assertOrganizer(actorId);
       if (
@@ -62,7 +67,7 @@ export class RecommendationRoundService {
           round.release(run.id, expectedRound);
         }
       }
-      return round.reopen(actorId, expectedRound);
+      return round.reopen(actorId, expectedRound, preferenceDeadlineAt);
     });
   }
 

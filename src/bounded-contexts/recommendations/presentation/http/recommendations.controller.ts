@@ -1,4 +1,4 @@
-import { IsInt, Min } from 'class-validator';
+import { IsInt, IsISO8601, Matches, Min, ValidateIf } from 'class-validator';
 import { RecommendationRoundService } from '../../application/services/recommendation-round.service';
 import {
   Controller,
@@ -44,6 +44,11 @@ class ReopenPreferenceCollectionRequest {
   @IsInt()
   @Min(1)
   expectedRound: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsISO8601({ strict: true })
+  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
+  preferenceDeadlineAt?: string;
 }
 
 @ApiTags('Recommendations')
@@ -67,6 +72,7 @@ export class RecommendationsController {
   ) {}
 
   @Post(':meetupId/recommendations/candidates')
+  @ApiConflictResponse({ description: 'MEETUP_SCHEDULE_REQUIRED' })
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary:
@@ -129,7 +135,10 @@ export class RecommendationsController {
     schema: {
       type: 'object',
       required: ['expectedRound'],
-      properties: { expectedRound: { type: 'integer', minimum: 1 } },
+      properties: {
+        expectedRound: { type: 'integer', minimum: 1 },
+        preferenceDeadlineAt: { type: 'string', format: 'date-time' },
+      },
     },
   })
   @ApiOkResponse({
@@ -139,6 +148,7 @@ export class RecommendationsController {
       properties: {
         meetupId: { type: 'string', format: 'uuid' },
         preferenceRound: { type: 'integer' },
+        preferenceDeadlineAt: { type: 'string', format: 'date-time' },
         preferenceCollectionStatus: {
           type: 'string',
           enum: ['COLLECTING', 'LOCKED'],
@@ -164,6 +174,9 @@ export class RecommendationsController {
       actorId.toLowerCase(),
       meetupId.toLowerCase(),
       body.expectedRound,
+      body.preferenceDeadlineAt
+        ? new Date(body.preferenceDeadlineAt)
+        : undefined,
     );
   }
 
@@ -225,7 +238,7 @@ export class RecommendationsController {
   })
   @ApiConflictResponse({
     description:
-      'PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
+      'MEETUP_SCHEDULE_REQUIRED, PREFERENCE_COLLECTION_OPEN, PREFERENCE_COLLECTION_CLOSED, IDEMPOTENCY_KEY_REUSED or stale membership',
   })
   @ApiOkResponse({
     description:

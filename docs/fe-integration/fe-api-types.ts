@@ -263,16 +263,34 @@ export type MeetupStatus =
 export type ParticipantStatus =
   'invited' | 'accepted' | 'declined' | 'left' | 'removed';
 
-export interface CreateMeetupRequest {
+interface CreateMeetupBase {
   title: string;
   description?: string | null;
-  scheduledAt: ISODateTime;
   invitationDeadlineAt: ISODateTime;
   voteDeadlineAt?: ISODateTime | null;
   searchRadiusM: number;
   placeType: string;
   inviteeIds: UUID[];
 }
+
+/**
+ * API 33 (POST /api/v1/meetups). Send a fixed time or a poll, and omit the unused field.
+ * The new FE sets a response deadline in both flows; legacy fixed-time requests may omit it.
+ */
+export type CreateMeetupRequest = CreateMeetupBase & (
+  | {
+      scheduledAt: ISODateTime;
+      preferenceDeadlineAt?: ISODateTime;
+      timePoll?: never;
+    }
+  | {
+      scheduledAt?: never;
+      /** At least two distinct future instants, each with an explicit UTC offset. */
+      timePoll: { options: ISODateTime[] };
+      /** Shared deadline for the time poll and the first preference round. */
+      preferenceDeadlineAt: ISODateTime;
+    }
+);
 
 export interface UpdateMeetupRequest {
   title?: string;
@@ -311,11 +329,13 @@ export interface MeetupParticipantResponse {
 export interface PreferenceCollectionState {
   preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
   preferenceRound: number;
+  preferenceDeadlineAt?: ISODateTime;
   activeRecommendationRunId: UUID | null;
 }
 
 export interface ReopenPreferenceCollectionRequest {
   expectedRound: number;
+  preferenceDeadlineAt?: ISODateTime;
 }
 export interface ReopenPreferenceCollectionResponse extends PreferenceCollectionState {
   meetupId: UUID;
@@ -326,7 +346,9 @@ export interface MeetupSummaryResponse extends PreferenceCollectionState {
   organizerId: UUID;
   title: string;
   description?: string | null;
-  scheduledAt: ISODateTime;
+  scheduledAt: ISODateTime | null;
+  scheduleStatus?: 'PENDING';
+  preferenceDeadlinePassed?: boolean;
   invitationDeadlineAt: ISODateTime;
   voteDeadlineAt: ISODateTime | null;
   searchRadiusM: number;
@@ -343,6 +365,11 @@ export interface MeetupSummaryResponse extends PreferenceCollectionState {
 }
 
 export interface MeetupDetailResponse extends MeetupSummaryResponse {
+  timePoll?: {
+    id: UUID;
+    deadlineAt: ISODateTime;
+    options: Array<{ id: UUID; scheduledAt: ISODateTime }>;
+  };
   participants: MeetupParticipantResponse[];
 }
 
@@ -494,7 +521,10 @@ export interface MeetupInviteLinkResponse {
 
 export interface MeetupInvitePreviewResponse {
   title: string;
-  scheduledAt: ISODateTime;
+  /** Null until an official meeting time is set. The invite can still be valid. */
+  scheduledAt: ISODateTime | null;
+  /** Returned only when scheduledAt is null. */
+  scheduleStatus?: 'PENDING';
   expiresAt: ISODateTime;
 }
 

@@ -52,7 +52,7 @@ export interface ParticipantState {
 export interface MeetupDetails {
   title: string;
   description: string | null;
-  scheduledAt: Date;
+  scheduledAt: Date | null;
   invitationDeadlineAt: Date;
   voteDeadlineAt?: Date | null;
   searchRadiusM: number;
@@ -76,7 +76,24 @@ export function acceptedMembershipKey(
 
 export type PreferenceCollectionStatus = 'COLLECTING' | 'LOCKED';
 
+export interface MeetupTimePoll {
+  id: string;
+  deadlineAt: Date;
+  options: Array<{ id: string; scheduledAt: Date }>;
+}
+
+export function preferenceResponsesExpired(
+  state: Pick<MeetupState, 'preferenceDeadlineAt'>,
+  now: Date,
+): boolean {
+  return (
+    state.preferenceDeadlineAt != null && now >= state.preferenceDeadlineAt
+  );
+}
+
 export interface MeetupState extends MeetupDetails {
+  preferenceDeadlineAt?: Date | null;
+  timePoll?: MeetupTimePoll;
   preferenceCollectionStatus?: PreferenceCollectionStatus;
   preferenceRound?: number;
   activeRecommendationRunId?: string | null;
@@ -127,11 +144,48 @@ export class Meetup {
       id: string;
       organizerId: string;
       organizerParticipantId: string;
+      preferenceDeadlineAt?: Date;
+      timePoll?: MeetupTimePoll;
       invitees: { id: string; userId: string }[];
     },
     now: Date,
   ): Meetup {
     const details = validateDetails(input, now);
+    const { preferenceDeadlineAt, timePoll } = input;
+    if ((details.scheduledAt === null) !== (timePoll !== undefined)) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Choose a fixed schedule or a time poll',
+      );
+    }
+    if (timePoll) {
+      const times = timePoll.options.map((option) =>
+        option.scheduledAt.getTime(),
+      );
+      if (
+        !preferenceDeadlineAt ||
+        times.length < 2 ||
+        times.some((time) => !Number.isFinite(time) || time <= now.getTime()) ||
+        new Set(times).size !== times.length ||
+        timePoll.deadlineAt.getTime() !== preferenceDeadlineAt.getTime()
+      ) {
+        throw new MeetupError(
+          'INVALID_INPUT',
+          'A time poll requires distinct future options and a shared response deadline',
+        );
+      }
+      validatePreferenceDeadline(
+        preferenceDeadlineAt,
+        now,
+        times.reduce((earliest, time) => Math.min(earliest, time), Infinity),
+      );
+    } else if (preferenceDeadlineAt && details.scheduledAt) {
+      validatePreferenceDeadline(
+        preferenceDeadlineAt,
+        now,
+        details.scheduledAt.getTime(),
+      );
+    }
     if (details.voteDeadlineAt && details.voteDeadlineAt <= now) {
       throw new MeetupError(
         'INVALID_INPUT',
@@ -149,6 +203,14 @@ export class Meetup {
       status: 'inviting',
       preferenceCollectionStatus: 'COLLECTING',
       preferenceRound: 1,
+      preferenceDeadlineAt: preferenceDeadlineAt ?? null,
+      timePoll: timePoll && {
+        ...timePoll,
+        options: [...timePoll.options].sort(
+          (left, right) =>
+            left.scheduledAt.getTime() - right.scheduledAt.getTime(),
+        ),
+      },
       activeRecommendationRunId: null,
       voteDeadlineAt: details.voteDeadlineAt ?? null,
       chosenRecommendationPlaceId: null,
@@ -252,6 +314,22 @@ export class Meetup {
       throw new MeetupError(
         'INVALID_INPUT',
         'Vote deadline must be a valid future time',
+      );
+    }
+    if (patch.scheduledAt !== undefined && this.state.scheduledAt === null) {
+      throw new MeetupError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time through the time poll',
+      );
+    }
+    if (
+      patch.scheduledAt &&
+      this.state.preferenceDeadlineAt &&
+      patch.scheduledAt <= this.state.preferenceDeadlineAt
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'The meetup time must follow the preference deadline',
       );
     }
     const details = validateDetails({ ...this.state, ...patch }, now);
@@ -437,7 +515,11 @@ export class Meetup {
 
   finish(actorId: string, now: Date): void {
     this.assertOrganizer(actorId);
-    if (this.state.status !== 'selected' || now < this.state.scheduledAt)
+    if (
+      this.state.status !== 'selected' ||
+      !this.state.scheduledAt ||
+      now < this.state.scheduledAt
+    )
       throw new MeetupError(
         'MEETUP_INVALID_TRANSITION',
         'Only a finalized meetup that has started can finish',
@@ -522,7 +604,7 @@ export class Meetup {
   }
 
   private assertRecommendationContext(runScheduledAt: Date): void {
-    if (runScheduledAt.getTime() !== this.state.scheduledAt.getTime()) {
+    if (runScheduledAt.getTime() !== this.state.scheduledAt?.getTime()) {
       throw new MeetupError(
         'RECOMMENDATION_STALE_CONTEXT',
         'The meetup schedule changed; create a new recommendation run',
@@ -530,7 +612,7 @@ export class Meetup {
     }
   }
 
-  assertPreferenceCollectionOpen(): void {
+  private assertPreferenceCollectionUnlocked(): void {
     this.assertEditable();
     if (this.state.preferenceCollectionStatus === 'LOCKED') {
       throw new MeetupError(
@@ -540,9 +622,34 @@ export class Meetup {
     }
   }
 
+  assertPreferenceCollectionOpen(now: Date): void {
+    this.assertPreferenceCollectionUnlocked();
+    if (preferenceResponsesExpired(this.state, now)) {
+      throw new MeetupError(
+        'PREFERENCE_DEADLINE_PASSED',
+        'The preference response deadline has passed',
+      );
+    }
+  }
+
   startPreferenceRun(actorId: string, runId: string, now: Date): number {
     this.assertOrganizer(actorId);
-    this.assertPreferenceCollectionOpen();
+    this.assertPreferenceCollectionUnlocked();
+    if (!this.state.scheduledAt) {
+      throw new MeetupError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time before searching for places',
+      );
+    }
+    if (
+      this.state.preferenceDeadlineAt &&
+      !preferenceResponsesExpired(this.state, now)
+    ) {
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_OPEN',
+        'Wait until the preference response deadline',
+      );
+    }
     this.state.preferenceCollectionStatus = 'LOCKED';
     this.state.activeRecommendationRunId = runId;
     this.record('PreferenceCollectionChanged', now);
@@ -565,6 +672,7 @@ export class Meetup {
     actorId: string,
     expectedRound: number,
     now: Date,
+    preferenceDeadlineAt?: Date,
   ): boolean {
     this.assertOrganizer(actorId);
     this.assertEditable();
@@ -577,9 +685,24 @@ export class Meetup {
     }
     if (
       expectedRound < current ||
-      this.state.preferenceCollectionStatus !== 'LOCKED'
+      (this.state.preferenceCollectionStatus !== 'LOCKED' &&
+        !(preferenceDeadlineAt && preferenceResponsesExpired(this.state, now)))
     )
       return false;
+    if (this.state.preferenceDeadlineAt && !preferenceDeadlineAt) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'A new preference response deadline is required',
+      );
+    }
+    if (preferenceDeadlineAt) {
+      const firstMeetingTime =
+        this.state.scheduledAt?.getTime() ??
+        this.state.timePoll?.options[0]?.scheduledAt.getTime() ??
+        NaN;
+      validatePreferenceDeadline(preferenceDeadlineAt, now, firstMeetingTime);
+    }
+    this.state.preferenceDeadlineAt = preferenceDeadlineAt ?? null;
     this.state.preferenceRound = current + 1;
     this.state.preferenceCollectionStatus = 'COLLECTING';
     this.state.activeRecommendationRunId = null;
@@ -614,7 +737,7 @@ export class Meetup {
     travelMode?: MeetupTravelMode | null,
   ): void {
     this.assertVisible(actorId);
-    this.assertPreferenceCollectionOpen();
+    this.assertPreferenceCollectionOpen(now);
     const participant = this.state.participants.find(
       (p) => p.userId === actorId,
     );
@@ -719,6 +842,24 @@ export class Meetup {
   }
 }
 
+function validatePreferenceDeadline(
+  deadline: Date,
+  now: Date,
+  firstMeetingTime: number,
+): void {
+  if (
+    !Number.isFinite(firstMeetingTime) ||
+    !Number.isFinite(deadline.getTime()) ||
+    deadline <= now ||
+    deadline.getTime() >= firstMeetingTime
+  ) {
+    throw new MeetupError(
+      'INVALID_INPUT',
+      'The preference deadline must be in the future and before the meeting time',
+    );
+  }
+}
+
 function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
   if (
     typeof input.title !== 'string' ||
@@ -733,11 +874,12 @@ function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
       'Invalid meetup title or description',
     );
   if (
-    !Number.isFinite(input.scheduledAt?.getTime()) ||
     !Number.isFinite(input.invitationDeadlineAt?.getTime()) ||
-    input.scheduledAt <= now ||
     input.invitationDeadlineAt <= now ||
-    input.invitationDeadlineAt > input.scheduledAt
+    (input.scheduledAt !== null &&
+      (!Number.isFinite(input.scheduledAt.getTime()) ||
+        input.scheduledAt <= now ||
+        input.invitationDeadlineAt > input.scheduledAt))
   )
     throw new MeetupError(
       'INVALID_INPUT',
@@ -747,7 +889,7 @@ function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
     input.voteDeadlineAt !== undefined &&
     input.voteDeadlineAt !== null &&
     (!Number.isFinite(input.voteDeadlineAt.getTime()) ||
-      input.voteDeadlineAt > input.scheduledAt)
+      (input.scheduledAt !== null && input.voteDeadlineAt > input.scheduledAt))
   ) {
     throw new MeetupError(
       'INVALID_INPUT',
@@ -773,7 +915,7 @@ function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
   return {
     title: input.title.trim(),
     description: input.description?.trim() ?? null,
-    scheduledAt: new Date(input.scheduledAt),
+    scheduledAt: input.scheduledAt && new Date(input.scheduledAt),
     invitationDeadlineAt: new Date(input.invitationDeadlineAt),
     voteDeadlineAt: input.voteDeadlineAt
       ? new Date(input.voteDeadlineAt)

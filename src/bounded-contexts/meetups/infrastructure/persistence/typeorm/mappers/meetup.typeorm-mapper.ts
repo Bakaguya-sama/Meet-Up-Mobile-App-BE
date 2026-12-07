@@ -12,6 +12,7 @@ export class MeetupTypeOrmMapper {
     row: MeetupEntity,
     participants: ParticipantEntity[],
     preferences: ParticipantPreferenceEntity[] = [],
+    timePoll?: MeetupState['timePoll'],
   ): Meetup {
     const prefMap = new Map<string, ParticipantPreferenceState[]>();
     for (const pref of preferences) {
@@ -27,6 +28,7 @@ export class MeetupTypeOrmMapper {
 
     return Meetup.reconstitute({
       ...row,
+      timePoll,
       participants: participants.map((p) => ({
         id: p.id,
         userId: p.userId,
@@ -46,9 +48,10 @@ export class MeetupTypeOrmMapper {
   }
 
   static toPersistence(state: MeetupState) {
-    const { participants, ...details } = state;
+    const { participants, timePoll, ...details } = state;
     return {
       meetup: Object.assign(new MeetupEntity(), details),
+      timePoll,
       participants: participants.map((p) =>
         Object.assign(
           new ParticipantEntity(),

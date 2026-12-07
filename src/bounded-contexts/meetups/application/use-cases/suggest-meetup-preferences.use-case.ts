@@ -1,3 +1,4 @@
+import { preferenceResponsesExpired } from '../../domain/aggregates/meetup.aggregate';
 import { randomUUID } from 'node:crypto';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import {
@@ -130,6 +131,11 @@ export class SuggestMeetupPreferencesUseCase {
       throw new MeetupError(
         'PREFERENCE_COLLECTION_CLOSED',
         'Preference collection is locked',
+      );
+    if (meetup && preferenceResponsesExpired(meetup, new Date()))
+      throw new MeetupError(
+        'PREFERENCE_DEADLINE_PASSED',
+        'The preference response deadline has passed',
       );
     const participant = meetup?.participants.find((p) => p.userId === actorId);
     if (!meetup || !participant)

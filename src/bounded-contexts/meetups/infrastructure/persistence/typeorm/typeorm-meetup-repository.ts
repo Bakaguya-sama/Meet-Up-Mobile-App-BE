@@ -12,6 +12,8 @@ import type {
   MeetupState,
 } from '../../../domain/aggregates/meetup.aggregate';
 import { MeetupError } from '../../../domain/errors/meetup.error';
+import { MeetupTimePollEntity } from './entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from './entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from './entities/meetup.typeorm-entity';
 import { ParticipantEntity } from './entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from './entities/participant-preference.typeorm-entity';
@@ -26,6 +28,18 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     await this.dataSource.transaction(async (manager) => {
       const rows = MeetupTypeOrmMapper.toPersistence(meetup.snapshot());
       await manager.insert(MeetupEntity, rows.meetup);
+      if (rows.timePoll) {
+        const { id, deadlineAt, options } = rows.timePoll;
+        await manager.insert(MeetupTimePollEntity, {
+          id,
+          deadlineAt,
+          meetupId: rows.meetup.id,
+        });
+        await manager.insert(
+          MeetupTimeOptionEntity,
+          options.map((option) => ({ ...option, pollId: id })),
+        );
+      }
       for (let offset = 0; offset < rows.participants.length; offset += 500) {
         await manager.insert(
           ParticipantEntity,
@@ -60,6 +74,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         row,
         participants,
         preferences,
+        await this.readTimePoll(manager, row),
       );
       const changedAggregate = await preferenceTransaction.run(manager, () =>
         change(meetup, {
@@ -148,6 +163,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         row,
         participants,
         preferences,
+        await this.readTimePoll(manager, row),
       ).snapshot();
     });
   }
@@ -168,12 +184,30 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         row,
         participants,
         preferences,
+        await this.readTimePoll(manager, row),
       ).snapshot();
     };
     const manager = preferenceTransaction.getStore();
     return manager
       ? read(manager)
       : this.dataSource.transaction('REPEATABLE READ', read);
+  }
+
+  private async readTimePoll(manager: EntityManager, meetup: MeetupEntity) {
+    if (meetup.scheduledAt !== null) return undefined;
+    const poll = await manager.findOneBy(MeetupTimePollEntity, {
+      meetupId: meetup.id,
+    });
+    if (!poll) return undefined;
+    const options = await manager.find(MeetupTimeOptionEntity, {
+      where: { pollId: poll.id },
+      order: { scheduledAt: 'ASC' },
+    });
+    return {
+      id: poll.id,
+      deadlineAt: poll.deadlineAt,
+      options: options.map(({ id, scheduledAt }) => ({ id, scheduledAt })),
+    };
   }
 
   async listVisible(input: { actorId: string; offset: number; limit: number }) {
@@ -213,7 +247,9 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         'meetup.chosenRecommendationPlaceId',
       ])
       .where('meetup.status = :finished', { finished: 'finished' })
-      .andWhere('meetup.finishedAt IS NOT NULL')
+      .andWhere(
+        'meetup.finishedAt IS NOT NULL AND meetup.scheduledAt IS NOT NULL',
+      )
       .andWhere('meetup.chosenRunId IS NOT NULL')
       .andWhere('meetup.chosenRecommendationPlaceId IS NOT NULL')
       .orderBy('meetup.finishedAt', 'DESC')
@@ -234,7 +270,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
           id: row.id,
           title: row.title,
           description: row.description,
-          scheduledAt: row.scheduledAt,
+          scheduledAt: row.scheduledAt!,
           finishedAt: row.finishedAt,
           chosenRunId: row.chosenRunId,
           chosenRecommendationPlaceId: row.chosenRecommendationPlaceId,
