@@ -16,6 +16,12 @@ Thiết kế trên Android cho các vai trò host, thành viên và bạn bè c�
 | **Chốt giờ và sửa giờ**          | Host thấy **Chốt giờ** sau deadline, chọn một giờ còn hiệu lực rồi xác nhận. Nếu không có ai phản hồi, vẫn hiện các lựa chọn với số phiếu bằng 0. Sau khi đã có giờ, host có thể mở **Đổi giờ** trước khi chốt địa điểm. Nút **Lưu giờ** chỉ lưu lịch. Khi đã chốt địa điểm, hiển thị giờ ở chế độ chỉ đọc.                                                            |
 | **Gợi ý địa điểm**               | Trước khi chốt giờ, giải thích **Chốt giờ hẹn để tìm địa điểm**. Khi có giờ chính thức, bật **Tìm địa điểm** sau hạn hoặc sau khi host đã xác nhận đóng sớm. Khi poll còn mở hoặc vòng sở thích còn mở sau khi đã có giờ, cho host thấy nút **Kết thúc thu thập sớm**. Nếu giờ đã đổi sau khi tạo lượt, hiện nhãn **Gợi ý theo giờ cũ**, khóa vote và chốt, và hiện nút **Cập nhật gợi ý** cho host. Thành viên thấy **Đang chờ host cập nhật gợi ý**. Khi chạy thành công, hiện danh sách theo giờ mới và lượt vote mới. |
 
+### Hai lựa chọn của host trong 9.3
+
+- **Cập nhật gợi ý.** Host có thể lưu giờ mới trực tiếp rồi chạy lại với input đã thu. Nếu host muốn cho sửa trước, mở vòng sở thích mới với input đã lưu.
+- **Tạo mới.** Organizer thấy nút này trong phần gợi ý của meetup. Khi bấm, FE mở form trống để nhập các lựa chọn giờ và hạn phản hồi cho đợt mới. Hộp xác nhận nêu rằng gợi ý và phiếu quán hiện tại sẽ chuyển sang lịch sử, cả nhóm sẽ được mời vote giờ và gửi sở thích mới. Sau khi lưu, hiển thị **Đang chọn giờ**, mở hai khu vực lưu độc lập và hiện form sở thích của đợt mới. AI chỉ khả dụng trong khu vực sở thích. Cách chốt sau hạn hoặc đóng sớm theo 9.2.
+- Sau reconnect, lấy chi tiết mới trước khi tiếp tục thao tác. Nếu màn hình cũ chứa lựa chọn chưa lưu, giữ bản nháp cục bộ để người dùng xem lại và xác nhận, đồng thời tránh gửi tự động vào đợt mới. Khi giờ mới đã chốt và hết hạn hoặc đã đóng sở thích, bật **Tìm địa điểm**. Backend trả phiên bản lịch, đợt và vòng sở thích để FE gắn với thao tác đang hiển thị. Chỉ bật vote quán khi run hiện hành đã hoàn tất.
+
 ## Nội dung và trạng thái cần mockup
 
 - **Kết thúc thu thập sớm khi poll còn mở**. Host chọn một giờ còn ở tương lai rồi xác nhận, ví dụ **Chốt 19:30 và kết thúc bình chọn giờ, thu thập sở thích ngay**. Sau thành công, hiển thị giờ chính thức và cho host bấm **Tìm địa điểm**. Nếu poll vừa hết hạn lúc gửi, tải lại chi tiết và chuyển sang **Chốt giờ**.
@@ -49,7 +55,8 @@ Thiết kế trên Android cho các vai trò host, thành viên và bạn bè c�
 1. **Hẹn ngay** → nhận link → tham gia → host bấm **Tìm địa điểm**.
 2. **Bình chọn giờ** → nhận link → tham gia → chọn nhiều giờ → hết hạn → host **Chốt giờ** → bấm **Tìm địa điểm**.
 3. **Đã có đề xuất và phiếu chọn quán** → host **Đổi giờ** → **Lưu giờ** → cả hai vai trò thấy danh sách cũ mất hiệu lực → host **Cập nhật gợi ý** → danh sách mới và vòng vote mới.
-4. **Các trạng thái biên** → người vào muộn, chưa ai phản hồi, đang chạy lượt cũ khi đổi giờ, cập nhật gợi ý bị lỗi và giờ đã khóa sau khi chốt địa điểm.
-5. **Nhắc lịch và báo bận** → mở chi tiết từ push → thành viên báo không tham gia sau khi chốt → bản đồ cập nhật → host thấy danh sách mới.
-6. **Album** → mở từ chi tiết → đăng bài chữ hoặc nhiều ảnh → mở lại từ lịch sử → xóa bài của mình.
-7. **Newsfeed và video** → tác giả chọn đối tượng → bạn đủ quyền thích, bình luận, chia sẻ → người nhận link thấy trạng thái phù hợp → luồng video tải, xử lý, phát và thử lại.
+4. **Tạo mới** → nhập khung giờ và hạn phản hồi → xác nhận mở poll mới → thành viên vote giờ và gửi sở thích mới → host chốt giờ và đóng sở thích → **Tìm địa điểm** → cả nhóm vote quán trên run mới.
+5. **Các trạng thái biên** → người vào muộn, chưa ai phản hồi, đang chạy lượt cũ khi đổi giờ, cập nhật gợi ý bị lỗi và giờ đã khóa sau khi chốt địa điểm.
+6. **Nhắc lịch và báo bận** → mở chi tiết từ push → thành viên báo không tham gia sau khi chốt → bản đồ cập nhật → host thấy danh sách mới.
+7. **Album** → mở từ chi tiết → đăng bài chữ hoặc nhiều ảnh → mở lại từ lịch sử → xóa bài của mình.
+8. **Newsfeed và video** → tác giả chọn đối tượng → bạn đủ quyền thích, bình luận, chia sẻ → người nhận link thấy trạng thái phù hợp → luồng video tải, xử lý, phát và thử lại.

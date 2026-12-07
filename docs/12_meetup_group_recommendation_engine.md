@@ -2182,6 +2182,12 @@ Run `COMPLETED` giữ vòng khóa. Vote và finalize kiểm tra dưới khóa me
 
 Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer tiếp tục chạy/reopen. Recovery ghi `FAILED` với `RECOMMENDATION_RUN_TIMEOUT` và mở lại cùng round nếu run vẫn active. Worker hoàn tất muộn bị từ chối. Provider lỗi cũng mở lại cùng round. Client giữ nguyên idempotency key khi retry để tìm lại run cũ, dùng key mới sau khi đọc lại trạng thái và muốn tạo lần chạy khác.
 
+### 9.3 — ngữ cảnh lịch và đợt phản hồi
+
+Cập nhật gợi ý có thể dùng lại input đã đóng. Bắt đầu lại mở poll và đợt sở thích mới trên cùng meetup. Recommendations đọc giờ chính thức, revision lịch, đợt phản hồi và vòng sở thích qua application port của Meetups. Snapshot của run mới dùng input explicit của đợt hiệu lực và fallback như lần đầu. GET, vote và finalize so cả revision/đợt để giữ run cũ ở trạng thái lịch sử, kể cả khi giờ hẹn quay về giá trị ban đầu.
+
+Cả hai luồng chỉ tạo run qua lệnh tạo recommendation hiện có. Lưu giờ hoặc mở đợt mới tạo 0 run và 0 provider calls. Mỗi meetup có tối đa một run hiệu lực. Vote địa điểm gắn với đúng run. Lượt mới chạy pipeline theo policy đã phát hành, gồm E0 caps và ETA hiện hành khi E5 còn hoãn. [Doc 13 §9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+
 ### E0 — đo provider attempts theo run
 
 Generator vẫn dùng `providerCallBudget` cho số trang Places logic và planner dùng `routeElementLimit` cho từng batch. Application truyền một bộ đếm riêng cho mỗi run mới vào Places và Routes. Adapter ghi từng HTTP attempt và số elements trong payload Routes. Retry và chạy lại ma trận do traffic fallback dùng cùng bộ đếm. Trường `routeElementCount` trong snapshot giữ nghĩa số elements của ma trận kết quả cuối.

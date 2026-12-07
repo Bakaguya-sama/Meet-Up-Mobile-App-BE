@@ -24,6 +24,8 @@ import { GetMeetupPreferencesSummaryQuery } from './application/queries/get-meet
 import { ReplaceTimePollVotesUseCase } from './application/use-cases/replace-time-poll-votes.use-case';
 import { FinalizeTimePollUseCase } from './application/use-cases/finalize-time-poll.use-case';
 import { ClosePreferenceCollectionEarlyUseCase } from './application/use-cases/close-preference-collection-early.use-case';
+import { ChangeMeetupScheduleUseCase } from './application/use-cases/change-meetup-schedule.use-case';
+import { StartNewMeetupCollectionUseCase } from './application/use-cases/start-new-meetup-collection.use-case';
 import { MeetupSchedulingController } from './presentation/http/meetup-scheduling.controller';
 import { CreateMeetupUseCase } from './application/use-cases/create-meetup.use-case';
 import { UpdateMeetupUseCase } from './application/use-cases/update-meetup.use-case';
@@ -116,11 +118,26 @@ import {
       ReplaceTimePollVotesUseCase,
       FinalizeTimePollUseCase,
       ClosePreferenceCollectionEarlyUseCase,
+      ChangeMeetupScheduleUseCase,
     ].map((useCase) => ({
       provide: useCase,
       useFactory: (store: MeetupStorePort) => new useCase(store),
       inject: [MEETUP_STORE],
     })),
+    {
+      provide: StartNewMeetupCollectionUseCase,
+      useFactory: (
+        store: MeetupStorePort,
+        recommendations: RecommendationVotingReader,
+        config: ConfigService,
+      ) =>
+        new StartNewMeetupCollectionUseCase(
+          store,
+          recommendations,
+          config.get<boolean>('MEETUP_TIME_POLL_CREATION_ENABLED') === true,
+        ),
+      inject: [MEETUP_STORE, RecommendationVotingReader, ConfigService],
+    },
     {
       provide: MeetupPreferenceRounds,
       useFactory: (

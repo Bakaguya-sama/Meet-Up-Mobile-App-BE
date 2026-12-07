@@ -57,6 +57,8 @@ export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
     preferenceCollectionStatus:
       state.preferenceCollectionStatus ?? 'COLLECTING',
     preferenceRound: state.preferenceRound ?? 1,
+    scheduleRevision: state.scheduleRevision ?? 0,
+    collectionCycle: state.collectionCycle ?? 1,
     activeRecommendationRunId: state.activeRecommendationRunId ?? null,
     title: state.title,
     description: state.description,

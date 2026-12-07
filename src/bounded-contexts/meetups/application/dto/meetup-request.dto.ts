@@ -163,7 +163,19 @@ export class PreferenceTagInput {
   level: 'high' | 'normal' | 'avoid';
 }
 
-export class SetMeetupPreferencesRequest {
+class PreferenceWriteScope {
+  @ValidateIf(optional)
+  @IsInt()
+  @Min(1)
+  expectedCollectionCycle?: number;
+
+  @ValidateIf(optional)
+  @IsInt()
+  @Min(1)
+  expectedPreferenceRound?: number;
+}
+
+export class SetMeetupPreferencesRequest extends PreferenceWriteScope {
   @IsArray()
   @ArrayMaxSize(100)
   @ArrayUnique((item: PreferenceTagInput | null) => item?.activityTagId)
@@ -200,7 +212,7 @@ export class SetMeetupPreferencesRequest {
   aiSuggestionRevision?: number;
 }
 
-export class SuggestMeetupPreferencesRequest {
+export class SuggestMeetupPreferencesRequest extends PreferenceWriteScope {
   @ValidateIf(optional)
   @Transform(trim)
   @IsString()

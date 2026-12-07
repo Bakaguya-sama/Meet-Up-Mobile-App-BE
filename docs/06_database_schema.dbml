@@ -170,6 +170,8 @@
     title varchar(150) [not null]
     description varchar(1000)
     scheduled_at timestamptz [note: 'Null while time is pending; required for selected/finished meetups.']
+    schedule_revision integer [not null, default: 0]
+    collection_cycle integer [not null, default: 1]
     preference_deadline_at timestamptz [note: 'Response deadline of the current preference round. Null for legacy rounds.']
     preference_closed_at timestamptz [note: 'Explicit early closure of the current preference round. Cleared on reopen.']
     invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
@@ -196,7 +198,10 @@
 
   Table meetup_time_polls {
     id uuid [pk]
-    meetup_id uuid [not null, unique]
+    meetup_id uuid [not null]
+    collection_cycle integer [not null, default: 1]
+    start_request_id uuid
+    start_request_hash varchar(64)
     deadline_at timestamptz [not null]
     chosen_option_id uuid
     closed_at timestamptz
@@ -204,6 +209,8 @@
 
     Indexes {
       (id, meetup_id) [unique]
+      (meetup_id, collection_cycle) [unique]
+      (meetup_id, start_request_id) [unique]
     }
   }
 
@@ -231,6 +238,20 @@
     Note: 'History is retained. The organizer projection counts only votes from currently accepted participants.'
   }
 
+  Table meetup_preference_history {
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    collection_cycle integer [not null]
+    input jsonb [not null]
+    latest_confirmation jsonb
+
+    Indexes {
+      (meetup_id, participant_id, collection_cycle) [pk]
+    }
+    Note: 'Archived explicit input and latest confirmation of a participant from a prior collection.'
+  }
+
+  Ref: meetup_preference_history.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
   Ref: meetup_time_polls.meetup_id > meetup_sessions.id [delete: cascade]
   Ref: meetup_time_options.poll_id > meetup_time_polls.id [delete: cascade]
   Ref: meetup_time_polls.(id, chosen_option_id) > meetup_time_options.(poll_id, id)
@@ -323,6 +344,8 @@
     closing_policy_version varchar(100) [not null]
     requested_at timestamptz [not null]
     scheduled_at_snapshot timestamptz [not null]
+    schedule_revision_snapshot integer [note: 'Null for runs persisted before versioned schedules.']
+    collection_cycle_snapshot integer [note: 'Null for runs persisted before versioned collections.']
     effective_k smallint
     warnings jsonb [not null, default: `'[]'::jsonb`]
     random_seed varchar(100)

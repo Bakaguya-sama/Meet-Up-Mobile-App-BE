@@ -91,6 +91,12 @@ export class RecommendationRunEntity {
   @Column('timestamptz', { name: 'requested_at' }) requestedAt: Date;
   @Column('timestamptz', { name: 'scheduled_at_snapshot' })
   scheduledAtSnapshot: Date;
+
+  @Column('integer', { name: 'schedule_revision_snapshot', nullable: true })
+  scheduleRevisionSnapshot: number | null;
+
+  @Column('integer', { name: 'collection_cycle_snapshot', nullable: true })
+  collectionCycleSnapshot: number | null;
   @Column('timestamptz', { name: 'created_at' }) createdAt: Date;
   @Column('timestamptz', { name: 'completed_at', nullable: true })
   completedAt: Date | null;

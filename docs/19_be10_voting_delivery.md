@@ -1,6 +1,6 @@
 # BE-10 vote and finalize delivery
 
-**Mở rộng đã lập kế hoạch.** Bình chọn giờ rảnh có deadline và dữ liệu riêng. Khi đổi giờ trước khi chốt quán, kiểm tra thêm revision lịch để phát hiện cả đổi đi rồi đổi về cùng giờ. Lượt gợi ý mới chỉ tạo khi host yêu cầu, và vòng chọn quán tiếp tục trên `runId` mới. [Các bước và exit gate](13_implementation_plan.md#93-lưu-giờ-mới-và-cập-nhật-gợi-ý-theo-yêu-cầu)
+**Đổi giờ và mở đợt mới (9.3).** Bình chọn giờ rảnh có deadline và dữ liệu riêng. Khi đổi giờ trước khi chốt quán, kiểm tra thêm revision lịch để phát hiện cả đổi đi rồi đổi về cùng giờ. Khi host bắt đầu lại, phiếu giờ gắn với poll mới và các run cũ chỉ để xem lại. Lượt gợi ý mới chỉ tạo khi host yêu cầu sau khi input sẵn sàng. Vòng chọn quán mới dùng `runId` mới và mỗi meetup chỉ có tối đa một run hiệu lực. [Các bước và exit gate](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
 
 ## API
 

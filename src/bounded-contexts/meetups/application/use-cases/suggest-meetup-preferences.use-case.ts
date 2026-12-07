@@ -23,12 +23,15 @@ import {
   draftVersion,
   memberDraftVersion,
 } from '../services/preference-draft-version';
+import { assertMeetupCollection } from '../../domain/aggregates/meetup.aggregate';
 import { resolveMeetupPreferences } from '../services/resolve-meetup-preferences';
 
 export interface SuggestPreferencesInput {
   suggestionId?: string;
   revision?: number;
   skipBudget?: boolean;
+  expectedCollectionCycle?: number;
+  expectedPreferenceRound?: number;
   message?: string;
   audio?: { data: string; mimeType: string };
 }
@@ -127,6 +130,13 @@ export class SuggestMeetupPreferencesUseCase {
       );
     }
     const meetup = await this.store.findVisible(meetupId, actorId);
+    if (meetup)
+      assertMeetupCollection(
+        meetup,
+        input.expectedCollectionCycle,
+        input.expectedPreferenceRound,
+        true,
+      );
     if (meetup?.preferenceCollectionStatus === 'LOCKED')
       throw new MeetupError(
         'PREFERENCE_COLLECTION_CLOSED',
@@ -257,6 +267,10 @@ export class SuggestMeetupPreferencesUseCase {
                   : {}),
                 aiSuggestionId: session.id,
                 aiSuggestionRevision: session.revision,
+                ...((meetup.collectionCycle ?? 1) > 1 && {
+                  expectedCollectionCycle: meetup.collectionCycle,
+                  expectedPreferenceRound: session.preferenceRound,
+                }),
               },
             }
           : {}),

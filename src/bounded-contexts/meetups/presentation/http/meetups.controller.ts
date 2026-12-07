@@ -333,6 +333,8 @@ export class MeetupsController {
       body.aiSuggestionRevision,
       body.maxTravelSeconds,
       body.travelMode,
+      body.expectedCollectionCycle,
+      body.expectedPreferenceRound,
     );
   }
 
@@ -376,6 +378,8 @@ export class MeetupsController {
       suggestionId: body.suggestionId,
       revision: body.revision,
       skipBudget: body.skipBudget,
+      expectedCollectionCycle: body.expectedCollectionCycle,
+      expectedPreferenceRound: body.expectedPreferenceRound,
       ...(body.audioBase64 && body.audioMimeType
         ? { audio: { data: body.audioBase64, mimeType: body.audioMimeType } }
         : {}),

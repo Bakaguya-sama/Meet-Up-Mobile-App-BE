@@ -1,3 +1,4 @@
+import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
@@ -144,6 +145,7 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
+        VersionMeetupSchedulesAndCollections1792420000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,

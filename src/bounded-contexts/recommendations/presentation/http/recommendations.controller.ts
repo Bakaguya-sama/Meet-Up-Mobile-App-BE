@@ -148,6 +148,8 @@ export class RecommendationsController {
       properties: {
         meetupId: { type: 'string', format: 'uuid' },
         preferenceRound: { type: 'integer' },
+        scheduleRevision: { type: 'integer', minimum: 0 },
+        collectionCycle: { type: 'integer', minimum: 1 },
         preferenceDeadlineAt: { type: 'string', format: 'date-time' },
         preferenceClosedAt: { type: 'string', format: 'date-time' },
         preferenceCollectionStatus: {
@@ -197,6 +199,14 @@ export class RecommendationsController {
       type: 'object',
       required: ['topK', 'filters'],
       properties: {
+        refresh: {
+          type: 'boolean',
+          description:
+            'Explicitly update the suggestion using already closed preferences',
+        },
+        expectedScheduleRevision: { type: 'integer', minimum: 0 },
+        expectedCollectionCycle: { type: 'integer', minimum: 1 },
+        expectedPreferenceRound: { type: 'integer', minimum: 1 },
         categoryMode: {
           type: 'string',
           enum: ['group_preferences'],
@@ -410,6 +420,8 @@ function recommendationRunSchema(): Extract<
       },
       requestedAt: { type: 'string', format: 'date-time' },
       scheduledAtSnapshot: { type: 'string', format: 'date-time' },
+      scheduleRevisionSnapshot: { type: 'integer', minimum: 0, nullable: true },
+      collectionCycleSnapshot: { type: 'integer', minimum: 1, nullable: true },
       openingFilter: {
         type: 'string',
         enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],

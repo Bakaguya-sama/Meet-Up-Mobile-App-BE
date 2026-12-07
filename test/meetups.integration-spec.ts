@@ -1,4 +1,5 @@
 import { SetMeetupMemberPreferenceUseCase } from '../src/bounded-contexts/meetups/application/use-cases/set-meetup-member-preference.use-case';
+import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
@@ -100,6 +101,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
+        VersionMeetupSchedulesAndCollections1792420000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
@@ -211,6 +213,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => { meetup.leave(bob, new Date()); });
       expect((await store.findVisible(id, alice))?.timePollVotes?.counts).toEqual({});
       expect(await db.query('SELECT option_id FROM meetup_time_votes WHERE poll_id = $1', [timePoll!.id])).toHaveLength(2);
+      await db.undoLastMigration(); // versioned schedules and collections
       await db.undoLastMigration(); // phase 9.2 has no closed data
       try {
         await expect(db.undoLastMigration()).rejects.toThrow('Schedule data exists');
@@ -225,7 +228,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => {
         meetup.finalizeTimePoll(alice, { optionId: timePoll!.options[0].id, requestHash: 'a'.repeat(64) }, new Date());
       });
-      await expect(db.undoLastMigration()).rejects.toThrow('Scheduling decisions exist');
+      await expect(db.undoLastMigration()).rejects.toThrow('Versioned scheduling data exists');
       expect((await store.findVisible(id, alice))?.timePoll).toMatchObject({ chosenOptionId: timePoll!.options[0].id });
       expect((await store.findById(id))?.scheduledAt?.getTime()).toBe(timePoll!.options[0].scheduledAt.getTime());
     } finally {
@@ -311,6 +314,44 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     }
   });
 
+  it('rolls back archived inputs and the new poll when a restart fails', async () => {
+    const meetup = aggregate();
+    const state = meetup.snapshot();
+    const id = state.id;
+    const pollId = randomUUID();
+    const now = new Date();
+    const deadlineAt = new Date(now.getTime() + 30 * 60_000);
+    const poll = {
+      id: pollId, deadlineAt,
+      options: [120, 130].map((minutes) => ({ id: randomUUID(), scheduledAt: new Date(now.getTime() + minutes * 60_000) })),
+      collectionStart: { requestId: randomUUID(), requestHash: 'b'.repeat(64) },
+    };
+    const restart = () => store.updateLocked(id, (current) => {
+      current.startNewCollection(alice, 0, poll, now);
+    });
+    await store.insert(meetup);
+    try {
+      await store.updateLocked(id, (current) => { current.setParticipantPreferences(alice, [{ activityTagId: 1, level: 'high' }], 5000, now); });
+      await db.query(`ALTER TABLE meetup_sessions ADD CONSTRAINT reject_new_collection CHECK (id <> '${id}'::uuid OR collection_cycle = 1)`);
+      try {
+        await expect(restart()).rejects.toMatchObject({ code: '23514', constraint: 'reject_new_collection' });
+      } finally {
+        await db.query('ALTER TABLE meetup_sessions DROP CONSTRAINT reject_new_collection');
+      }
+      expect(await store.findById(id)).toMatchObject({ collectionCycle: 1, scheduledAt: state.scheduledAt });
+      expect(await db.query('SELECT id FROM meetup_time_polls WHERE id = $1', [pollId])).toEqual([]);
+      expect(await db.query('SELECT input FROM meetup_preference_history WHERE meetup_id = $1', [id])).toEqual([]);
+      expect((await store.findById(id))?.participants.find((member) => member.userId === alice)?.budgetVnd).toBe(5000);
+      await restart();
+      expect(await store.findById(id)).toMatchObject({ collectionCycle: 2, scheduledAt: null });
+      await expect(db.undoLastMigration()).rejects.toThrow('Versioned scheduling data exists');
+      expect(await db.query("SELECT input->>'budgetVnd' AS budget FROM meetup_preference_history WHERE meetup_id = $1 AND participant_id = $2",
+        [id, state.participants[0].id])).toEqual([{ budget: '5000' }]);
+    } finally {
+      await db.query('DELETE FROM meetup_sessions WHERE id = $1', [id]);
+    }
+  });
+
   it('serializes an early closure with a competing preference write', async () => {
     const meetup = Meetup.reconstitute({
       ...aggregate().snapshot(),
@@ -361,6 +402,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const current = await catalog();
     expect(current).toHaveLength(29);
     expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
+    await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
@@ -460,6 +502,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
@@ -485,6 +528,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // versioned schedules and collections
       await db.undoLastMigration(); // finalized time polls
       await db.undoLastMigration(); // meetup schedule polls
       await db.undoLastMigration(); // vehicle

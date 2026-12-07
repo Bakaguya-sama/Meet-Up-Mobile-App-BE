@@ -328,6 +328,8 @@ export interface MeetupParticipantResponse {
 }
 
 export interface PreferenceCollectionState {
+  scheduleRevision: number;
+  collectionCycle: number;
   preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
   preferenceRound: number;
   preferenceDeadlineAt?: ISODateTime;
@@ -382,11 +384,16 @@ export interface MeetupTimePollResponse {
 
 export interface ReplaceTimePollVotesRequest {
   optionIds: UUID[];
+  expectedCollectionCycle?: number;
 }
-export type ReplaceTimePollVotesResponse = ReplaceTimePollVotesRequest;
+export type ReplaceTimePollVotesResponse = Pick<
+  ReplaceTimePollVotesRequest,
+  'optionIds'
+>;
 
 export interface FinalizeTimePollRequest {
   optionId: UUID;
+  expectedCollectionCycle?: number;
   invitationDeadlineAt?: ISODateTime;
   voteDeadlineAt?: ISODateTime | null;
 }
@@ -396,6 +403,7 @@ export type ClosePreferenceCollectionEarlyRequest =
   | ({ expectedRound: number } & FinalizeTimePollRequest)
   | {
       expectedRound: number;
+      expectedCollectionCycle?: number;
       optionId?: never;
       invitationDeadlineAt?: never;
       voteDeadlineAt?: never;
@@ -411,6 +419,29 @@ export type ClosePreferenceCollectionEarlyResponse = Omit<
   chosenOptionId?: UUID;
   timePollClosedAt?: ISODateTime;
 };
+
+export interface ChangeMeetupScheduleRequest {
+  expectedScheduleRevision: number;
+  scheduledAt: ISODateTime;
+  invitationDeadlineAt?: ISODateTime;
+  voteDeadlineAt?: ISODateTime | null;
+}
+export type ChangeMeetupScheduleResponse = MeetupDetailResponse;
+
+export interface StartNewMeetupCollectionRequest {
+  expectedScheduleRevision: number;
+  options: ISODateTime[];
+  preferenceDeadlineAt: ISODateTime;
+}
+export interface StartNewMeetupCollectionHeaders {
+  'Idempotency-Key': UUID;
+}
+export interface StartNewMeetupCollectionResponse {
+  meetupId: UUID;
+  timePollId: UUID;
+  collectionCycle: number;
+  preferenceDeadlineAt: ISODateTime;
+}
 
 export interface MeetupDetailResponse extends MeetupSummaryResponse {
   timePoll?: MeetupTimePollResponse;
@@ -449,7 +480,13 @@ export type MeetupTravelMode = 'TWO_WHEELER' | 'DRIVE';
  * E2 evaluates all eligible candidates in shadow. Missing comparable prices are neutral.
  * Recommendation responses do not expose a budget signal or a price warning.
  */
-export interface SetMeetupPreferencesRequest {
+export interface MeetupPreferenceWriteScope {
+  /** Both are required after starting a new collection. */
+  expectedCollectionCycle?: number;
+  expectedPreferenceRound?: number;
+}
+
+export interface SetMeetupPreferencesRequest extends MeetupPreferenceWriteScope {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
@@ -458,7 +495,7 @@ export interface SetMeetupPreferencesRequest {
   aiSuggestionRevision?: number;
 }
 
-export interface SuggestMeetupPreferencesRequest {
+export interface SuggestMeetupPreferencesRequest extends MeetupPreferenceWriteScope {
   message?: string;
   suggestionId?: UUID;
   revision?: number;
@@ -616,8 +653,19 @@ export interface GroupPreferenceRecommendationRunRequest extends RecommendationR
  * The two request shapes select where search groups come from.
  * Both request shapes use the current taxonomy after the groups are selected.
  */
-export type CreateRecommendationRunRequest =
-  LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest;
+export type CreateRecommendationRunRequest = (
+  LegacyRecommendationRunRequest | GroupPreferenceRecommendationRunRequest
+) &
+  (MeetupPreferenceWriteScope &
+    (
+      | { refresh?: false; expectedScheduleRevision?: number }
+      | {
+          refresh: true;
+          expectedScheduleRevision: number;
+          expectedCollectionCycle: number;
+          expectedPreferenceRound: number;
+        }
+    ));
 
 export interface RecommendationRunHeaders {
   'Idempotency-Key'?: UUID;
@@ -698,6 +746,8 @@ export interface RecommendationRunResponse {
   };
   requestedAt: ISODateTime;
   scheduledAtSnapshot: ISODateTime;
+  scheduleRevisionSnapshot?: number | null;
+  collectionCycleSnapshot?: number | null;
   openingFilter: OpeningFilter;
   openingEvaluatorVersion: string;
   providerMappingVersion: string;

@@ -5,6 +5,8 @@ import {
   ArrayUnique,
   IsArray,
   IsDefined,
+  IsBoolean,
+  ValidateIf,
   IsIn,
   IsInt,
   IsOptional,
@@ -34,6 +36,24 @@ export class RecommendationFiltersRequest {
 }
 
 export class CreateRecommendationRunRequest {
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  refresh?: boolean;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  expectedScheduleRevision?: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  expectedCollectionCycle?: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  expectedPreferenceRound?: number;
   @IsOptional()
   @IsIn(['group_preferences'])
   categoryMode?: 'group_preferences';

@@ -18,6 +18,8 @@ export interface WeatherEvidence {
 
 export type RecommendationRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
 
+export const RECOMMENDATION_RUN_TIMEOUT_MS = 120_000;
+
 export const LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION =
   'legacy-pre-temporal-v1';
 
@@ -70,6 +72,8 @@ export interface RecommendationRun {
   closingPolicyVersion: string;
   requestedAt: Date;
   scheduledAtSnapshot: Date;
+  scheduleRevisionSnapshot?: number | null;
+  collectionCycleSnapshot?: number | null;
   createdAt: Date;
   completedAt: Date | null;
   effectiveK: number | null;

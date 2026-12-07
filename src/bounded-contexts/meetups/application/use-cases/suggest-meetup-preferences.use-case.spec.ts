@@ -43,6 +43,7 @@ function fixture(enabled = true) {
         change: Parameters<MeetupStorePort['updateLocked']>[1],
       ) => {
         await change(meetup, {
+          findCollectionStart: async () => null,
           findLatest: async (actor) => receipts.get(actor) ?? null,
           replaceLatest: async (receipt) => {
             receipts.set(receipt.actorId, receipt);

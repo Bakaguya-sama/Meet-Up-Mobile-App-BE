@@ -283,6 +283,45 @@ Ví dụ response rút gọn khi chốt poll sớm. `COLLECTING` là trạng th�
 
 [Prototype và nội dung xác nhận](../24_meetup_scheduling_fe_design.md#lịch-hẹn-và-gợi-ý-địa-điểm) · [Roadmap 9.2](../13_implementation_plan.md#92-bình-chọn-giờ-và-host-chốt-giờ)
 
+#### Mục 9.3 — Đổi giờ, cập nhật gợi ý và Tạo mới
+
+Meetup detail trả `scheduleRevision`, `collectionCycle` và `preferenceRound`. Đọc lại detail khi mở màn hình, sau mất response hoặc trước khi tiếp tục trên màn hình cũ.
+
+| Thao tác host | UI dự kiến |
+| --- | --- |
+| **Lưu giờ** rồi **Cập nhật gợi ý** | `PATCH …/schedule` với `scheduledAt`, `expectedScheduleRevision` và hạn cần chỉnh nếu có. Hiện giờ mới sau lưu. Gọi `POST …/recommendation-runs` với `refresh: true` và ba trường kỳ vọng khi input đã đóng. |
+| **Tạo mới** | Nút dành cho organizer ở phần gợi ý. Form trống nhận 2–10 lựa chọn. Gọi `POST …/start-new` với header `Idempotency-Key` (UUID v4), body `options`, `preferenceDeadlineAt` và `expectedScheduleRevision`. Response 200 trả `meetupId`, `timePollId`, `collectionCycle`, `preferenceDeadlineAt`. Reload detail để hiện **Đang chọn giờ** và hai khu vực lưu riêng. |
+| **Tìm địa điểm** sau đợt mới | Bật khi đã chốt giờ và cửa sổ sở thích đóng. Gọi cùng `POST …/recommendation-runs` với các field kỳ vọng của đợt mới. |
+
+`PATCH …/schedule` giữ deadline khi omit, xóa hạn vote địa điểm khi gửi `voteDeadlineAt: null`. Ví dụ `{"scheduledAt":"2027-02-10T21:00:00+07:00","expectedScheduleRevision":1,"voteDeadlineAt":null}`. Khi conflict deadline, giữ form để host chỉnh lại. Khi mở đợt, `MEETUP_TIME_POLL_UNAVAILABLE` báo nhánh tạo poll đang tắt. `RECOMMENDATION_RUN_IN_PROGRESS` yêu cầu chờ run và đọc lại. Retry lưu giờ cùng giờ và deadline đã áp dụng không đổi revision.
+
+Ví dụ **Tạo mới** với header `Idempotency-Key` là UUID v4. Hạn và hai lựa chọn phải là các thời điểm tương lai theo giờ server.
+
+```json
+{
+  "expectedScheduleRevision": 1,
+  "options": ["2027-02-10T20:00:00+07:00", "2027-02-10T21:00:00+07:00"],
+  "preferenceDeadlineAt": "2027-02-10T16:00:00+07:00"
+}
+```
+
+Ví dụ **Cập nhật gợi ý** với giờ đã lưu và sở thích đã đóng. Khi **Tìm địa điểm** sau đợt mới, giữ ba giá trị kỳ vọng theo detail và omit `refresh`.
+
+```json
+{
+  "refresh": true,
+  "expectedScheduleRevision": 2,
+  "expectedCollectionCycle": 1,
+  "expectedPreferenceRound": 1,
+  "topK": 3,
+  "filters": { "categories": ["cafe"], "openingFilter": "OPEN_AT_SCHEDULED_TIME", "radiusMeters": 3000 }
+}
+```
+
+Sau **Tạo mới**, vote giờ và `finalize` gửi `expectedCollectionCycle`. `close-early` gửi thêm `expectedCollectionCycle` bên cạnh `expectedRound`. PUT sở thích và AI Suggest/confirm gửi `expectedCollectionCycle` và `expectedPreferenceRound`. Dùng dữ liệu hiện tại từ GET detail. Cả nhánh `refresh: true` và tạo run trên đợt mới cần `expectedScheduleRevision`, `expectedCollectionCycle` và `expectedPreferenceRound`.
+
+Giữ cùng key và body khi retry mở đợt hoặc tạo run. Mở đợt replay trả đúng đợt đã tạo, sau đó FE lấy detail hiện hành để tránh mở nhầm màn hình lịch sử. `IDEMPOTENCY_KEY_REUSED` báo body đã đổi. Với `MEETUP_SCHEDULE_REVISION_MISMATCH`, `MEETUP_COLLECTION_CYCLE_MISMATCH` hay `PREFERENCE_ROUND_MISMATCH`, tải lại detail trước khi xác nhận một thao tác mới. Chỉ bật vote/chốt quán cho run `COMPLETED` và `CURRENT_CONTEXT`. Deep link cũ vẫn đọc run lịch sử. [Kế hoạch 9.3](../13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+
 ## 6. Recommendations và favorites
 
 | STT | Nhóm             | Tên                | Method + Endpoint                                                           | Auth                        | Input                                                                                                                                                                                         | Response                                 | Error                                                                                                                                                                              | Mục đích                                                                                                      |

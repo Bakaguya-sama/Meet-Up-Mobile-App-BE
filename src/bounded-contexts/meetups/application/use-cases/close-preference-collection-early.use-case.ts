@@ -14,10 +14,12 @@ export class ClosePreferenceCollectionEarlyUseCase {
     meetupId: string,
     input: TimePollDeadlineAdjustments & {
       expectedRound: number;
+      expectedCollectionCycle?: number;
       optionId?: string;
     },
   ) {
-    const { expectedRound, optionId, ...deadlines } = input;
+    const { expectedRound, expectedCollectionCycle, optionId, ...deadlines } =
+      input;
     if (
       optionId === undefined &&
       (deadlines.invitationDeadlineAt !== undefined ||
@@ -32,16 +34,18 @@ export class ClosePreferenceCollectionEarlyUseCase {
       optionId === undefined
         ? undefined
         : timePollDecision({ optionId, ...deadlines }, expectedRound);
-    const state = await this.store.updateLocked(meetupId, (meetup) =>
-      meetup.closePreferenceCollectionEarly(
+    const state = await this.store.updateLocked(meetupId, (meetup) => {
+      meetup.assertOrganizer(actorId.toLowerCase());
+      meetup.assertCollectionCycle(expectedCollectionCycle);
+      return meetup.closePreferenceCollectionEarly(
         actorId.toLowerCase(),
         expectedRound,
         new Date(),
         decision,
       )
         ? undefined
-        : false,
-    );
+        : false;
+    });
     return {
       ...preferenceRoundView(state),
       ...(decision && {

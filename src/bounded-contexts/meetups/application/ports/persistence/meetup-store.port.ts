@@ -33,8 +33,20 @@ export interface PreferenceConfirmationReceipt {
   response: import('../../dto/meetup-response.dto').MeetupMemberPreferenceResponseDto;
 }
 export interface LatestPreferenceConfirmationStore {
-  findLatest(actorId: string): Promise<PreferenceConfirmationReceipt | null>;
+  findLatest(
+    actorId: string,
+    suggestionId?: string,
+  ): Promise<PreferenceConfirmationReceipt | null>;
   replaceLatest(receipt: PreferenceConfirmationReceipt): Promise<void>;
+}
+
+export interface MeetupLockedWriteContext extends LatestPreferenceConfirmationStore {
+  findCollectionStart(requestId: string): Promise<{
+    pollId: string;
+    collectionCycle: number;
+    requestHash: string;
+    deadlineAt: Date;
+  } | null>;
 }
 
 export type VisibleMeetup = MeetupState & {
@@ -50,7 +62,7 @@ export interface MeetupStorePort {
     id: string,
     change: (
       meetup: Meetup,
-      confirmations: LatestPreferenceConfirmationStore,
+      context: MeetupLockedWriteContext,
     ) => void | false | Promise<void | false>,
   ): Promise<MeetupState>;
   findVisible(id: string, actorId: string): Promise<VisibleMeetup | null>;

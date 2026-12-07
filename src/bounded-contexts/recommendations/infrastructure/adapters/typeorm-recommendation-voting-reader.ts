@@ -10,7 +10,10 @@ import {
   type VotingRecommendationRun,
   type RecommendationDecisionFeedback,
 } from '../../application/public/recommendation-voting-reader';
-import { LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION } from '../../domain/recommendation-run';
+import {
+  LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION,
+  RECOMMENDATION_RUN_TIMEOUT_MS,
+} from '../../domain/recommendation-run';
 
 @Injectable()
 export class TypeOrmRecommendationVotingReader extends RecommendationVotingReader {
@@ -57,6 +60,30 @@ export class TypeOrmRecommendationVotingReader extends RecommendationVotingReade
     );
   }
 
+  async settleBeforeNewCollection(
+    meetupId: string,
+    runId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const manager = preferenceTransaction.getStore();
+    if (!manager)
+      throw new Error('Run recovery requires an active meetup transaction');
+    const runs = manager.getRepository(RecommendationRunEntity);
+    const run = await runs.findOneBy({ id: runId, meetupId });
+    if (run?.status !== 'RUNNING') return true;
+    if (now.getTime() - run.createdAt.getTime() < RECOMMENDATION_RUN_TIMEOUT_MS)
+      return false;
+    const result = await runs.update(
+      { id: runId, meetupId, status: 'RUNNING' },
+      {
+        status: 'FAILED',
+        failureCode: 'RECOMMENDATION_RUN_TIMEOUT',
+        completedAt: now,
+      },
+    );
+    return result.affected === 1;
+  }
+
   async getDisplayedRun(
     meetupId: string,
     runId: string,
@@ -90,6 +117,8 @@ export class TypeOrmRecommendationVotingReader extends RecommendationVotingReade
       meetupId: run.meetupId,
       runId: run.id,
       scheduledAtSnapshot: run.scheduledAtSnapshot,
+      scheduleRevisionSnapshot: run.scheduleRevisionSnapshot,
+      collectionCycleSnapshot: run.collectionCycleSnapshot,
       preferenceFingerprint: run.preferenceFingerprint,
       preferenceRound: run.preferenceRound,
       membershipKey: run.roundPreferenceSnapshot?.membershipKey,

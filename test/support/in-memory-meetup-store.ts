@@ -30,6 +30,7 @@ export class InMemoryMeetupStore implements MeetupStorePort {
     if (!state) throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
     const meetup = Meetup.reconstitute(state);
     await change(meetup, {
+      findCollectionStart: async () => null,
       findLatest: async () => null,
       replaceLatest: async () => {
         throw new Error(

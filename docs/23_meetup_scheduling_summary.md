@@ -15,7 +15,7 @@ Link mời hiển thị **Đang chọn giờ** khi nhóm chưa chốt. Người 
 
 Khi poll còn mở, hộp xác nhận đóng sớm yêu cầu host chọn giờ và báo rõ cả hai phần sẽ chuyển sang chỉ đọc. Khi đã có giờ chính thức, hộp xác nhận chỉ đóng preferences. Khi cần thu tiếp, host mở vòng preferences mới với hạn mới. Giờ chính thức, lịch sử poll và sở thích cũ được giữ lại.
 
-## 2. Đổi giờ hẹn
+## 2. Đổi giờ, cập nhật hoặc bắt đầu lại
 
 | Tình huống                 | Điều xảy ra sau khi lưu giờ                                                                                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,6 +24,8 @@ Khi poll còn mở, hộp xác nhận đóng sớm yêu cầu host chọn giờ 
 | Đã chốt địa điểm           | Giờ hẹn được khóa trong bản đầu.                                                                                                                                                         |
 
 **Ví dụ** — Nhóm đã xem gợi ý cho 18:00 và muốn dời sang 21:00. Host lưu 21:00, cả nhóm thấy ngay giờ mới và nhãn **Gợi ý theo giờ cũ**. Khi host bấm **Cập nhật gợi ý**, engine bắt đầu từ bước tìm địa điểm trong chính meetup đó và xếp hạng theo giờ mới. Lời mời, thành viên và sở thích đã nhập vẫn được giữ. Nhóm bình chọn lại địa điểm trên danh sách mới.
+
+**Lựa chọn Tạo mới (9.3).** Nếu host muốn cả nhóm xác nhận lại, bấm **Tạo mới** để mở form thiết lập đợt mới, ví dụ nhập poll 20:00/21:00 và hạn phản hồi. Giờ hiệu lực chuyển sang **Đang chọn giờ**. Nhóm vote và gửi sở thích mới qua hai phần riêng. Sở thích, budget, phiếu và gợi ý từ đợt trước vẫn ở lịch sử. Host chốt giờ rồi bấm **Tìm địa điểm** khi cửa sổ sở thích đã đóng. Cả hai lựa chọn giữ cùng meetup và chỉ có tối đa một run hiệu lực. [Kế hoạch 9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
 
 ## 3. Hiện thông báo
 

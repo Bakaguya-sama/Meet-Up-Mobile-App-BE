@@ -13,6 +13,10 @@ export interface ValidatedRecommendationRequest {
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   searchRadiusMeters: number;
   payloadHash: string;
+  refresh?: boolean;
+  expectedScheduleRevision?: number;
+  expectedCollectionCycle?: number;
+  expectedPreferenceRound?: number;
 }
 
 export function validateRecommendationRequest(
@@ -77,13 +81,32 @@ export function validateRecommendationRequest(
       'Request exceeds the configured limit',
     );
   }
+  if (
+    input.refresh &&
+    (input.expectedScheduleRevision === undefined ||
+      input.expectedCollectionCycle === undefined ||
+      input.expectedPreferenceRound === undefined)
+  ) {
+    throw new RecommendationError(
+      'INVALID_RECOMMENDATION_REQUEST',
+      'Refresh requires the current schedule revision, collection cycle and preference round',
+    );
+  }
+  const scope = {
+    refresh: input.refresh || undefined,
+    expectedScheduleRevision: input.expectedScheduleRevision,
+    expectedCollectionCycle: input.expectedCollectionCycle,
+    expectedPreferenceRound: input.expectedPreferenceRound,
+  };
   const canonical = {
+    ...scope,
     topK: input.topK,
     ...(groupMode ? { categoryMode: 'group_preferences' } : { categories }),
     openingFilter: input.filters.openingFilter,
     radiusMeters: input.filters.radiusMeters,
   };
   return {
+    ...scope,
     requestId: input.requestId.toLowerCase(),
     meetupId: meetupId.toLowerCase(),
     topK: input.topK,

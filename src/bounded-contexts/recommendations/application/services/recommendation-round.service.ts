@@ -6,7 +6,7 @@ import type {
 } from '../../domain/recommendation-run';
 import type { RecommendationRunStore } from '../ports/recommendation-run-store.port';
 
-const RUN_TIMEOUT_MS = 120_000;
+import { RECOMMENDATION_RUN_TIMEOUT_MS } from '../../domain/recommendation-run';
 
 export class RecommendationRoundService {
   constructor(
@@ -112,6 +112,8 @@ export class RecommendationRoundService {
   }
 
   private expired(run: RecommendationRun): boolean {
-    return Date.now() - run.createdAt.getTime() >= RUN_TIMEOUT_MS;
+    return (
+      Date.now() - run.createdAt.getTime() >= RECOMMENDATION_RUN_TIMEOUT_MS
+    );
   }
 }

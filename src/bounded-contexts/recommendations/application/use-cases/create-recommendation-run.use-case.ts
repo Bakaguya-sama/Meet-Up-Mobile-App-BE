@@ -154,6 +154,8 @@ export class CreateRecommendationRunUseCase {
       readContext: () => ReturnType<RecommendationContextBuilder['build']>,
       preferenceRound?: number,
       membershipKey?: string,
+      scheduleRevision?: number,
+      collectionCycle?: number,
     ) => {
       const context = await readContext();
       const groupPlan = planGroupCategories(
@@ -241,6 +243,8 @@ export class CreateRecommendationRunUseCase {
         closingPolicyVersion: this.config.closingPolicy.version,
         requestedAt,
         scheduledAtSnapshot: scheduledAt,
+        scheduleRevisionSnapshot: scheduleRevision,
+        collectionCycleSnapshot: collectionCycle,
         createdAt,
         completedAt: null,
         effectiveK: null,
@@ -276,6 +280,7 @@ export class CreateRecommendationRunUseCase {
         return {
           number: round.state.preferenceRound,
           membershipKey: round.membershipKey,
+          scheduleRevision: round.state.scheduleRevision,
         };
       },
     );
@@ -317,11 +322,40 @@ export class CreateRecommendationRunUseCase {
                 'Membership changed while starting the run; retry',
               );
             }
-            const number = round.start(actorId.toLowerCase(), runId);
+            round.assertCollectionCycle(
+              request.expectedCollectionCycle,
+              request.expectedPreferenceRound,
+              true,
+            );
+            round.assertScheduleRevision(
+              request.expectedScheduleRevision ??
+                (round.state.collectionCycle > 1
+                  ? undefined
+                  : observedRound.scheduleRevision),
+            );
+            if (request.refresh && round.state.activeRecommendationRunId) {
+              const active = await this.store.findById(
+                request.meetupId,
+                round.state.activeRecommendationRunId,
+              );
+              if (active?.status === 'RUNNING') {
+                throw new RecommendationError(
+                  'RECOMMENDATION_RUN_IN_PROGRESS',
+                  'Wait for the current run',
+                );
+              }
+            }
+            const number = round.start(
+              actorId.toLowerCase(),
+              runId,
+              request.refresh,
+            );
             return prepare(
               () => round.snapshot(readContext),
               number,
               round.membershipKey,
+              round.state.scheduleRevision,
+              round.state.collectionCycle,
             );
           }),
         )

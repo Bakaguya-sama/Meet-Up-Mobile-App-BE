@@ -1,3 +1,4 @@
+import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
 import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
@@ -129,6 +130,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         AddMeetupTravelMode1792390000000,
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
+        VersionMeetupSchedulesAndCollections1792420000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
         AddRecommendationTrafficWeatherContext1792160000000,
@@ -173,6 +175,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         'weather_evidence',
       ]),
     );
+    await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle
@@ -287,6 +290,7 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
   it('preserves pre-round meetup and recommendation rows across down/up', async () => {
     const historical = run({ preferenceFingerprint: 'a'.repeat(64) });
     await repository.create(historical);
+    await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
     await db.undoLastMigration(); // vehicle

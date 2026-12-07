@@ -33,6 +33,11 @@ export class FinalizeMeetupUseCase {
           'RECOMMENDATION_STALE_CONTEXT',
           'Recommendation run is stale; request a new run',
         );
+      if (this.enforceRounds)
+        tx.meetup.assertRecommendationRevision(
+          run.scheduleRevisionSnapshot,
+          run.collectionCycleSnapshot,
+        );
       if (this.enforceRounds || run.preferenceRound != null) {
         tx.meetup.assertPreferenceRun(
           runId,

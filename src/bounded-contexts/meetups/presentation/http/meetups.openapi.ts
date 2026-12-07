@@ -130,6 +130,8 @@ export const meetupSummarySchema: SchemaObject = {
     preferenceDeadlineAt: date,
     preferenceDeadlinePassed: { type: 'boolean' },
     preferenceClosedAt: date,
+    scheduleRevision: { type: 'integer', minimum: 0 },
+    collectionCycle: { type: 'integer', minimum: 1 },
     id: uuid,
     organizerId: uuid,
     status: {
@@ -281,6 +283,8 @@ export const setMeetupPreferencesBodySchema: SchemaObject = {
   required: ['preferences'],
   additionalProperties: false,
   properties: {
+    expectedCollectionCycle: { type: 'integer', minimum: 1 },
+    expectedPreferenceRound: { type: 'integer', minimum: 1 },
     maxTravelSeconds: meetupTravelLimitSchema,
     travelMode: meetupTravelModeSchema,
     budgetVnd: {

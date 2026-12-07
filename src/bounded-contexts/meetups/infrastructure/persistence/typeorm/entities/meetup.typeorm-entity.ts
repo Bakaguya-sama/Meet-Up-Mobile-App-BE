@@ -30,6 +30,10 @@ export class MeetupEntity implements Omit<MeetupState, 'participants'> {
     string | null;
   @Column('timestamptz', { name: 'scheduled_at', nullable: true })
   scheduledAt: Date | null;
+  @Column('integer', { name: 'schedule_revision', default: 0 })
+  scheduleRevision: number;
+  @Column('integer', { name: 'collection_cycle', default: 1 })
+  collectionCycle: number;
   @Column('timestamptz', { name: 'preference_deadline_at', nullable: true })
   preferenceDeadlineAt: Date | null;
   @Column('timestamptz', { name: 'preference_closed_at', nullable: true })

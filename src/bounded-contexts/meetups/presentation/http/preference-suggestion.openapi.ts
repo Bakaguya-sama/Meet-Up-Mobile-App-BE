@@ -19,6 +19,8 @@ export const preferenceSuggestionRequestSchema: SchemaObject = {
   description:
     'Text or audio, never both. Continue using the server suggestionId/revision. Client conversation history is not accepted. skipBudget requires a session and no message/audio.',
   properties: {
+    expectedCollectionCycle: { type: 'integer', minimum: 1 },
+    expectedPreferenceRound: { type: 'integer', minimum: 1 },
     message: { type: 'string', maxLength: 2000 },
     suggestionId: { type: 'string', format: 'uuid' },
     revision: { type: 'integer', minimum: 0 },

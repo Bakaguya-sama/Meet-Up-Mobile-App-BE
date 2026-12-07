@@ -32,6 +32,8 @@ export class SetMeetupMemberPreferenceUseCase {
     aiSuggestionRevision?: number,
     maxTravelSeconds?: number | null,
     travelMode?: MeetupTravelMode | null,
+    expectedCollectionCycle?: number,
+    expectedPreferenceRound?: number,
   ): Promise<MeetupMemberPreferenceResponseDto> {
     actorId = actorId.toLowerCase();
     meetupId = meetupId.toLowerCase();
@@ -53,6 +55,8 @@ export class SetMeetupMemberPreferenceUseCase {
       budgetVnd,
       maxTravelSeconds,
       travelMode,
+      expectedCollectionCycle,
+      expectedPreferenceRound,
     });
     let draft: PreferenceDraftSession | null = null;
     let lease: string | null = null;
@@ -62,7 +66,10 @@ export class SetMeetupMemberPreferenceUseCase {
       await this.store.updateLocked(meetupId, async (meetup, confirmations) => {
         meetup.assertVisible(actorId);
         if (aiSuggestionId) {
-          const receipt = await confirmations.findLatest(actorId);
+          const receipt = await confirmations.findLatest(
+            actorId,
+            aiSuggestionId,
+          );
           if (receipt?.suggestionId === aiSuggestionId) {
             if (receipt.payloadHash !== payloadHash) {
               throw new MeetupError(
@@ -74,6 +81,11 @@ export class SetMeetupMemberPreferenceUseCase {
             replayed = true;
             return false as const;
           }
+          meetup.assertCollectionCycle(
+            expectedCollectionCycle,
+            expectedPreferenceRound,
+            true,
+          );
           meetup.assertPreferenceCollectionOpen(new Date());
           try {
             lease = (await this.drafts?.acquire(aiSuggestionId)) ?? null;
@@ -98,6 +110,11 @@ export class SetMeetupMemberPreferenceUseCase {
             );
           }
         }
+        meetup.assertCollectionCycle(
+          expectedCollectionCycle,
+          expectedPreferenceRound,
+          true,
+        );
         meetup.assertPreferenceCollectionOpen(new Date());
         const apply = async () => {
           const activeTags = (await this.fallbackPort.getActiveTags()).sort(

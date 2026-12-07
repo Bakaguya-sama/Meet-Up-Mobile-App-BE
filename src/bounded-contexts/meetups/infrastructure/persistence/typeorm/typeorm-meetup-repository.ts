@@ -6,6 +6,7 @@ import type {
   MeetupHistoryRecord,
   MeetupChatAccessState,
   MeetupStorePort,
+  PreferenceConfirmationReceipt,
 } from '../../../application/ports/persistence/meetup-store.port';
 import type {
   Meetup,
@@ -79,11 +80,40 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       );
       const changedAggregate = await preferenceTransaction.run(manager, () =>
         change(meetup, {
-          findLatest: async (actorId) => {
-            const receipt = participants.find(
-              (participant) => participant.userId === actorId,
-            )?.latestPreferenceConfirmation;
-            return receipt ? { ...receipt, actorId } : null;
+          findLatest: async (actorId, suggestionId) => {
+            const participant = participants.find(
+              (member) => member.userId === actorId,
+            );
+            const receipt = participant?.latestPreferenceConfirmation;
+            if (
+              receipt &&
+              (!suggestionId || receipt.suggestionId === suggestionId)
+            )
+              return { ...receipt, actorId };
+            if (!participant || !suggestionId || row.collectionCycle <= 1)
+              return null;
+            const [archived] = await manager.query<
+              { receipt: Omit<PreferenceConfirmationReceipt, 'actorId'> }[]
+            >(
+              `SELECT latest_confirmation AS receipt FROM meetup_preference_history
+                WHERE meetup_id = $1 AND participant_id = $2 AND latest_confirmation->>'suggestionId' = $3`,
+              [id, participant.id, suggestionId],
+            );
+            return archived ? { ...archived.receipt, actorId } : null;
+          },
+          findCollectionStart: async (requestId) => {
+            const poll = await manager.findOneBy(MeetupTimePollEntity, {
+              meetupId: id,
+              startRequestId: requestId,
+            });
+            return poll?.startRequestHash
+              ? {
+                  pollId: poll.id,
+                  collectionCycle: poll.collectionCycle,
+                  requestHash: poll.startRequestHash,
+                  deadlineAt: poll.deadlineAt,
+                }
+              : null;
           },
           replaceLatest: async ({ actorId, ...receipt }) => {
             const result = await manager.update(
@@ -117,6 +147,21 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       }
       if (changedAggregate === false) return state;
       const poll = state.timePoll;
+      if (poll?.collectionStart && poll.id !== originalPoll?.id) {
+        await this.archivePreferences(manager, id, row.collectionCycle);
+        await manager.insert(MeetupTimePollEntity, {
+          id: poll.id,
+          meetupId: id,
+          collectionCycle: state.collectionCycle,
+          deadlineAt: poll.deadlineAt,
+          startRequestId: poll.collectionStart.requestId,
+          startRequestHash: poll.collectionStart.requestHash,
+        });
+        await manager.insert(
+          MeetupTimeOptionEntity,
+          poll.options.map((option) => ({ ...option, pollId: poll.id })),
+        );
+      }
       if (poll?.closedAt && !originalPoll?.closedAt) {
         await manager.update(MeetupTimePollEntity, poll.id, {
           chosenOptionId: poll.chosenOptionId,
@@ -171,6 +216,35 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       await writeMeetupEvents(meetup, new TypeOrmTransactionalOutbox(manager));
       return state;
     });
+  }
+
+  private async archivePreferences(
+    manager: EntityManager,
+    meetupId: string,
+    collectionCycle: number,
+  ): Promise<void> {
+    await manager.query(
+      `INSERT INTO meetup_preference_history (meetup_id, participant_id, collection_cycle, input, latest_confirmation)
+       SELECT member.meetup_id, member.id, $2, jsonb_build_object(
+         'budgetVnd', member.budget_vnd, 'maxTravelSeconds', member.max_travel_seconds,
+         'travelMode', member.travel_mode, 'preferences', COALESCE((
+           SELECT jsonb_agg(jsonb_build_object('activityTagId', pref.activity_tag_id, 'level', pref.level,
+             'source', pref.source, 'updatedAt', pref.updated_at) ORDER BY pref.activity_tag_id)
+           FROM meetup_participant_preferences pref WHERE pref.meetup_participant_id = member.id
+         ), '[]'::jsonb)), member.latest_preference_confirmation
+       FROM meetup_participants member WHERE member.meetup_id = $1`,
+      [meetupId, collectionCycle],
+    );
+    await manager.query(
+      `DELETE FROM meetup_participant_preferences prefs USING meetup_participants member
+        WHERE prefs.meetup_participant_id = member.id AND member.meetup_id = $1`,
+      [meetupId],
+    );
+    await manager.query(
+      `UPDATE meetup_participants SET budget_vnd = NULL, max_travel_seconds = NULL, travel_mode = NULL,
+          latest_preference_confirmation = NULL WHERE meetup_id = $1`,
+      [meetupId],
+    );
   }
 
   findVisible(id: string, actorId: string) {
@@ -249,6 +323,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
   private async readTimePoll(manager: EntityManager, meetup: MeetupEntity) {
     const poll = await manager.findOneBy(MeetupTimePollEntity, {
       meetupId: meetup.id,
+      collectionCycle: meetup.collectionCycle ?? 1,
     });
     if (!poll) return undefined;
     const options = await manager.find(MeetupTimeOptionEntity, {

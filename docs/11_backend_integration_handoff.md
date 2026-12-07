@@ -231,6 +231,10 @@ DELETE /api/v1/meetups/:meetupId/invite-links/:linkId
 
 Sau accept, FE tải meetup detail để đọc lựa chọn giờ và trạng thái hiện hành. Vote giờ và lưu preferences dùng hai thao tác độc lập. [Contract lịch 9.2](fe-integration/fe-api-integration.md#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm)
 
+Backend 9.3 dùng trạng thái `PENDING` cho meetup bắt đầu lại từ bình chọn giờ. Link hợp lệ vẫn dẫn đến cùng meetup. Preview giữ dữ liệu công khai tối thiểu. Sau khi accept, tải detail để nhận poll và vòng hiện hành. [Contract 9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+
+Migration `1792420000000` thêm revision lịch, đợt phản hồi, snapshot của run và lưu input theo đợt. Backfill mặc định meetup revision `0`, đợt `1` và poll cũ đợt `1`. Run cũ thiếu snapshot revision tiếp tục đọc/replay, còn thao tác quyết định cần run mới. Triển khai schema trước backend tương thích. Chỉ đưa thao tác 9.3 vào FE khi các instance đều kiểm revision lịch và đợt. Giữ `MEETUP_TIME_POLL_CREATION_ENABLED=false` đến khi client đọc được trạng thái chờ giờ. Rollback bằng bản backend hiểu schema 9.3 và tắt mở poll mới. Down migration từ chối khi đã có revision mới hoặc lịch sử đợt để bảo toàn dữ liệu.
+
 ## 11. QR kết bạn hybrid
 
 Backend không sinh hoặc lưu bitmap QR; mobile mã hóa HTTPS universal/app link từ payload backend.

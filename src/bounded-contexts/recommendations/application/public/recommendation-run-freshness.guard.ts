@@ -29,6 +29,8 @@ export class RecommendationRunFreshnessGuard {
       RecommendationRunResult,
       | 'meetupId'
       | 'scheduledAtSnapshot'
+      | 'scheduleRevisionSnapshot'
+      | 'collectionCycleSnapshot'
       | 'providerRequestOptionsVersion'
       | 'preferenceFingerprint'
       | 'preferenceRound'
@@ -49,6 +51,8 @@ export class RecommendationRunFreshnessGuard {
         current.preferenceCollectionStatus === 'LOCKED' &&
         current.activeRecommendationRunId === run.id &&
         current.preferenceRound === run.preferenceRound &&
+        current.scheduleRevision === run.scheduleRevisionSnapshot &&
+        current.collectionCycle === run.collectionCycleSnapshot &&
         current.scheduledAt?.getTime() === run.scheduledAtSnapshot.getTime() &&
         current.membershipKey === run.roundPreferenceSnapshot.membershipKey
         ? 'CURRENT_CONTEXT'

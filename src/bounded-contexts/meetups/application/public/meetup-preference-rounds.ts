@@ -9,10 +9,14 @@ export function preferenceRoundView(state: MeetupState) {
   return {
     meetupId: state.id,
     preferenceRound: state.preferenceRound ?? 1,
+    scheduleRevision: state.scheduleRevision ?? 0,
+    collectionCycle: state.collectionCycle ?? 1,
     preferenceCollectionStatus:
       state.preferenceCollectionStatus ?? 'COLLECTING',
     activeRecommendationRunId: state.activeRecommendationRunId ?? null,
-    ...(state.preferenceClosedAt && { preferenceClosedAt: state.preferenceClosedAt.toISOString() }),
+    ...(state.preferenceClosedAt && {
+      preferenceClosedAt: state.preferenceClosedAt.toISOString(),
+    }),
     ...(state.preferenceDeadlineAt && {
       preferenceDeadlineAt: state.preferenceDeadlineAt.toISOString(),
     }),
@@ -42,7 +46,13 @@ export class MeetupPreferenceRounds {
       state: ReturnType<typeof preferenceRoundView>;
       membershipKey: string;
       assertOrganizer(actorId: string): void;
-      start(actorId: string, runId: string): number;
+      assertScheduleRevision(expected: number | undefined): void;
+      assertCollectionCycle(
+        expected?: number,
+        expectedRound?: number,
+        requireRound?: boolean,
+      ): void;
+      start(actorId: string, runId: string, refresh?: boolean): number;
       release(runId: string, round: number): void;
       reopen(
         actorId: string,
@@ -60,8 +70,12 @@ export class MeetupPreferenceRounds {
         state: initial,
         membershipKey: acceptedMembershipKey(state.participants),
         assertOrganizer: (actorId) => meetup.assertOrganizer(actorId),
-        start: (actorId, runId) =>
-          meetup.startPreferenceRun(actorId, runId, new Date()),
+        assertScheduleRevision: (expected) =>
+          meetup.assertScheduleRevision(expected),
+        assertCollectionCycle: (expected, expectedRound, requireRound) =>
+          meetup.assertCollectionCycle(expected, expectedRound, requireRound),
+        start: (actorId, runId, refresh) =>
+          meetup.startPreferenceRun(actorId, runId, new Date(), refresh),
         release: (runId, round) =>
           meetup.releaseFailedPreferenceRun(runId, round, new Date()),
         reopen: (actorId, expectedRound, preferenceDeadlineAt) => {

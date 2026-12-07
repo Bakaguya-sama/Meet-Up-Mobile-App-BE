@@ -218,6 +218,8 @@ function toDomain(row: RecommendationRunEntity): RecommendationRun {
     closingPolicyVersion: row.closingPolicyVersion,
     requestedAt: new Date(row.requestedAt),
     scheduledAtSnapshot: new Date(row.scheduledAtSnapshot),
+    scheduleRevisionSnapshot: row.scheduleRevisionSnapshot,
+    collectionCycleSnapshot: row.collectionCycleSnapshot,
     createdAt: new Date(row.createdAt),
     completedAt: row.completedAt ? new Date(row.completedAt) : null,
     effectiveK: row.effectiveK,
