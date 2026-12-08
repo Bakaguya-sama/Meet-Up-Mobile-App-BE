@@ -222,6 +222,7 @@ export interface RecommendationRunView extends RecommendationRunResult {
 }
 
 export interface RecommendationPublicResult {
+  recommendationPlaceId: string;
   rank: number;
   canonicalCandidateKey: string;
   candidate: Pick<

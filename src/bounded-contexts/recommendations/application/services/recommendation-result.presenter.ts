@@ -28,6 +28,7 @@ export function presentForViewer(
         throw new Error('Persisted recommendation result is inconsistent');
       }
       return {
+        recommendationPlaceId: place.id,
         rank: place.rank,
         canonicalCandidateKey: place.canonicalCandidateKey,
         candidate: {

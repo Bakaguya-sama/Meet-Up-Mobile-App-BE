@@ -7,6 +7,10 @@ describe('presentForViewer', () => {
     const view = presentForViewer('participant', run, 'CURRENT_CONTEXT');
 
     expect(view.results.map((result) => result.rank)).toEqual([1, 2]);
+    expect(view.results.map((result) => result.recommendationPlaceId)).toEqual([
+      'place-a',
+      'place-b',
+    ]);
     expect(view.results[0].memberEtas).toHaveLength(1);
     expect(view.results[0].viewerFeature).toMatchObject({
       participantId: 'participant',

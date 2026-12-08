@@ -455,6 +455,7 @@ function recommendationRunSchema(): Extract<
         items: {
           type: 'object',
           required: [
+            'recommendationPlaceId',
             'rank',
             'avgEtaSeconds',
             'maxEtaSeconds',
@@ -464,6 +465,7 @@ function recommendationRunSchema(): Extract<
             'explanation',
           ],
           properties: {
+            recommendationPlaceId: { type: 'string', format: 'uuid' },
             rank: { type: 'integer' },
             avgEtaSeconds: { type: 'number' },
             maxEtaSeconds: { type: 'number' },
