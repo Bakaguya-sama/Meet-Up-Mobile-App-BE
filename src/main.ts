@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { json, urlencoded } from 'express';
@@ -13,7 +14,10 @@ async function bootstrap() {
   const port = config.getOrThrow<number>('app.port');
 
   configureApp(app);
-  await app.listen(port);
+  const server = (await app.listen(port)) as Server;
+  // Exceed Node's 5s default so Android OkHttp pooled connections don't hit EOF/reset mid-reuse.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 
 void bootstrap();
