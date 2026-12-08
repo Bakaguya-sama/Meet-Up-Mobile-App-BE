@@ -11,6 +11,13 @@ describe('presentForViewer', () => {
       'place-a',
       'place-b',
     ]);
+    expect(view.results[0].candidate).toMatchObject({
+      canonicalCandidateKey: 'google:a',
+      providerPlaceId: 'a',
+      name: 'a',
+      latitude: 10,
+      longitude: 106,
+    });
     expect(view.results[0].memberEtas).toHaveLength(1);
     expect(view.results[0].viewerFeature).toMatchObject({
       participantId: 'participant',

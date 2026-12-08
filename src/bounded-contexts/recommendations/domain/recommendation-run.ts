@@ -231,6 +231,8 @@ export interface RecommendationPublicResult {
     | 'provider'
     | 'providerPlaceId'
     | 'name'
+    | 'latitude'
+    | 'longitude'
     | 'rating0To5'
     | 'userRatingCount'
   >;

@@ -36,6 +36,8 @@ export function presentForViewer(
           provider: candidate.provider,
           providerPlaceId: candidate.providerPlaceId,
           name: candidate.name,
+          latitude: candidate.latitude,
+          longitude: candidate.longitude,
           rating0To5: candidate.rating0To5,
           userRatingCount: candidate.userRatingCount,
         },

@@ -478,11 +478,19 @@ function recommendationRunSchema(): Extract<
             openingEvidence: { type: 'object', nullable: true },
             candidate: {
               type: 'object',
-              required: ['canonicalCandidateKey', 'providerPlaceId', 'name'],
+              required: [
+                'canonicalCandidateKey',
+                'providerPlaceId',
+                'name',
+                'latitude',
+                'longitude',
+              ],
               properties: {
                 canonicalCandidateKey: { type: 'string' },
                 providerPlaceId: { type: 'string' },
                 name: { type: 'string' },
+                latitude: { type: 'number' },
+                longitude: { type: 'number' },
               },
             },
             memberEtas: {
