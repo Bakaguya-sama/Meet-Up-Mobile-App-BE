@@ -209,7 +209,9 @@ export class MeetupSchedulingController {
       properties: { optionIds },
     },
   })
-  @ApiConflictResponse({ description: 'MEETUP_TIME_POLL_CLOSED' })
+  @ApiConflictResponse({
+    description: 'MEETUP_TIME_POLL_CLOSED or MEETUP_COLLECTION_CYCLE_MISMATCH',
+  })
   replaceVotes(
     @CurrentUser('id') actorId: string,
     @Param('meetupId', new ParseUUIDPipe()) meetupId: string,
@@ -239,7 +241,7 @@ export class MeetupSchedulingController {
   @ApiOkResponse({ schema: meetupDetailSchema })
   @ApiConflictResponse({
     description:
-      'MEETUP_TIME_POLL_OPEN, MEETUP_TIME_POLL_FINALIZED, MEETUP_TIME_POLL_EXPIRED, MEETUP_TIME_OPTION_EXPIRED, MEETUP_TIME_DEADLINE_CONFLICT or MEETUP_NOT_EDITABLE',
+      'MEETUP_TIME_POLL_OPEN, MEETUP_TIME_POLL_FINALIZED, MEETUP_TIME_POLL_EXPIRED, MEETUP_TIME_OPTION_EXPIRED, MEETUP_TIME_DEADLINE_CONFLICT, MEETUP_COLLECTION_CYCLE_MISMATCH or MEETUP_NOT_EDITABLE',
   })
   finalize(
     @CurrentUser('id') actorId: string,
@@ -323,7 +325,7 @@ export class MeetupSchedulingController {
   })
   @ApiConflictResponse({
     description:
-      'MEETUP_TIME_POLL_DEADLINE_PASSED, MEETUP_TIME_POLL_FINALIZED, MEETUP_TIME_OPTION_EXPIRED, MEETUP_TIME_DEADLINE_CONFLICT, PREFERENCE_ROUND_MISMATCH, PREFERENCE_CLOSE_EARLY_UNAVAILABLE, PREFERENCE_COLLECTION_CLOSED or MEETUP_NOT_EDITABLE',
+      'MEETUP_TIME_POLL_DEADLINE_PASSED, MEETUP_TIME_POLL_FINALIZED, MEETUP_TIME_OPTION_EXPIRED, MEETUP_TIME_DEADLINE_CONFLICT, MEETUP_COLLECTION_CYCLE_MISMATCH, PREFERENCE_ROUND_MISMATCH, PREFERENCE_CLOSE_EARLY_UNAVAILABLE, PREFERENCE_COLLECTION_CLOSED or MEETUP_NOT_EDITABLE',
   })
   closePreferencesEarly(
     @CurrentUser('id') actorId: string,

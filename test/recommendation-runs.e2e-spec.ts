@@ -21,6 +21,7 @@ import { createServer, type Server } from 'node:http';
 import { Module, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { json, urlencoded } from 'express';
 import { DataSource } from 'typeorm';
@@ -660,6 +661,63 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     );
   });
 
+  it('publishes the final scheduling routes and scopes in OpenAPI', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder()
+        .setTitle('Scheduling contract')
+        .setVersion('9.4')
+        .build(),
+    );
+    const path = '/api/v1/meetups/{meetupId}';
+    const routes = document.paths;
+    expect(routes[path + '/schedule']?.patch?.requestBody).toMatchObject({
+      content: {
+        'application/json': {
+          schema: { required: ['scheduledAt', 'expectedScheduleRevision'] },
+        },
+      },
+    });
+    const startNew = routes[path + '/start-new']?.post;
+    const idempotencyKey = startNew?.parameters?.find(
+      (parameter) =>
+        'name' in parameter && parameter.name === 'Idempotency-Key',
+    );
+    expect(idempotencyKey).toMatchObject({ in: 'header', required: true });
+    expect(startNew).toMatchObject({
+      requestBody: {
+        content: {
+          'application/json': {
+            schema: {
+              required: [
+                'options',
+                'preferenceDeadlineAt',
+                'expectedScheduleRevision',
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(routes[path + '/collection/start-new']).toBeUndefined();
+    expect(
+      routes[path + '/recommendation-runs']?.post?.requestBody,
+    ).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            properties: {
+              refresh: { type: 'boolean' },
+              expectedScheduleRevision: { type: 'integer' },
+              expectedCollectionCycle: { type: 'integer' },
+              expectedPreferenceRound: { type: 'integer' },
+            },
+          },
+        },
+      },
+    });
+  });
+
   it('gates a new run on official time and response deadline without provider work', async () => {
     const base = '/api/v1/meetups/' + meetupId;
     const authorization = 'Bearer ' + await token();
@@ -667,6 +725,10 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       .set('Authorization', authorization).set('Idempotency-Key', randomUUID()).send(body());
     const createMeetup = app.get(CreateMeetupUseCase) as unknown as { timePollCreationEnabled: boolean };
     const toggle = jest.replaceProperty(createMeetup, 'timePollCreationEnabled', false);
+    const startNew = app.get<unknown, { enabled: boolean }>(
+      StartNewMeetupCollectionUseCase,
+    );
+    const restartToggle = jest.replaceProperty(startNew, 'enabled', true);
     const eligibility = jest.spyOn(app.get<InviteeEligibilityPort>(INVITEE_ELIGIBILITY), 'eligibleIds')
       .mockResolvedValue([outsiderId]);
     const time = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -688,6 +750,25 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       const pollPath = '/api/v1/meetups/' + pollMeetupId;
       expect(created.body).toMatchObject({ scheduledAt: null, scheduleStatus: 'PENDING' });
       toggle.replaceValue(false);
+      restartToggle.replaceValue(false);
+      await createPoll()
+        .expect(409)
+        .expect(({ body }: { body: { code: string } }) =>
+          expect(body.code).toBe('MEETUP_TIME_POLL_UNAVAILABLE'),
+        );
+      await request(app.getHttpServer())
+        .post(base + '/start-new')
+        .set('Authorization', authorization)
+        .set('Idempotency-Key', randomUUID())
+        .send({
+          expectedScheduleRevision: 0,
+          options: [time(90), time(120)],
+          preferenceDeadlineAt: time(30),
+        })
+        .expect(409)
+        .expect(({ body }: { body: { code: string } }) =>
+          expect(body.code).toBe('MEETUP_TIME_POLL_UNAVAILABLE'),
+        );
       await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
         .expect(({ body }) => expect(body.timePoll).toMatchObject({
           ...created.body.timePoll,
@@ -718,7 +799,19 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         .set('Authorization', invited).expect(200);
       const link = await request(app.getHttpServer()).post(pollPath + '/invite-links')
         .set('Authorization', authorization).send({ expiresAt: time(50) }).expect(201);
-      const linkToken = new URL(link.body.inviteUrl).pathname.split('/').at(-1)!;
+      const { inviteUrl, expiresAt } = link.body as {
+        inviteUrl: string;
+        expiresAt: string;
+      };
+      const linkToken = new URL(inviteUrl).pathname.split('/').at(-1)!;
+      await request(app.getHttpServer())
+        .get('/api/v1/meetup-invites/' + linkToken + '/preview')
+        .expect(200, {
+          title: 'Pending time meetup',
+          scheduledAt: null,
+          scheduleStatus: 'PENDING',
+          expiresAt,
+        });
       const joinedByLink = 'Bearer ' + await token(memberId, memberSessionId);
       await vote(joinedByLink, [first.id]).expect(404);
       await request(app.getHttpServer()).post('/api/v1/meetup-invites/' + linkToken + '/accept')
@@ -838,6 +931,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     } finally {
       googleMode = 'success';
       toggle.restore();
+      restartToggle.restore();
       eligibility.mockRestore();
       await db.query('UPDATE meetup_sessions SET preference_deadline_at = NULL, preference_closed_at = NULL WHERE id = $1', [meetupId]);
       if (pollMeetupId) {
