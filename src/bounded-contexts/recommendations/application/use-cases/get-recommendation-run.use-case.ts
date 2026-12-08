@@ -1,3 +1,4 @@
+import { RecommendationRoundService } from '../services/recommendation-round.service';
 import type { RecommendationRunStore } from '../ports/recommendation-run-store.port';
 import { RecommendationError } from '../../domain/recommendation.error';
 import { RecommendationRunFreshnessGuard } from '../public/recommendation-run-freshness.guard';
@@ -9,10 +10,11 @@ export class GetRecommendationRunUseCase {
     private readonly store: RecommendationRunStore,
     private readonly freshness: RecommendationRunFreshnessGuard,
     private readonly memberships: MeetupMembershipReader,
+    private readonly rounds?: RecommendationRoundService,
   ) {}
 
   async execute(actorId: string, meetupId: string, runId: string) {
-    const run = await this.store.findById(
+    let run = await this.store.findById(
       meetupId.toLowerCase(),
       runId.toLowerCase(),
     );
@@ -29,6 +31,10 @@ export class GetRecommendationRunUseCase {
         'RECOMMENDATION_RUN_FORBIDDEN',
         'Recommendation run is unavailable to this actor',
       );
+    }
+    if (run.status === 'RUNNING' && this.rounds) {
+      await this.rounds.recover(run.meetupId, run.id);
+      run = (await this.store.findById(run.meetupId, run.id)) ?? run;
     }
     return presentForViewer(
       viewerParticipantId,

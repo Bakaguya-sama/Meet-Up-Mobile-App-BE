@@ -6,7 +6,13 @@ export interface PreferenceSuggestionInput {
   message?: string;
   audio?: { data: string; mimeType: string };
   state: PreferenceDraftState;
-  tags: Array<{ id: number; code: string; displayName: string }>;
+  tags: Array<{
+    id: number;
+    code: string;
+    displayName: string;
+    parentActivityTagId?: number | null;
+    aliases?: string[];
+  }>;
 }
 export type PreferenceProviderFailure =
   | 'timeout'

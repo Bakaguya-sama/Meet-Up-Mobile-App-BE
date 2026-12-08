@@ -173,6 +173,8 @@ export const activityTagSchema = {
     code: { type: 'string' as const, example: 'food' },
     displayName: { type: 'string' as const, example: 'Ăn uống' },
     isActive: { type: 'boolean' as const, example: true },
+    parentActivityTagId: { type: 'integer' as const, example: 1 },
+    aliases: { type: 'array' as const, items: { type: 'string' as const } },
   },
 };
 

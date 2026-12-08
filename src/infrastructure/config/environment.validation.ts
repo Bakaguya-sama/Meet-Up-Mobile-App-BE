@@ -90,10 +90,21 @@ const environmentSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  MEETUP_TIME_POLL_CREATION_ENABLED: Joi.boolean().default(false),
   MEETUP_PREFERENCE_AI_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')
     .default(false),
+  MEETUP_PREFERENCE_AI_ADMISSION_PER_MINUTE: Joi.number()
+    .integer()
+    .min(1)
+    .max(120)
+    .default(30),
+  MEETUP_PREFERENCE_AI_MAX_ACTIVE_SESSIONS: Joi.number()
+    .integer()
+    .min(1)
+    .max(30)
+    .default(5),
   GEMINI_API_KEY: Joi.when('AI_EXPLANATION_ENABLED', {
     is: true,
     then: Joi.string().min(1).required(),
@@ -136,6 +147,61 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
+  RECOMMENDATION_WEATHER_WARNINGS_ENABLED: Joi.boolean().default(false),
+  RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED: Joi.boolean().default(false),
+  RECOMMENDATION_SEARCH_POLICY: Joi.string()
+    .valid('medoid-fixed', 'average-fixed', 'average-adaptive')
+    .default('medoid-fixed'),
+  RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED: Joi.boolean().default(false),
+  RECOMMENDATION_PROVIDER_BUDGET_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  RECOMMENDATION_PLACES_HTTP_ATTEMPTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_ROUTES_HTTP_ATTEMPTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_ROUTES_TOTAL_ELEMENTS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_PROVIDER_CONCURRENCY: Joi.number()
+    .integer()
+    .min(1)
+    .max(32)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
+  RECOMMENDATION_PROVIDER_DEADLINE_MS: Joi.number()
+    .integer()
+    .min(1)
+    .max(100000)
+    .when('RECOMMENDATION_PROVIDER_BUDGET_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    }),
   RECOMMENDATION_RETENTION_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')
@@ -201,6 +267,15 @@ export function validateEnvironment(
 
   if (result.error) {
     throw new Error(`Environment validation failed: ${result.error.message}`);
+  }
+
+  if (
+    result.value.RECOMMENDATION_SEARCH_POLICY !== 'medoid-fixed' &&
+    result.value.RECOMMENDATION_PROVIDER_BUDGET_ENABLED !== true
+  ) {
+    throw new Error(
+      'Average recommendation search requires RECOMMENDATION_PROVIDER_BUDGET_ENABLED',
+    );
   }
 
   return result.value;

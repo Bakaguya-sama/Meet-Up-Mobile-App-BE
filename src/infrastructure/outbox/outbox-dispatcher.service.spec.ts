@@ -1,4 +1,167 @@
+import { MeetupMembershipReader } from '../../bounded-contexts/meetups/application/public/meetup-membership-reader';
+import { ChatNotificationReader } from '../../bounded-contexts/chat/application/public/chat-notification-reader';
+import type { MeetupScheduleReader } from '../../bounded-contexts/meetups/application/public/meetup-schedule-reader';
 import { OutboxDispatcher } from './outbox-dispatcher.service';
+
+describe('OutboxDispatcher chat push', () => {
+  it('keeps the Socket sender and checks current meetup membership before push', async () => {
+    const realtime = { publish: jest.fn() };
+    const push = { send: jest.fn() };
+    const active = jest
+      .fn()
+      .mockResolvedValue(['sender', 'accepted', 'joinedAfterMessage']);
+    const memberships = {
+      listActiveChatRecipientIds: active,
+    } as unknown as MeetupMembershipReader;
+    const dispatcher = new OutboxDispatcher(
+      realtime,
+      push,
+      undefined,
+      memberships,
+    );
+    const event = {
+      eventName: 'MeetupChatMessageCreated.v1' as const,
+      eventId: 'event',
+      occurredAt: '2030-01-01T00:00:00Z',
+      meetupId: 'meetup',
+      conversationId: 'conversation',
+      messageId: 'message',
+      senderUserId: 'sender',
+    };
+    await dispatcher.dispatch(event, 'realtime', [
+      'sender',
+      'accepted',
+      'removed',
+    ]);
+    expect(realtime.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        room: 'user:sender',
+        eventName: 'meetup:chat-message',
+      }),
+    );
+    await dispatcher.dispatch(event, 'push', ['sender', 'accepted', 'removed']);
+    expect(push.send).toHaveBeenCalledTimes(1);
+    expect(push.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'accepted',
+        title: 'New meetup message',
+        body: 'Open the chat to read the message.',
+        data: {
+          type: 'chat.meetup_message',
+          meetupId: 'meetup',
+          conversationId: 'conversation',
+          messageId: 'message',
+          notificationId: 'event',
+        },
+      }),
+    );
+  });
+
+  it('routes direct push by peer and suppresses delayed delivery after permission loss', async () => {
+    const push = { send: jest.fn() };
+    const allowed = jest
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const chats = {
+      canNotifyDirect: allowed,
+    } as unknown as ChatNotificationReader;
+    const dispatcher = new OutboxDispatcher(
+      { publish: jest.fn() },
+      push,
+      undefined,
+      undefined,
+      chats,
+    );
+    const event = {
+      eventName: 'DirectChatMessageCreated.v1' as const,
+      eventId: 'event',
+      occurredAt: '2030-01-01T00:00:00Z',
+      conversationId: 'conversation',
+      messageId: 'message',
+      senderUserId: 'sender',
+      recipientUserId: 'recipient',
+    };
+    await dispatcher.dispatch(event, 'push', ['recipient']);
+    expect(push.send).not.toHaveBeenCalled();
+    await dispatcher.dispatch(event, 'push', ['recipient', 'sender', 'other']);
+    expect(push.send).toHaveBeenCalledTimes(1);
+    expect(push.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'recipient',
+        title: 'New message',
+        body: 'Open the chat to read the message.',
+        data: {
+          type: 'chat.direct_message',
+          peerId: 'sender',
+          conversationId: 'conversation',
+          messageId: 'message',
+          notificationId: 'event',
+        },
+      }),
+    );
+  });
+});
+
+describe('OutboxDispatcher schedule push', () => {
+  it.each([
+    [
+      'MeetupTimeConfirmed.v1',
+      'meetup.time_confirmed',
+      'Meetup time confirmed',
+      'Open the meetup to see the confirmed time.',
+    ],
+    [
+      'MeetupScheduleChanged.v1',
+      'meetup.schedule_changed',
+      'Meetup time changed',
+      'Open the meetup to see the new time.',
+    ],
+    [
+      'MeetupReminderDue.v1',
+      'meetup.reminder',
+      'Your meetup is coming up',
+      'Open the meetup to see the time and location.',
+    ],
+  ] as const)(
+    'sends English copy for %s while preserving routing data',
+    async (eventName, type, title, body) => {
+      const push = { send: jest.fn() };
+      const schedules = {
+        reminderRecipients: jest
+          .fn()
+          .mockResolvedValue({ recipients: ['member'] }),
+      } as unknown as MeetupScheduleReader;
+      const dispatcher = new OutboxDispatcher(
+        { publish: jest.fn() },
+        push,
+        schedules,
+      );
+
+      await dispatcher.dispatch(
+        {
+          eventName,
+          eventId: 'event',
+          meetupId: 'meetup',
+          scheduleRevision: 1,
+          occurredAt: '2030-01-01T00:00:00Z',
+          scheduledAt: '2030-01-01T01:00:00Z',
+        },
+        'push',
+        ['member'],
+      );
+
+      expect(push.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientId: 'member',
+          title,
+          body,
+          data: { type, meetupId: 'meetup', notificationId: 'event' },
+        }),
+      );
+    },
+  );
+});
 
 describe('OutboxDispatcher nearby notification', () => {
   it('fans out only the privacy-safe deep-link payload at the push boundary', async () => {
@@ -29,5 +192,29 @@ describe('OutboxDispatcher nearby notification', () => {
     expect(JSON.stringify(push.send.mock.calls)).not.toMatch(
       /latitude|longitude|distance|address|token/i,
     );
+  });
+});
+
+describe('OutboxDispatcher preference collection', () => {
+  it('notifies the specified personal rooms so invited participants can refresh state', async () => {
+    const realtime = { publish: jest.fn() };
+    const push = { send: jest.fn() };
+    const dispatcher = new OutboxDispatcher(realtime, push);
+    const event = {
+      eventId: '11111111-1111-4111-8111-111111111111',
+      eventName: 'PreferenceCollectionChanged.v1' as const,
+      occurredAt: '2026-12-01T00:00:00.000Z',
+      meetupId: '22222222-2222-4222-8222-222222222222',
+    };
+    const recipient = '33333333-3333-4333-8333-333333333333';
+    await dispatcher.dispatch(event, 'realtime', [recipient, recipient]);
+    expect(realtime.publish).toHaveBeenCalledTimes(1);
+    expect(realtime.publish).toHaveBeenCalledWith({
+      room: `user:${recipient}`,
+      eventName: event.eventName,
+      eventId: event.eventId,
+      payload: event,
+    });
+    expect(push.send).not.toHaveBeenCalled();
   });
 });

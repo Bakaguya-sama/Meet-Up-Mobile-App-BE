@@ -17,12 +17,27 @@ import type {
   "(status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status = 'finished') = (finished_at IS NOT NULL)",
 )
 export class MeetupEntity implements Omit<MeetupState, 'participants'> {
+  @Column('varchar', { name: 'preference_collection_status' })
+  preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
+  @Column('integer', { name: 'preference_round' }) preferenceRound: number;
+  @Column('uuid', { name: 'active_recommendation_run_id', nullable: true })
+  activeRecommendationRunId: string | null;
+
   @PrimaryColumn('uuid') id: string;
   @Column('uuid', { name: 'organizer_id' }) organizerId: string;
   @Column('varchar', { length: 150 }) title: string;
   @Column('varchar', { length: 1000, nullable: true }) description:
     string | null;
-  @Column('timestamptz', { name: 'scheduled_at' }) scheduledAt: Date;
+  @Column('timestamptz', { name: 'scheduled_at', nullable: true })
+  scheduledAt: Date | null;
+  @Column('integer', { name: 'schedule_revision', default: 0 })
+  scheduleRevision: number;
+  @Column('integer', { name: 'collection_cycle', default: 1 })
+  collectionCycle: number;
+  @Column('timestamptz', { name: 'preference_deadline_at', nullable: true })
+  preferenceDeadlineAt: Date | null;
+  @Column('timestamptz', { name: 'preference_closed_at', nullable: true })
+  preferenceClosedAt: Date | null;
   @Column('timestamptz', { name: 'invitation_deadline_at' })
   invitationDeadlineAt: Date;
   @Column('timestamptz', { name: 'vote_deadline_at', nullable: true })

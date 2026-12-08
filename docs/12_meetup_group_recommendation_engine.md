@@ -1,5 +1,7 @@
 # MeetUp Group Recommendation Engine
 
+> **Cập nhật kế hoạch 27/11/2026:** Tài liệu này mô tả baseline/thiết kế engine hiện hành. Lộ trình extension được thống nhất, phụ thuộc và exit gate nằm tại [Doc 13 Mục 8](13_implementation_plan.md#8-lộ-trình-cải-tiến-recommendation-2026-11-27). Các phần baseline mô tả engine trước các extension. Xem phần cập nhật E1/E2 ở cuối tài liệu và thiết kế E3 về tâm nhóm, tự mở rộng bán kính. Các thay đổi về group features và future ETA theo gate của Doc 13. Các câu “ngoài phạm vi”, “không gửi departureTime” bên dưới áp dụng baseline; experiment tương lai không bao giờ gửi trực tiếp `scheduledAt` làm departure. Khi triển khai phải version hóa và cập nhật công thức/contract tại đây.
+
 > Tài liệu kỹ thuật dùng chung cho team phát triển
 >
 > Trạng thái: bản thiết kế ban đầu
@@ -7,6 +9,8 @@
 > Ngày cập nhật: 27/10/2026
 >
 > Phạm vi: online recommendation phiên bản đầu và kiến trúc mở rộng cho offline learning / learning-to-rank
+
+**Tích hợp lịch hẹn sau cải tiến engine.** Meetup cho bình chọn nhiều giờ, còn mỗi lượt gợi ý tiếp tục nhận đúng một `scheduledAt` đã chốt. Khi host lưu giờ mới, lượt cũ mất hiệu lực để vote/chốt. Engine chỉ chạy lại khi host chủ động cập nhật gợi ý. Lượt mới bắt đầu từ bước tìm ứng viên và chạy theo pipeline được phép dùng tại thời điểm đó. Kế hoạch triển khai revision lịch, ranh giới vòng sở thích và kiểm thử nằm trong [Doc 13 Mục 9](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine).
 
 ## Mục lục
 
@@ -164,7 +168,7 @@ Thông tin thuần túy về contract, quota hoặc trạng thái tính năng c�
 | Origin | Điểm bắt đầu của route. | Latest location của một thành viên. |
 | Destination | Điểm kết thúc của route. | Tọa độ hoặc Place ID của quán. |
 | Route element | Một cặp origin–destination trong Route Matrix. | Route từ An đến quán A là một element. |
-| `TWO_WHEELER` | Travel mode của Google Routes cho xe hai bánh có động cơ. | Xe máy là `TWO_WHEELER`, không phải `BICYCLE`. |
+| `TWO_WHEELER` | Travel mode của member được nhập/lưu qua API nào? | Actor khai báo qua PUT preference hiện tại, có thể review trong AI draft. | Context dùng `TWO_WHEELER` khi thiếu hoặc null. Xem E4. |
 | `DRIVE` | Travel mode của Google Routes cho ô tô. | Một member chọn đi ô tô thì route của member đó dùng `DRIVE`. |
 | Routing preference | Tùy chọn cho biết Routes có dùng traffic hiện tại hay không. | `TRAFFIC_UNAWARE` ưu tiên latency thấp; `TRAFFIC_AWARE` xét traffic hiện tại. |
 | `TRAFFIC_AWARE` | Routing preference dùng live traffic với một số tối ưu để giảm latency. | ETA lúc 17:30 có thể dài hơn ETA không xét traffic. |
@@ -2168,3 +2172,83 @@ Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
 [9] Google Maps Platform. “RoutingPreference — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference](https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference).
 
 [10] Google Maps Platform. “Method: computeRouteMatrix — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix).
+
+
+### Vòng thu thập preference và freshness
+
+Meetup bắt đầu ở vòng 1 với trạng thái `COLLECTING`. Tạo recommendation giữ khóa meetup, kiểm tra organizer, chụp schedule, thành viên accepted và tag hiệu lực (ưu tiên preference meetup, sau đó dùng profile fallback), rồi ghi `LOCKED` và run `RUNNING` trong cùng transaction. Places và Routes chạy sau commit. Snapshot tag và fingerprint là dữ liệu nội bộ. Budget vẫn chưa ảnh hưởng ranking cho đến E2.
+
+Run `COMPLETED` giữ vòng khóa. Vote và finalize kiểm tra dưới khóa meetup rằng run thuộc vòng hiện tại, đang active, schedule và membership còn khớp, đồng thời áp dụng quyền, deadline và candidate hiện có. Thay đổi profile sau snapshot chỉ được dùng khi tạo run mới. Run không có round từ trước migration được đọc làm lịch sử với `STALE_CONTEXT`. Reopen giữ dữ liệu input và vote cũ, tăng round và loại run cũ khỏi quyết định mới.
+
+Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer tiếp tục chạy/reopen. Recovery ghi `FAILED` với `RECOMMENDATION_RUN_TIMEOUT` và mở lại cùng round nếu run vẫn active. Worker hoàn tất muộn bị từ chối. Provider lỗi cũng mở lại cùng round. Client giữ nguyên idempotency key khi retry để tìm lại run cũ, dùng key mới sau khi đọc lại trạng thái và muốn tạo lần chạy khác.
+
+### 9.3 — ngữ cảnh lịch và đợt phản hồi
+
+Cập nhật gợi ý có thể dùng lại input đã đóng. Bắt đầu lại mở poll và đợt sở thích mới trên cùng meetup. Recommendations đọc giờ chính thức, revision lịch, đợt phản hồi và vòng sở thích qua application port của Meetups. Snapshot của run mới dùng input explicit của đợt hiệu lực và fallback như lần đầu. GET, vote và finalize so cả revision/đợt để giữ run cũ ở trạng thái lịch sử, kể cả khi giờ hẹn quay về giá trị ban đầu.
+
+Cả hai luồng chỉ tạo run qua lệnh tạo recommendation hiện có. Lưu giờ hoặc mở đợt mới tạo 0 run và 0 provider calls. Mỗi meetup có tối đa một run hiệu lực. Vote địa điểm gắn với đúng run. Lượt mới chạy pipeline theo policy đã phát hành, gồm E0 caps và ETA hiện hành khi E5 còn hoãn. [Doc 13 §9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+
+### E0 — đo provider attempts theo run
+
+Generator vẫn dùng `providerCallBudget` cho số trang Places logic và planner dùng `routeElementLimit` cho từng batch. Application truyền một bộ đếm riêng cho mỗi run mới vào Places và Routes. Adapter ghi từng HTTP attempt và số elements trong payload Routes. Retry và chạy lại ma trận do traffic fallback dùng cùng bộ đếm. Trường `routeElementCount` trong snapshot giữ nghĩa số elements của ma trận kết quả cuối.
+
+Policy E0 bật theo cấu hình và kiểm tra cap, concurrency, deadline trước HTTP dispatch. Run chạm giới hạn dùng lỗi provider hiện có. Nếu bật policy, run lưu suffix `+provider-budget-v1` kèm các giá trị giới hạn trong provider request options version. Replay dùng snapshot và không phát sinh attempts. Xem [báo cáo baseline và cách tái lập](recommendation_e0_baseline.md).
+
+### E1 — từ sở thích cá nhân tới kế hoạch tìm địa điểm
+
+Luồng E1a có hai hướng. Từ snapshot sở thích accepted, engine tổng hợp mức quan tâm theo nhóm cha để chọn nhóm và nhánh tìm trong ngân sách E0. Khi Places trả kết quả, engine dùng `types` và `primaryType` để chuẩn hóa, dedup và xác định tag phù hợp. Ví dụ `food` chọn nhóm Ăn uống, `food_noodles` chọn nhánh Quán mì, provider type `noodle_shop` là một bằng chứng để suy ra nhánh và khớp tag. Các mã lưu trên API là activity tag của sản phẩm.
+
+Nhóm cha đếm mỗi người tối đa một lần. Nhánh chi tiết dùng mức ưu tiên của từng người, với quy tắc cùng trọng số cho organizer và participant. Thứ tự phá hòa ổn định. Khi cùng một candidate khớp cha và con, dùng lựa chọn khớp cụ thể nhất trên nhánh. Giữ nguồn query/page để audit và backlog nhánh bỏ qua vì cap. Chế độ cũ vẫn dùng filter do organizer gửi. Chế độ nhóm được yêu cầu tường minh, chụp cùng snapshot vòng và version policy. Xem [Doc 13 Mục 8.3](13_implementation_plan.md#83-e1--taxonomy-và-ngưỡng-di-chuyển-cá-nhân).
+
+E1b đưa ngưỡng cá nhân vào snapshot. Flag shadow bật đo trên cùng candidate/ETA. `tauSeconds` vẫn là tham số travel utility. Penalty đóng cửa chung được biểu diễn tường minh, tách khỏi điều chỉnh do vượt ngưỡng của từng member. Giữ routing và scoring phục vụ người dùng theo baseline cho đến khi qua gate.
+
+#### Hợp nhất taxonomy
+
+Mọi run mới dùng `google-group-taxonomy-v4-unified`. Auth cung cấp một catalog active cho FE, AI và PUT. Request legacy tiếp tục nhận `restaurant`, `cafe`, `movie_theater`, `park`, `bar` và ánh xạ lần lượt về `food`, `coffee`, `movie`, `park`, `bar` sau khi canonicalize và tính hash. Legacy ưu tiên truy vấn chính của các nhóm được yêu cầu rồi thêm nhánh được ủng hộ trong chính các nhóm đó nếu còn lượt. Legacy có thể phân trang. Group mode suy nhóm từ accepted snapshot, ưu tiên truy vấn chính, nhánh được ủng hộ, biến thể và phân trang. Cả hai dùng restriction bán kính, thời gian mở cửa và cap E0. Candidate-only search giữ contract riêng.
+
+Cả hai request phân loại theo primaryType nhận diện được trước rồi dùng types. Ứng viên thiếu loại hoặc xung đột được ghi UNKNOWN. Legacy áp dụng OR trên category thực tế trong nhóm đã yêu cầu. Candidate từ query đúng nhóm vẫn có thể bị loại nếu loại thực khác. Dedup theo canonical ID, lưu provenance. Matching chấm tag phù hợp cụ thể nhất trên mỗi nhóm, ưu tiên avoid/high/normal khi các tag con cùng khớp.
+
+Run cũ giữ version, rank và feature snapshots, bao gồm những mode E1 đã dùng trước chuyển đổi. Exact retry dùng canonical hash cũ. Replay dùng feature đã lưu, không truy vấn Places/Routes hay tính lại taxonomy. [Kế hoạch và gate](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy) · [Đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1)
+
+### E2 — Shadow ngân sách cá nhân cho mọi ứng viên
+
+Recommendation lấy `budgetVnd` của mỗi member có location hợp lệ từ context lúc khóa vòng. Khi có ít nhất một budget hợp lệ (gồm `0`), engine yêu cầu `places.priceRange` trong các query Text Search của mọi nhóm, với mask giữ qua pagination. Adapter phân biệt request profile giá trong accounting E0. Candidate-only và run thiếu toàn bộ budget dùng mask cũ. Policy request-options `price-all-v2` được ghi cùng run.
+
+Giá nằm trong sidecar theo canonical ID, ngoài dữ liệu dùng để lọc, dedup và persist. Quan sát nhất quán dùng một lần. Giá trùng mâu thuẫn giữ trung tính. Parser Money xử lý VND chính xác đến nanos. Taxonomy dùng để đọc coverage và phân tích theo nhóm. Google REST chỉ trả khoảng giá gắn với địa điểm. Bằng chứng theo người hoặc xác nhận miễn phí cần nguồn đã xác minh. Sân thuê theo giờ, thuê phòng, giá nhóm và range không rõ đơn vị giữ `UNKNOWN`, kể cả khi parser thành công.
+
+Mọi ứng viên đủ điều kiện đều được đánh giá. Với các cặp có ETA được chấm, `POSSIBLY_OVER` đòi hỏi cận dưới theo người lớn hơn budget; `NO_EVIDENCE_OVER` khi cận dưới bằng hoặc nhỏ hơn budget; trường hợp thiếu hoặc không so được trả `UNKNOWN`. Khoảng mở dùng được nếu có cận dưới đáng tin và bằng chứng theo người. Giá thiếu không được chuyển thành miễn phí.
+
+`all-candidate-budget-shadow-v2` áp mức thử tối đa 0,05 cho từng cặp có thể vượt. Fair Pareto dùng utility thử; min-sum và min-max dùng điều chỉnh cá nhân qua trung bình và cực đại. Closing dùng giá trị chung, travel shadow đo riêng. Hai lượt dùng cùng candidate, ETA, strategy và seed. Chỉ baseline được persist và dùng để trả kết quả/vote. Đọc và replay từ snapshot không cần Places hay Routes. Log tổng hợp ẩn budget shadow chi tiết khi có dưới năm member có budget; giá và signal từng người không vào log hay API.
+
+Xem [bằng chứng E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên) cho coverage, chi phí, lệnh tái lập và trạng thái gate.
+
+### E3 — Tâm nhóm và tự mở rộng bán kính
+
+Baseline mặc định `medoid-fixed` dùng medoid và bán kính cố định. `average-adaptive` chọn `average-radius-v1`. Tâm bằng trung bình vĩ độ và kinh độ của participant accepted có location hợp lệ, trọng số bằng nhau. Sắp xếp tọa độ để kết quả ổn định. Unwrap kinh độ về độ lệch ngắn nhất so với kinh độ nhỏ nhất trước khi lấy trung bình; normalize kết quả về [-180°, 180°). Cách này xử lý cụm băng qua đường đổi ngày. Với tọa độ phân tán toàn cầu, tâm là một phép xấp xỉ xác định. Google Places bias và hậu kiểm tròn dùng cùng tọa độ tâm, giữ đúng biên. Routes dùng origin ban đầu và candidate-only dùng contract riêng.
+
+Organizer nhập `filters.radiusMeters` làm mức đầu ở adaptive policy. Các mức tiếp theo tăng 1.000 m, tối đa hai lần, giữ <= `maxSearchRadiusMeters` và bỏ mức trùng. Vòng ban đầu ưu tiên một trang gốc cho mỗi nhóm. Nếu còn mức tiếp, tại vòng recovery giữ một lượt cho mức kế tiếp khi số lượt còn lớn hơn số nhóm. Với 4 lượt và 2 nhóm, vòng đầu có 2 lượt, vòng 3 km có thể dùng cả hai lượt còn lại. Nếu hết Places pages, vẫn có thể xét pool ở mức 4 km nếu còn tài nguyên Routes và thời gian.
+
+- Hậu kiểm pool tích lũy trước khi thêm query ở mức mới. Job mới bắt đầu trang đầu. Trong cùng mức, query gốc và nhánh của planner đứng trước phân trang. Giữ E1 taxonomy, opening/weather và E2 price evidence. Canonical provider ID khử trùng qua các mức và provenance nội bộ ghi bán kính query, nhóm, nhánh và trang. Candidate cap áp vào tập sau lọc tại mỗi mức, giữ thứ tự xác định.
+- Routes cache theo destination ID và tọa độ trong cùng run với tập origins cố định. Tái dùng cả route hợp lệ và xác nhận không có route. Khi đổi traffic policy, xóa phần đã kiểm tra và chạy lại toàn bộ ma trận của vùng hiện tại. Route element thiếu, malformed hoặc lỗi provider không được dùng làm tín hiệu mở rộng. Snapshot `routeElementCount` vẫn là kích thước ma trận cuối. E0 accounting ghi tổng thực gửi qua mọi mức và retry.
+- Dừng khi có ít nhất một ứng viên đủ route. `effectiveK = min(requestedK, routableCount)`, warning `RESULT_COUNT_BELOW_REQUESTED_K` khi thiếu K. Một candidate vẫn được vote và cần organizer chốt. Deadline, round lock và retry giữ hành vi cũ.
+- Kết quả rỗng xác nhận được trả `NO_ELIGIBLE_CANDIDATES` hoặc `NO_ROUTABLE_CANDIDATES`. Hỏng Places/Routes, quota hoặc hết cap provider/deadline trước khi đủ dữ liệu dùng nhóm lỗi provider tương ứng. Failed run đi qua recovery hiện có.
+- `searchRadius` lưu trong JSONB preference-round snapshot. RUNNING/FAILED có policy version và bán kính ban đầu. COMPLETED thêm bán kính dùng để trả kết quả và số lần tăng. Các giá trị hoàn tất được lưu trong transaction snapshot kết quả. Projection công khai chỉ trả radius metadata, không trả tâm. Medoid và run cũ omit trường. Exact retry và replay không truy vấn provider.
+
+Dùng `RECOMMENDATION_SEARCH_POLICY` để chọn `medoid-fixed` (mặc định), `average-fixed` (đối chiếu) hoặc `average-adaptive` (pilot). Hai policy tâm trung bình cần đầy đủ cap E0 đã validate. Giữ default đến khi guardrail và release contract được duyệt. [Bằng chứng và tái lập](recommendation_e3_evidence.md)
+
+
+## E4 — Category, weather và phương tiện cá nhân
+
+- Context dùng `expectedAttendeeCount` từ accepted snapshot cho group fit; tâm và Routes vẫn dùng người có vị trí hợp lệ. Trường mới nằm trong JSONB snapshot của vòng và không được project ra public API. Phân tích offline giữ `groupSize` đo member features cùng `expectedAttendeeCount` nullable cho lịch sử.
+- Khi `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED=true`, Text Search thêm hai trường group/booking trên query ăn uống, cà phê, tráng miệng, bar, giải trí hoặc nhạc sống. Query rạp, TTTM hoặc văn hóa thử parking. Profile được tính theo loại query, áp dụng evidence theo loại thật của ứng viên. Duplicate merge theo canonical ID. Trường vắng hoặc mâu thuẫn trung tính. Raw amenities giữ trong bộ nhớ run, báo cáo chỉ dùng aggregate.
+- `group-fit-shadow-v1` dùng cùng features, ETA, seed và strategy. Cấu hình thử nhóm từ 10 người, trừ 0,05 khi có `goodForGroups=false`. Đây là điều chỉnh dùng chung cho candidate trong objective ETA hoặc utility của fair Pareto. Booking/parking không cộng phạt. Daylight tính theo tọa độ, instant và timezone, với fallback timezone cho vùng pilot TP.HCM. `solar-elevation-v1` là xấp xỉ thiên văn theo ngày, dùng cho thông tin shadow.
+- `RECOMMENDATION_WEATHER_WARNINGS_ENABLED=true` chọn `WARN_ONLY` với Open-Meteo. Chỉ gửi tọa độ các kết quả outdoor hiển thị qua một batch, timeout tối đa 1.500 ms trong ngân sách còn lại. Mốc cuối giờ mô tả lượng mưa và xác suất của giờ trước. Ví dụ 18:30 giờ địa phương đọc giá trị gắn 19:00. Ngưỡng cảnh báo thử 60% chưa dùng cho eligibility hoặc scoring. Các tình huống thiếu dữ liệu giữ danh sách đã chọn. Bằng chứng chuẩn hóa dùng JSONB weather hiện có và public chỉ project warning theo ứng viên.
+- Preference lưu riêng mode do từng actor khai báo. Context snapshot mode khai báo và hiệu lực, dùng `TWO_WHEELER` khi thiếu hoặc null. Planner chia nhóm origin theo mode và ghép cùng tập destination. ETA mới đi vào ranking hiện có. E3 cache theo phạm vi run với origins/modes cố định và giữ fallback toàn ma trận. Client tiếp tục retry bằng cùng key/payload, replay dùng feature lịch sử.
+
+Rollback E4a và E4b bằng cách tắt hai cờ pilot cho run mới. Áp migration `1792390000000` trước khi triển khai code đọc `travel_mode`. Khi rollback ứng dụng, giữ cột để bảo toàn phương tiện đã lưu. Migration down chặn thao tác xóa cột nếu còn giá trị đã khai báo. [Roadmap và điều kiện phát hành E4](13_implementation_plan.md)
+
+## Bản bàn giao 8.8 — ETA tại thời điểm gọi Routes
+
+E5 ở trạng thái Deferred / Not promoted. Một run tính ma trận theo mode đã snapshot, có thể cần nhiều batch, retry và một lần fallback toàn ma trận khi policy yêu cầu. Adapter không gửi `departureTime`. `scheduledAt` vẫn dùng cho logic giờ hẹn, opening và weather pilot. ETA hiển thị ước tính thời gian di chuyển; nó chưa phản ánh dự báo ở giờ đi của meetup tương lai.
+
+Bản bàn giao kiểm chứng `medoid-fixed`, `TRAFFIC_UNAWARE`, travel shadow/suitability/weather OFF và E2 budget shadow tự động. Mixed vehicle vẫn áp dụng. Trong production profile, closing penalty OFF. Trường `searchRadius` hoặc weather warning được đọc theo snapshot/response của từng run. GET, exact retry và replay giữ kết quả lưu trước khi đổi policy. Vote/finalize tiếp tục kiểm tra vòng active và deadline, kể cả khi một candidate duy nhất được hiển thị. [Kết quả kiểm chứng và runbook](13_implementation_plan.md#88-bàn-giao-và-release)

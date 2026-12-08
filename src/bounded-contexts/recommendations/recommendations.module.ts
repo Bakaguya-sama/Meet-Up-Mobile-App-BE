@@ -1,3 +1,5 @@
+import { OpenMeteoWeatherAdapter } from './infrastructure/adapters/open-meteo-weather.adapter';
+import type { ProviderBudgetPolicy } from './application/services/provider-accounting';
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -5,6 +7,8 @@ import { LocationsModule } from '../locations/locations.module';
 import { MeetupLocationReader } from '../locations/application/public/meetup-location-reader';
 import { MeetupsModule } from '../meetups/meetups.module';
 import { MeetupCandidateSearchReader } from '../meetups/application/public/meetup-candidate-search-reader';
+import { MeetupPreferenceRounds } from '../meetups/application/public/meetup-preference-rounds';
+import { RecommendationRoundService } from './application/services/recommendation-round.service';
 import { MeetupPreferenceReader } from '../meetups/application/public/meetup-preference-reader';
 import { MeetupScheduleReader } from '../meetups/application/public/meetup-schedule-reader';
 import {
@@ -23,6 +27,7 @@ import { FindPlaceCandidatesUseCase } from './application/use-cases/find-place-c
 import { CreateRecommendationRunUseCase } from './application/use-cases/create-recommendation-run.use-case';
 import { GetRecommendationRunUseCase } from './application/use-cases/get-recommendation-run.use-case';
 import { RecommendationContextBuilder } from './application/services/recommendation-context.builder';
+import type { RecommendationSearchPolicy } from './application/recommendation-config';
 import { CandidateGenerator } from './application/services/candidate-generator';
 import { recommendationConfigForEnvironment } from './application/recommendation-config';
 import {
@@ -120,6 +125,14 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
   ],
   controllers: [RecommendationsController, FavoritePlacesController],
   providers: [
+    {
+      provide: RecommendationRoundService,
+      useFactory: (
+        rounds: MeetupPreferenceRounds,
+        store: RecommendationRunStore,
+      ) => new RecommendationRoundService(rounds, store),
+      inject: [MeetupPreferenceRounds, RECOMMENDATION_RUN_STORE],
+    },
     RedisAiExplanationCache,
     { provide: AI_EXPLANATION_CACHE, useExisting: RedisAiExplanationCache },
     {
@@ -359,6 +372,8 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         config: ConfigService,
         memberships: MeetupMembershipReader,
         observability: RecommendationObservabilityService,
+        rounds: MeetupPreferenceRounds,
+        roundService: RecommendationRoundService,
       ) =>
         new CreateRecommendationRunUseCase(
           store,
@@ -376,10 +391,21 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           config.get<'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE'>(
             'routes.routingPreference',
           ) ?? 'TRAFFIC_UNAWARE',
-          'OFF',
-          undefined,
+          config.get<boolean>('recommendationWeatherWarnings')
+            ? 'WARN_ONLY'
+            : 'OFF',
+          config.get<boolean>('recommendationWeatherWarnings')
+            ? new OpenMeteoWeatherAdapter()
+            : undefined,
           memberships,
           observability,
+          rounds,
+          roundService,
+          config.get<ProviderBudgetPolicy>('recommendationProviderBudget') ??
+            undefined,
+          config.get<boolean>('recommendationE1.travelShadow') === true,
+          config.get<RecommendationSearchPolicy>('recommendationSearchPolicy'),
+          config.get<boolean>('recommendationPlaceSuitability') === true,
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,
@@ -395,6 +421,8 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         ConfigService,
         MeetupMembershipReader,
         RecommendationObservabilityService,
+        MeetupPreferenceRounds,
+        RecommendationRoundService,
       ],
     },
     {
@@ -402,8 +430,21 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
       useFactory: (
         store: RecommendationRunStore,
         schedules: MeetupSchedulePort,
-      ) => new RecommendationRunFreshnessGuard(store, schedules),
-      inject: [RECOMMENDATION_RUN_STORE, MEETUP_SCHEDULE],
+        preferences: MeetupPreferencePort,
+        rounds: MeetupPreferenceRounds,
+      ) =>
+        new RecommendationRunFreshnessGuard(
+          store,
+          schedules,
+          preferences,
+          rounds,
+        ),
+      inject: [
+        RECOMMENDATION_RUN_STORE,
+        MEETUP_SCHEDULE,
+        MEETUP_PREFERENCE,
+        MeetupPreferenceRounds,
+      ],
     },
     {
       provide: GetRecommendationRunUseCase,
@@ -411,11 +452,14 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         store: RecommendationRunStore,
         freshness: RecommendationRunFreshnessGuard,
         memberships: MeetupMembershipReader,
-      ) => new GetRecommendationRunUseCase(store, freshness, memberships),
+        service: RecommendationRoundService,
+      ) =>
+        new GetRecommendationRunUseCase(store, freshness, memberships, service),
       inject: [
         RECOMMENDATION_RUN_STORE,
         RecommendationRunFreshnessGuard,
         MeetupMembershipReader,
+        RecommendationRoundService,
       ],
     },
     {

@@ -8,6 +8,12 @@ import { ExplanationBuilder } from '../services/explanation-builder';
 import type { MemberFeature } from '../services/member-utility.service';
 import { RecommendationObservabilityService } from '../services/recommendation-observability.service';
 
+import {
+  BASELINE_FEATURE_SCHEMA,
+  GROUP_FEATURE_SCHEMA,
+} from '../services/feature-builder';
+import { TRAVEL_SHADOW_VERSION } from '../services/travel-limit-shadow';
+
 /** Re-ranks immutable feature snapshots only; no external provider or mutation is allowed. */
 export class ReplayRecommendationRunUseCase {
   constructor(
@@ -44,7 +50,16 @@ export class ReplayRecommendationRunUseCase {
       );
     }
     if (
-      run.algorithmVersion !== 'fair-pareto-v1' ||
+      !['fair-pareto-v1', 'recommendation-engine-v2'].includes(
+        run.algorithmVersion,
+      ) ||
+      ![BASELINE_FEATURE_SCHEMA, GROUP_FEATURE_SCHEMA].includes(
+        run.featureSchemaVersion,
+      ) ||
+      (run.roundPreferenceSnapshot?.travelShadowVersion != null &&
+        run.roundPreferenceSnapshot.travelShadowVersion !==
+          TRAVEL_SHADOW_VERSION) ||
+      run.rankingStrategy !== 'fair-pareto-v1' ||
       run.configVersion !== this.config.version
     ) {
       throw new RecommendationError(
@@ -116,7 +131,7 @@ export class ReplayRecommendationRunUseCase {
           numericEqual(item.avgEtaSeconds, original.avgEtaSeconds) &&
           numericEqual(item.maxEtaSeconds, original.maxEtaSeconds) &&
           numericEqual(item.etaRangeSeconds, original.etaRangeSeconds) &&
-          JSON.stringify(explanation) === JSON.stringify(original.explanation)
+          sameExplanation(explanation, original.explanation)
         );
       });
     this.observability.recordReplay(replayConsistent);
@@ -153,5 +168,31 @@ function numericEqual(left: number | null, right: number | null): boolean {
   return (
     left === right ||
     (left !== null && right !== null && Math.abs(left - right) < 1e-12)
+  );
+}
+
+// JSONB preserves array order, but object key order is not part of the snapshot.
+function sameExplanation(
+  left: ReturnType<ExplanationBuilder['build']>,
+  right: ReturnType<ExplanationBuilder['build']>,
+): boolean {
+  return (
+    left.summaryCode === right.summaryCode &&
+    left.warnings.length === right.warnings.length &&
+    left.warnings.every(
+      (warning, index) => warning === right.warnings[index],
+    ) &&
+    left.facts.length === right.facts.length &&
+    left.facts.every((fact, index) => {
+      const saved = right.facts[index];
+      return (
+        fact.key === saved.key &&
+        fact.source === saved.source &&
+        fact.unit === saved.unit &&
+        (typeof fact.value === 'number' && typeof saved.value === 'number'
+          ? numericEqual(fact.value, saved.value)
+          : fact.value === saved.value)
+      );
+    })
   );
 }

@@ -1,3 +1,4 @@
+import { SuggestMeetupPreferencesUseCase } from '../src/bounded-contexts/meetups/application/use-cases/suggest-meetup-preferences.use-case';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -70,16 +71,15 @@ describe('Meetup HTTP contract', () => {
     const fixture = await Test.createTestingModule({
       controllers: [MeetupsController],
       providers: [
+        { provide: SuggestMeetupPreferencesUseCase, useValue: { execute: jest.fn() } },
         {
           provide: ConfigService,
           useValue: new ConfigService({
             app: { apiPrefix: 'api/v1', swaggerEnabled: false },
           }),
         },
-        ...[CreateMeetupUseCase, InviteParticipantsUseCase].map((useCase) => ({
-          provide: useCase,
-          useValue: new useCase(store, eligibility),
-        })),
+        { provide: CreateMeetupUseCase, useValue: new CreateMeetupUseCase(store, eligibility, true) },
+        { provide: InviteParticipantsUseCase, useValue: new InviteParticipantsUseCase(store, eligibility) },
         ...[
           SetMeetupMemberPreferenceUseCase,
           GetMeetupMemberPreferenceUseCase,
@@ -150,6 +150,32 @@ describe('Meetup HTTP contract', () => {
       .expect(201);
     return (response.body as { id: string }).id;
   }
+
+  it('validates a pending schedule and keeps poll options in the detail projection', async () => {
+    const { scheduledAt, ...rest } = body();
+    const preferenceDeadlineAt = new Date(Date.now() + 1_800_000).toISOString();
+    const later = new Date(Date.parse(scheduledAt) + 3_600_000).toISOString();
+    const post = (input: object) => request(app.getHttpServer()).post('/api/v1/meetups').set(auth(alice)).send(input);
+    const timePoll = { options: [scheduledAt, later] };
+    await post(rest).expect(400);
+    await post({ ...rest, scheduledAt, preferenceDeadlineAt, timePoll }).expect(400);
+    await post({ ...rest, timePoll }).expect(400);
+    await post({ ...rest, preferenceDeadlineAt, timePoll: { options: [scheduledAt] } }).expect(400);
+    await post({ ...rest, preferenceDeadlineAt, timePoll: { options: [scheduledAt, scheduledAt.replace('Z', '+00:00')] } }).expect(400);
+    await post({ ...rest, preferenceDeadlineAt, timePoll: { options: [scheduledAt.slice(0, -1), later] } }).expect(400);
+    await post({ ...rest, preferenceDeadlineAt: scheduledAt, timePoll }).expect(400);
+    await post({ ...rest, scheduledAt, preferenceDeadlineAt }).expect(201)
+      .expect(({ body }) => expect(body).toMatchObject({ scheduledAt, preferenceDeadlinePassed: false }));
+    const created = await post({ ...rest, preferenceDeadlineAt, timePoll }).expect(201);
+    expect(created.body).toMatchObject({
+      scheduledAt: null, scheduleStatus: 'PENDING', preferenceDeadlineAt,
+      timePoll: { deadlineAt: preferenceDeadlineAt, options: [{ scheduledAt }, { scheduledAt: later }] },
+    });
+    await request(app.getHttpServer()).get('/api/v1/meetups/' + created.body.id).set(auth(bob)).expect(200);
+    await request(app.getHttpServer()).get('/api/v1/meetups/' + created.body.id).set(auth(carol)).expect(404);
+    await request(app.getHttpServer()).patch('/api/v1/meetups/' + created.body.id).set(auth(alice))
+      .send({ scheduledAt }).expect(409);
+  });
 
   it('creates membership and valid outbox deliveries without exposing recommendation mode', async () => {
     const id = await create();

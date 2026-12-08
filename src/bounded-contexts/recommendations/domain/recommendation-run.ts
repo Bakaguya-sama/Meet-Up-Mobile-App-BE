@@ -10,12 +10,25 @@ export interface WeatherEvidence {
   severity?: number;
   provider: string;
   observedAt?: string;
+  forecastWindow?: { startsAt: string; endsAt: string };
+  precipitationProbability?: number;
+  precipitationMm?: number;
+  rainWarning?: 'POSSIBLE_RAIN';
 }
 
 export type RecommendationRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
 
+export const RECOMMENDATION_RUN_TIMEOUT_MS = 120_000;
+
 export const LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION =
   'legacy-pre-temporal-v1';
+
+export interface RecommendationSearchRadius {
+  searchPolicyVersion: string;
+  initialSearchRadiusMeters: number;
+  effectiveSearchRadiusMeters?: number;
+  radiusExpansionCount?: number;
+}
 
 export interface RecommendationRun {
   id: string;
@@ -32,6 +45,23 @@ export interface RecommendationRun {
   featureSchemaVersion: string;
   providerMappingVersion: string;
   providerRequestOptionsVersion: string;
+  preferenceFingerprint?: string | null;
+  preferenceRound?: number | null;
+  roundPreferenceSnapshot?: {
+    membershipKey: string;
+    expectedAttendeeCount?: number;
+    placeSuitabilityVersion?: string;
+    travelShadowVersion?: string;
+    searchRadius?: RecommendationSearchRadius;
+    retrievalPlan?: { groups: string[]; types: string[]; fallback: boolean };
+    preferences: Array<{
+      participantId: string;
+      maxTravelSeconds?: number | null;
+      declaredTravelMode?: 'TWO_WHEELER' | 'DRIVE' | null;
+      effectiveTravelMode?: 'TWO_WHEELER' | 'DRIVE';
+      tags: Array<{ tagCode: string; level: string; source: string }>;
+    }>;
+  } | null;
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   openingEvaluatorVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
@@ -42,6 +72,8 @@ export interface RecommendationRun {
   closingPolicyVersion: string;
   requestedAt: Date;
   scheduledAtSnapshot: Date;
+  scheduleRevisionSnapshot?: number | null;
+  collectionCycleSnapshot?: number | null;
   createdAt: Date;
   completedAt: Date | null;
   effectiveK: number | null;
@@ -52,6 +84,19 @@ export interface RecommendationRun {
 }
 
 export type RecommendationCandidateFilterStatus = 'ELIGIBLE' | 'FILTERED';
+
+export interface CandidateTaxonomyEvidence {
+  category: string;
+  primaryTypes: string[];
+  queries: Array<{
+    group: string;
+    branch: string;
+    page: number;
+    searchRadiusMeters?: number;
+  }>;
+  exposure: 'OUTDOOR' | 'INDOOR' | 'UNKNOWN';
+  foodApplicability: 'APPLICABLE' | 'NOT_APPLICABLE' | 'UNKNOWN';
+}
 
 export interface RecommendationCandidateSnapshot {
   id: string;
@@ -65,6 +110,7 @@ export interface RecommendationCandidateSnapshot {
   providerTypes: string[];
   sourceCategories: string[];
   sourcePages: number[];
+  taxonomyEvidence?: CandidateTaxonomyEvidence | null;
   filterStatus: RecommendationCandidateFilterStatus;
   filterReason: string | null;
   createdAt: Date;
@@ -151,6 +197,7 @@ export interface RecommendationMemberFeatureSnapshot {
 }
 
 export interface RecommendationCompletion {
+  searchRadius?: RecommendationSearchRadius;
   candidates: RecommendationCandidateSnapshot[];
   memberFeatures: RecommendationMemberFeatureSnapshot[];
   places: RecommendationPlaceSnapshot[];
@@ -202,12 +249,21 @@ export interface RecommendationPublicResult {
   scheduledOpeningStatus: ScheduledOpeningStatus | null;
   closingEvidence: ClosingEvidence | null;
   explanation: RecommendationExplanation;
+  weatherWarning?: {
+    code: 'POSSIBLE_RAIN';
+    forecastWindow: { startsAt: string; endsAt: string };
+  };
 }
 
 export interface RecommendationPublicView extends Omit<
   RecommendationRunResult,
-  'candidates' | 'memberFeatures' | 'places'
+  | 'candidates'
+  | 'memberFeatures'
+  | 'places'
+  | 'preferenceFingerprint'
+  | 'roundPreferenceSnapshot'
 > {
   contextStatus: RecommendationContextStatus;
   results: RecommendationPublicResult[];
+  searchRadius?: RecommendationSearchRadius;
 }

@@ -79,6 +79,10 @@ Engine cần cân bằng ETA, fairness, sở thích meetup và chất lượng �
 
 ## Quyết định phạm vi đề xuất
 
+Sau khi bàn giao phần cải tiến engine, bổ sung lựa chọn **hẹn ngay một giờ** hoặc **bình chọn giờ rảnh**. Giờ đã chốt là đầu vào cho gợi ý địa điểm và giúp nhóm chọn quán mở đúng lúc. Nếu đổi giờ trước khi chốt quán, lưu giờ mới ngay, đánh dấu gợi ý cũ hết hiệu lực và chờ host bấm **Cập nhật gợi ý**. [Tóm tắt tính năng](23_meetup_scheduling_summary.md) · [Roadmap sau cải tiến engine](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
+
+Gói sau cải tiến engine còn bổ sung thông báo đổi giờ, nhắc trước buổi gặp, báo không tham gia sau khi chốt và Khoảnh khắc theo meetup. Album riêng đi trước newsfeed cho bạn bè và video. Mỗi meetup giữ một điểm hẹn chính. Tối ưu lộ trình nhiều điểm là hướng riêng ngoài gói này.
+
 Làm phần lõi trước cho meetup có số thành viên linh hoạt: tạo meetup, mời/xác nhận, chọn sở thích tạm thời, chia sẻ vị trí trong meetup, lấy top 5 địa điểm, hiển thị ETA, vote, chốt, nhắc lịch và mở Google Maps. Sau đó hoàn thiện bộ tính năng mở rộng đã cam kết: lọc đang mở cửa, yêu thích, lịch sử, chat, AI giải thích và phát hiện bạn ở gần. Chức năng kết bạn và màn hình bản đồ bạn bè vẫn cần có, nhưng không cần theo dõi 24/7.
 
 Điểm khác biệt nên trình bày khi bảo vệ: “Ứng dụng không chỉ tìm quán ở trung tâm hình học. Nó dùng vị trí còn hiệu lực, ETA của từng người, trạng thái mở cửa và mức công bằng để hỗ trợ cả nhóm ra quyết định, trong khi quyền chia sẻ tự hết hạn.”

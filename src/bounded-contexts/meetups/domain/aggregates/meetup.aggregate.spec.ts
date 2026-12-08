@@ -1,6 +1,7 @@
 import type { MeetupErrorCode } from '../errors/meetup.error';
 import {
   Meetup,
+  timePollStatus,
   type MeetupDetails,
   type MeetupStatus,
 } from './meetup.aggregate';
@@ -15,7 +16,7 @@ const details: MeetupDetails = {
   placeType: 'cafe',
   recommendationMode: 'balanced',
 };
-const create = (overrides: Partial<MeetupDetails> = {}) =>
+const create = (overrides: Partial<MeetupDetails> & { preferenceDeadlineAt?: Date } = {}) =>
   Meetup.create(
     {
       ...details,
@@ -31,6 +32,108 @@ const code = (value: MeetupErrorCode): Record<string, unknown> =>
   expect.objectContaining({ code: value }) as Record<string, unknown>;
 
 describe('Meetup aggregate', () => {
+  it('uses the exact poll deadline, rejects expired options and keeps a finalized decision', () => {
+    const deadlineAt = new Date('2030-01-01T10:30:00Z');
+    const scheduledAt = new Date('2030-01-01T12:00:00Z');
+    const poll = { id: 'poll', deadlineAt, options: [
+      { id: 'one', scheduledAt },
+      { id: 'two', scheduledAt: new Date('2030-01-01T12:30:00Z') },
+    ] };
+    const meetup = Meetup.reconstitute({ ...create().snapshot(), scheduledAt: null, timePoll: poll });
+    expect(() => meetup.replaceTimePollVotes('bob', ['one'], now)).toThrow(code('MEETUP_FORBIDDEN'));
+    meetup.replaceTimePollVotes('alice', ['one', 'two'], new Date(deadlineAt.getTime() - 1));
+    expect(meetup.pendingTimePollVoteReplacement()).toMatchObject({ optionIds: ['one', 'two'] });
+    expect(() => meetup.replaceTimePollVotes('alice', [], deadlineAt)).toThrow(code('MEETUP_TIME_POLL_CLOSED'));
+    expect(() => meetup.finalizeTimePoll('alice', { optionId: 'one', requestHash: 'same' }, now))
+      .toThrow(code('MEETUP_TIME_POLL_OPEN'));
+    expect(() => meetup.finalizeTimePoll('alice', { optionId: 'one', requestHash: 'same' }, scheduledAt))
+      .toThrow(code('MEETUP_TIME_OPTION_EXPIRED'));
+    expect(timePollStatus(poll, 'inviting', new Date('2030-01-01T12:30:00Z'))).toBe('EXPIRED');
+    expect(() => meetup.finalizeTimePoll('alice', { optionId: 'two', requestHash: 'new' }, new Date('2030-01-01T12:30:00Z')))
+      .toThrow(code('MEETUP_TIME_POLL_EXPIRED'));
+    expect(meetup.finalizeTimePoll('alice', { optionId: 'one', requestHash: 'same' }, deadlineAt)).toBe(true);
+    expect(meetup.finalizeTimePoll('alice', { optionId: 'one', requestHash: 'same' }, scheduledAt)).toBe(false);
+    expect(() => meetup.finalizeTimePoll('alice', { optionId: 'two', requestHash: 'different' }, deadlineAt))
+      .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
+    expect(meetup.snapshot().scheduledAt?.getTime()).toBe(scheduledAt.getTime());
+    expect(
+      meetup
+        .pendingEvents()
+        .filter(({ name }) => name === 'MeetupTimeConfirmed'),
+    ).toHaveLength(1);
+  });
+
+  it('closes both windows before the poll deadline and rejects an old round after reopen', () => {
+    const deadlineAt = new Date('2030-01-01T10:30:00Z');
+    const scheduledAt = new Date('2030-01-01T12:00:00Z');
+    const meetup = Meetup.reconstitute({
+      ...create({ preferenceDeadlineAt: deadlineAt }).snapshot(),
+      scheduledAt: null,
+      timePoll: { id: 'poll', deadlineAt, options: [{ id: 'one', scheduledAt }] },
+    });
+    const early = { optionId: 'one', requestHash: 'early-round-one' };
+    expect(() => meetup.closePreferenceCollectionEarly('alice', 1, deadlineAt, early))
+      .toThrow(code('MEETUP_TIME_POLL_DEADLINE_PASSED'));
+    expect(meetup.closePreferenceCollectionEarly('alice', 1, now, early)).toBe(true);
+    expect(meetup.closePreferenceCollectionEarly('alice', 1, deadlineAt, early)).toBe(false);
+    expect(() => meetup.closePreferenceCollectionEarly('alice', 1, now, { ...early, requestHash: 'different' }))
+      .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
+    expect(() => meetup.finalizeTimePoll('alice', { ...early, requestHash: 'regular' }, deadlineAt))
+      .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
+    expect(
+      meetup
+        .pendingEvents()
+        .filter(({ name }) => name === 'MeetupTimeConfirmed'),
+    ).toHaveLength(1);
+    expect(meetup.snapshot()).toMatchObject({
+      scheduledAt, preferenceDeadlineAt: deadlineAt, preferenceClosedAt: now,
+      timePoll: { chosenOptionId: 'one', closedAt: now, deadlineAt },
+    });
+    expect(() => meetup.replaceTimePollVotes('alice', [], now)).toThrow(code('MEETUP_TIME_POLL_CLOSED'));
+    expect(meetup.reopenPreferenceCollection('alice', 1, now, deadlineAt)).toBe(true);
+    expect(() => meetup.closePreferenceCollectionEarly('alice', 1, deadlineAt, early))
+      .toThrow(code('PREFERENCE_ROUND_MISMATCH'));
+    expect(meetup.snapshot()).toMatchObject({
+      preferenceRound: 2, preferenceClosedAt: null,
+      scheduledAt, timePoll: { chosenOptionId: 'one', closedAt: now, deadlineAt },
+    });
+  });
+
+  it('keeps an early closure after a failed run, and clears it only for a new round', () => {
+    const deadlineAt = new Date('2030-01-01T10:30:00Z');
+    const meetup = create({ preferenceDeadlineAt: deadlineAt });
+    expect(() => meetup.closePreferenceCollectionEarly('bob', 1, now)).toThrow(code('MEETUP_FORBIDDEN'));
+    meetup.setParticipantPreferences('alice', [], 250, now);
+    expect(meetup.closePreferenceCollectionEarly('alice', 1, now)).toBe(true);
+    expect(meetup.closePreferenceCollectionEarly('alice', 1, now)).toBe(false);
+    expect(() => meetup.setParticipantPreferences('alice', [], 300, now)).toThrow(code('PREFERENCE_COLLECTION_CLOSED_EARLY'));
+    expect(meetup.startPreferenceRun('alice', 'run', now)).toBe(1);
+    meetup.releaseFailedPreferenceRun('run', 1, now);
+    expect(meetup.snapshot().preferenceCollectionStatus).toBe('COLLECTING');
+    expect(() => meetup.setParticipantPreferences('alice', [], 300, now)).toThrow(code('PREFERENCE_COLLECTION_CLOSED_EARLY'));
+    expect(meetup.reopenPreferenceCollection('alice', 1, now, deadlineAt)).toBe(true);
+    expect(meetup.snapshot()).toMatchObject({ preferenceRound: 2, preferenceClosedAt: null });
+    expect(meetup.snapshot().participants[0].budgetVnd).toBe(250);
+    expect(() => meetup.closePreferenceCollectionEarly('alice', 1, now)).toThrow(code('PREFERENCE_ROUND_MISMATCH'));
+  });
+  it('closes timed writes at the exact boundary and only reopens with a new deadline', () => {
+    const deadline = new Date('2030-01-01T10:30:00Z');
+    const nextDeadline = new Date('2030-01-01T11:00:00Z');
+    const meetup = create({ preferenceDeadlineAt: deadline });
+    expect(() => meetup.startPreferenceRun('alice', 'run-1', now))
+      .toThrow(code('PREFERENCE_COLLECTION_OPEN'));
+    meetup.setParticipantPreferences('bob', [], 100, new Date(deadline.getTime() - 1));
+    expect(() => meetup.setParticipantPreferences('bob', [], 200, deadline))
+      .toThrow(code('PREFERENCE_DEADLINE_PASSED'));
+    expect(meetup.startPreferenceRun('alice', 'run-1', deadline)).toBe(1);
+    expect(() => meetup.reopenPreferenceCollection('alice', 1, deadline))
+      .toThrow(code('INVALID_INPUT'));
+    expect(meetup.reopenPreferenceCollection('alice', 1, deadline, nextDeadline)).toBe(true);
+    expect(meetup.reopenPreferenceCollection('alice', 1, deadline, nextDeadline)).toBe(false);
+    expect(meetup.snapshot().participants[1].budgetVnd).toBe(100);
+    meetup.setParticipantPreferences('bob', [], 200, deadline);
+    expect(meetup.snapshot().preferenceRound).toBe(2);
+  });
   it('creates inviting with an accepted organizer and no member cap (BR-19)', () => {
     const meetup = Meetup.create(
       {
@@ -127,6 +230,7 @@ describe('Meetup aggregate', () => {
     meetup.setParticipantPreferences(
       'bob',
       [{ activityTagId: 1, level: 'high' }],
+      undefined,
       deadline,
     );
     meetup.leave('bob', deadline);
@@ -173,6 +277,7 @@ describe('Meetup aggregate', () => {
     meetup.setParticipantPreferences(
       'bob',
       [{ activityTagId: 1, level: 'avoid' }],
+      undefined,
       now,
     );
     meetup.leave('bob', now);
@@ -253,6 +358,7 @@ describe('Meetup aggregate', () => {
           { activityTagId: 1, level: 'high' },
           { activityTagId: 2, level: 'avoid' },
         ],
+        undefined,
         now,
       );
 
@@ -292,6 +398,7 @@ describe('Meetup aggregate', () => {
       meetup.setParticipantPreferences(
         'bob',
         [{ activityTagId: 3, level: 'normal' }],
+        undefined,
         now,
       );
 
@@ -315,6 +422,7 @@ describe('Meetup aggregate', () => {
             { activityTagId: 1, level: 'high' },
             { activityTagId: 1, level: 'avoid' },
           ],
+          undefined,
           now,
         ),
       ).toThrow(code('INVALID_INPUT'));
@@ -328,6 +436,7 @@ describe('Meetup aggregate', () => {
               level: 'invalid' as 'high',
             },
           ],
+          undefined,
           now,
         ),
       ).toThrow(code('INVALID_INPUT'));
@@ -338,9 +447,10 @@ describe('Meetup aggregate', () => {
       meetup.setParticipantPreferences(
         'alice',
         [{ activityTagId: 1, level: 'high' }],
+        undefined,
         now,
       );
-      meetup.setParticipantPreferences('alice', [], now);
+      meetup.setParticipantPreferences('alice', [], undefined, now);
       expect(meetup.snapshot().participants[0].preferences).toEqual([]);
       expect(
         meetup.pendingEvents().filter((e) => e.name === 'PreferenceUpdated'),
@@ -353,6 +463,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'stranger',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_FOUND'));
@@ -367,6 +478,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'bob',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_FOUND'));
@@ -380,6 +492,7 @@ describe('Meetup aggregate', () => {
         meetup.setParticipantPreferences(
           'alice',
           [{ activityTagId: 1, level: 'high' }],
+          undefined,
           now,
         ),
       ).toThrow(code('MEETUP_NOT_EDITABLE'));

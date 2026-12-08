@@ -36,6 +36,12 @@ export const configuration = () => ({
     promptVersion: process.env.AI_EXPLANATION_PROMPT_VERSION ?? 'v1',
   },
   aiPreference: {
+    maxActiveSessions: Number(
+      process.env.MEETUP_PREFERENCE_AI_MAX_ACTIVE_SESSIONS ?? 5,
+    ),
+    admissionPerMinute: Number(
+      process.env.MEETUP_PREFERENCE_AI_ADMISSION_PER_MINUTE ?? 30,
+    ),
     enabled: process.env.MEETUP_PREFERENCE_AI_ENABLED === 'true',
     geminiApiKey: process.env.GEMINI_API_KEY ?? '',
     model: process.env.MEETUP_PREFERENCE_AI_MODEL ?? 'gemini-2.5-flash-lite',
@@ -57,6 +63,32 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
+  recommendationWeatherWarnings:
+    process.env.RECOMMENDATION_WEATHER_WARNINGS_ENABLED === 'true',
+  recommendationPlaceSuitability:
+    process.env.RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED === 'true',
+  recommendationSearchPolicy:
+    process.env.RECOMMENDATION_SEARCH_POLICY ?? 'medoid-fixed',
+  recommendationE1: {
+    travelShadow:
+      process.env.RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED === 'true',
+  },
+  recommendationProviderBudget:
+    process.env.RECOMMENDATION_PROVIDER_BUDGET_ENABLED === 'true'
+      ? {
+          placesAttempts: Number(
+            process.env.RECOMMENDATION_PLACES_HTTP_ATTEMPTS,
+          ),
+          routesAttempts: Number(
+            process.env.RECOMMENDATION_ROUTES_HTTP_ATTEMPTS,
+          ),
+          routeElements: Number(
+            process.env.RECOMMENDATION_ROUTES_TOTAL_ELEMENTS,
+          ),
+          concurrency: Number(process.env.RECOMMENDATION_PROVIDER_CONCURRENCY),
+          deadlineMs: Number(process.env.RECOMMENDATION_PROVIDER_DEADLINE_MS),
+        }
+      : null,
   recommendationRetention: {
     enabled: process.env.RECOMMENDATION_RETENTION_ENABLED === 'true',
   },

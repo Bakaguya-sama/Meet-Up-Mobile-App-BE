@@ -1,7 +1,7 @@
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity('votes')
-@Index('uq_votes_meetup_participant', ['meetupId', 'meetupParticipantId'], {
+@Index('uq_votes_run_participant', ['runId', 'meetupParticipantId'], {
   unique: true,
 })
 export class MeetupVoteEntity {

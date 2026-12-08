@@ -9,6 +9,6 @@ export class RemoveParticipantUseCase {
       (meetup) =>
         meetup.remove(actorId.toLowerCase(), userId.toLowerCase(), new Date()),
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

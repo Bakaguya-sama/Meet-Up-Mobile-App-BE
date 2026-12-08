@@ -18,6 +18,16 @@ describe('validateEnvironment', () => {
     );
   });
 
+  it('keeps medoid as default and requires E0 enforcement for average center pilots', () => {
+    expect(validateEnvironment({ NODE_ENV: 'test' }).RECOMMENDATION_SEARCH_POLICY).toBe('medoid-fixed');
+    expect(() => validateEnvironment({
+      NODE_ENV: 'test', RECOMMENDATION_SEARCH_POLICY: 'average-adaptive',
+    })).toThrow('RECOMMENDATION_PROVIDER_BUDGET_ENABLED');
+    expect(() => validateEnvironment({
+      NODE_ENV: 'test', RECOMMENDATION_SEARCH_POLICY: 'unspecified',
+    })).toThrow('RECOMMENDATION_SEARCH_POLICY');
+  });
+
   it('rejects an unsupported routing preference at boot', () => {
     expect(() =>
       validateEnvironment({
@@ -37,6 +47,37 @@ describe('validateEnvironment', () => {
         AI_EXPLANATION_PROMPT_VERSION: 'unreviewed',
       }),
     ).toThrow('AI_EXPLANATION_PROMPT_VERSION');
+  });
+
+  it('requires explicit bounded provider limits when E0 enforcement is enabled', () => {
+    expect(
+      validateEnvironment({ NODE_ENV: 'test' })
+        .RECOMMENDATION_PROVIDER_BUDGET_ENABLED,
+    ).toBe(false);
+    const config = {
+      NODE_ENV: 'test',
+      RECOMMENDATION_PROVIDER_BUDGET_ENABLED: 'true',
+      RECOMMENDATION_PLACES_HTTP_ATTEMPTS: 1,
+      RECOMMENDATION_ROUTES_HTTP_ATTEMPTS: 2,
+      RECOMMENDATION_ROUTES_TOTAL_ELEMENTS: 6,
+      RECOMMENDATION_PROVIDER_CONCURRENCY: 1,
+      RECOMMENDATION_PROVIDER_DEADLINE_MS: 10_000,
+    };
+    expect(
+      validateEnvironment(config).RECOMMENDATION_PROVIDER_BUDGET_ENABLED,
+    ).toBe(true);
+    expect(() =>
+      validateEnvironment({
+        ...config,
+        RECOMMENDATION_ROUTES_TOTAL_ELEMENTS: undefined,
+      }),
+    ).toThrow('RECOMMENDATION_ROUTES_TOTAL_ELEMENTS');
+    expect(() =>
+      validateEnvironment({
+        ...config,
+        RECOMMENDATION_PROVIDER_DEADLINE_MS: 120_000,
+      }),
+    ).toThrow('RECOMMENDATION_PROVIDER_DEADLINE_MS');
   });
 
   it('rejects a storage root that could escape the configured namespace', () => {

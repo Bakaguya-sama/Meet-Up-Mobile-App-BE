@@ -1,5 +1,8 @@
 import { Meetup } from '../../domain/aggregates/meetup.aggregate';
-import type { MeetupStorePort } from '../ports/persistence/meetup-store.port';
+import type {
+  MeetupStorePort,
+  PreferenceConfirmationReceipt,
+} from '../ports/persistence/meetup-store.port';
 import type {
   PreferenceDraftSession,
   PreferenceDraftStore,
@@ -31,6 +34,7 @@ function fixture(enabled = true) {
     250000,
     new Date('2030-01-01T01:00:00Z'),
   );
+  const receipts = new Map<string, PreferenceConfirmationReceipt>();
   const store = {
     insert: jest.fn(),
     updateLocked: jest.fn(
@@ -38,7 +42,13 @@ function fixture(enabled = true) {
         _id: string,
         change: Parameters<MeetupStorePort['updateLocked']>[1],
       ) => {
-        await change(meetup);
+        await change(meetup, {
+          findCollectionStart: async () => null,
+          findLatest: async (actor) => receipts.get(actor) ?? null,
+          replaceLatest: async (receipt) => {
+            receipts.set(receipt.actorId, receipt);
+          },
+        });
         return meetup.snapshot();
       },
     ),
@@ -74,25 +84,14 @@ function fixture(enabled = true) {
       locks.delete(id);
       return Promise.resolve();
     }),
+    renew: jest.fn(() => Promise.resolve(true)),
+    acquireAudio: jest.fn(() => Promise.resolve('audio-lease')),
+    releaseAudio: jest.fn(() => Promise.resolve()),
     allowRequest: jest.fn(() => Promise.resolve(true)),
-    consume: jest.fn(
-      (id: string, actor: string, meeting: string, revision: number) => {
-        const s = data.get(id);
-        if (
-          !s ||
-          locks.has(id) ||
-          s.actorId !== actor ||
-          s.meetupId !== meeting ||
-          s.revision !== revision ||
-          s.mode !== 'proposal' ||
-          s.expiresAt <= Date.now()
-        )
-          return Promise.resolve(null);
-        const original = structuredClone(s);
-        s.mode = 'consumed';
-        return Promise.resolve(original);
-      },
-    ),
+    allowAdmission: jest.fn(() => Promise.resolve(true)),
+    acquireActor: jest.fn(() => Promise.resolve('actor-lease')),
+    releaseActor: jest.fn(() => Promise.resolve()),
+    registerSession: jest.fn(() => Promise.resolve(true)),
   } satisfies jest.Mocked<PreferenceDraftStore>;
   const fallback = {
     getActiveTags: jest.fn(() =>
@@ -158,6 +157,39 @@ function fixture(enabled = true) {
 }
 
 describe('AI preference draft lifecycle', () => {
+  it('rejects concurrent requests before reads and releases actor lease on completion', async () => {
+    const f = fixture();
+    f.sessions.acquireActor.mockResolvedValueOnce(null);
+    await expect(
+      f.suggest.execute('alice', 'meetup', {}),
+    ).rejects.toMatchObject({ code: 'PREFERENCE_DRAFT_CONFLICT' });
+    expect(f.store.findVisible).not.toHaveBeenCalled();
+    await f.suggest.execute('alice', 'meetup', {});
+    expect(f.sessions.releaseActor).toHaveBeenCalledWith(
+      'alice',
+      'actor-lease',
+    );
+  });
+  it('falls back when the active session limit is reached without invoking the provider', async () => {
+    const f = fixture();
+    f.sessions.registerSession.mockResolvedValue(false);
+    await expect(
+      f.suggest.execute('alice', 'meetup', { message: 'cà phê' }),
+    ).resolves.toMatchObject({
+      mode: 'manual_fallback',
+      fallbackReason: 'session_limit',
+    });
+    expect(f.provider.suggest).not.toHaveBeenCalled();
+  });
+  it('applies admission before database reads or audio parsing even for empty sessions', async () => {
+    const f = fixture();
+    f.sessions.allowAdmission.mockResolvedValue(false);
+    await expect(
+      f.suggest.execute('alice', 'meetup', {}),
+    ).rejects.toMatchObject({ code: 'PREFERENCE_DRAFT_RATE_LIMITED' });
+    expect(f.store.findVisible).not.toHaveBeenCalled();
+    expect(f.audio.validate).not.toHaveBeenCalled();
+  });
   it('preserves untouched fields, emits an explicit confirmation payload and never saves from suggest', async () => {
     const f = fixture();
     const result = await f.suggest.execute('alice', 'meetup', {
@@ -191,19 +223,32 @@ describe('AI preference draft lifecycle', () => {
       expect.objectContaining({
         usedAi: true,
         suggestionId: draft.suggestionId,
+        finalTagCount: payload.preferences.length,
+        editedTags: false,
       }),
     );
+    f.sessions.load.mockRejectedValue(new Error('Redis offline'));
     await expect(
       f.confirm.execute(
         'alice',
         'meetup',
         payload.preferences,
-        undefined,
+        payload.budgetVnd,
+        payload.aiSuggestionId,
+        payload.aiSuggestionRevision,
+      ),
+    ).resolves.toHaveProperty('budgetVnd', 250000);
+    await expect(
+      f.confirm.execute(
+        'alice',
+        'meetup',
+        payload.preferences,
+        0,
         payload.aiSuggestionId,
         payload.aiSuggestionRevision,
       ),
     ).rejects.toMatchObject({ code: 'PREFERENCE_DRAFT_CONFLICT' });
-    expect(f.store.updateLocked).toHaveBeenCalledTimes(1);
+    expect(f.telemetry.recordConfirmation).toHaveBeenCalledTimes(1);
   });
   it('refuses another actor, wrong revision and fake suggestion IDs without writing', async () => {
     const f = fixture();
@@ -233,7 +278,7 @@ describe('AI preference draft lifecycle', () => {
     await expect(
       f.confirm.execute('alice', 'meetup', [], undefined, 'fake', 0),
     ).rejects.toMatchObject({ code: 'PREFERENCE_DRAFT_CONFLICT' });
-    expect(f.store.updateLocked).not.toHaveBeenCalled();
+    expect(f.telemetry.recordConfirmation).not.toHaveBeenCalled();
   });
   it('rejects stale data inside the locked write', async () => {
     const f = fixture();
@@ -357,7 +402,7 @@ describe('AI preference draft lifecycle', () => {
   });
   it('keeps manual saves operational when Redis and telemetry fail', async () => {
     const f = fixture();
-    jest.mocked(f.sessions.consume).mockRejectedValue(new Error('offline'));
+    f.sessions.acquire.mockRejectedValue(new Error('offline'));
     f.telemetry.recordConfirmation.mockImplementation(() => {
       throw new Error('logger');
     });
@@ -366,6 +411,6 @@ describe('AI preference draft lifecycle', () => {
         { activityTagId: 1, level: 'avoid' },
       ]),
     ).resolves.toHaveProperty('budgetVnd', 250000);
-    expect(f.sessions.consume).not.toHaveBeenCalled();
+    expect(f.sessions.acquire).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,17 @@
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
+import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
+import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
+import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
+import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
+import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
+import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
+import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
 import { randomUUID } from 'node:crypto';
 import {
   type ExecutionContext,
@@ -37,6 +51,8 @@ import { CreateMeetupInviteLinkUseCase } from '../src/bounded-contexts/meetups/a
 import { PreviewMeetupInviteLinkUseCase } from '../src/bounded-contexts/meetups/application/use-cases/preview-meetup-invite-link.use-case';
 import { RevokeMeetupInviteLinkUseCase } from '../src/bounded-contexts/meetups/application/use-cases/revoke-meetup-invite-link.use-case';
 import { MeetupInviteLinkEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-invite-link.typeorm-entity';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantPreferenceEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
@@ -103,6 +119,8 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         UserAccountEntity,
         FriendshipEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         MeetupInviteLinkEntity,
@@ -118,6 +136,20 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         CreateRecommendationRunBaseline1792080000000,
         AddRecommendationRankingSnapshots1792090000000,
         AddRecommendationTemporalContext1792100000000,
+        AddMeetupParticipantBudget1792310000000,
+        PreferenceConfirmationsAndRunFreshness1792320000000,
+        PreferenceCollectionRounds1792330000000,
+        KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
+        AddDiverseActivityTags1792370000000,
+        DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
+        AddMeetupSchedulePolls1792400000000,
+        FinalizeMeetupTimePolls1792410000000,
+        VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,
@@ -338,10 +370,21 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         expect(body).not.toHaveProperty('location');
         expect(body).not.toHaveProperty('preferences');
       });
-    await request(app.getHttpServer())
-      .post(`/api/v1/meetup-invites/${token}/accept`)
-      .set(auth(bobId))
-      .expect(200, { meetupId, status: 'accepted', alreadyMember: false });
+    const [{ scheduled_at: scheduledAt }] = await db.query('SELECT scheduled_at FROM meetup_sessions WHERE id = $1', [meetupId]);
+    await db.query('UPDATE meetup_sessions SET scheduled_at = NULL WHERE id = $1', [meetupId]);
+    try {
+      await request(app.getHttpServer()).get(`/api/v1/meetup-invites/${token}/preview`).expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ scheduledAt: null, scheduleStatus: 'PENDING' });
+          expect(Object.keys(body).sort()).toEqual(['expiresAt', 'scheduleStatus', 'scheduledAt', 'title']);
+        });
+      await request(app.getHttpServer())
+        .post(`/api/v1/meetup-invites/${token}/accept`)
+        .set(auth(bobId))
+        .expect(200, { meetupId, status: 'accepted', alreadyMember: false });
+    } finally {
+      await db.query('UPDATE meetup_sessions SET scheduled_at = $2 WHERE id = $1', [meetupId, scheduledAt]);
+    }
     await request(app.getHttpServer())
       .post(`/api/v1/meetup-invites/${token}/accept`)
       .set(auth(bobId))

@@ -1,6 +1,8 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
+  // Includes section 9.1 time polls and nullable meetup time. Schedule revision,
+  // reminders and Moments remain in docs/13_implementation_plan.md, section 9.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'
@@ -131,7 +133,9 @@
 
   Table activity_tags {
     id smallint [pk]
-    code varchar(50) [not null, unique] // food, coffee, movie, mall, park, entertainment
+    code varchar(50) [not null, unique] // stable product code
+    parent_activity_tag_id smallint [ref: > activity_tags.id, note: 'Nullable, two-tier catalog']
+    aliases text[] [not null, note: 'Optional Vietnamese catalog hints']
     display_name varchar(100) [not null]
     is_active boolean [not null, default: true]
   }
@@ -165,11 +169,18 @@
     organizer_id uuid [not null]
     title varchar(150) [not null]
     description varchar(1000)
-    scheduled_at timestamptz [not null]
-    invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at.']
+    scheduled_at timestamptz [note: 'Null while time is pending; required for selected/finished meetups.']
+    schedule_revision integer [not null, default: 0]
+    collection_cycle integer [not null, default: 1]
+    preference_deadline_at timestamptz [note: 'Response deadline of the current preference round. Null for legacy rounds.']
+    preference_closed_at timestamptz [note: 'Explicit early closure of the current preference round. Cleared on reopen.']
+    invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
     vote_deadline_at timestamptz
     search_radius_m integer [not null]
     status meetup_status [not null, default: 'draft']
+    preference_collection_status varchar(10) [not null, default: 'COLLECTING', note: 'LOCKED iff active recommendation run ID is set.']
+    preference_round integer [not null, default: 1]
+    active_recommendation_run_id uuid
     chosen_recommendation_place_id uuid
     chosen_run_id uuid
     chosen_by_id uuid
@@ -184,6 +195,69 @@
       (scheduled_at, status)
     }
   }
+
+  Table meetup_time_polls {
+    id uuid [pk]
+    meetup_id uuid [not null]
+    collection_cycle integer [not null, default: 1]
+    start_request_id uuid
+    start_request_hash varchar(64)
+    deadline_at timestamptz [not null]
+    chosen_option_id uuid
+    closed_at timestamptz
+    finalization_request_hash varchar(64) [note: 'Canonical retry identity after finalization. Combined early close also binds the action and preference round.']
+
+    Indexes {
+      (id, meetup_id) [unique]
+      (meetup_id, collection_cycle) [unique]
+      (meetup_id, start_request_id) [unique]
+    }
+  }
+
+  Table meetup_time_options {
+    id uuid [pk]
+    poll_id uuid [not null]
+    scheduled_at timestamptz [not null]
+
+    Indexes {
+      (poll_id, id) [unique]
+      (poll_id, scheduled_at) [unique]
+    }
+  }
+
+  Table meetup_time_votes {
+    poll_id uuid [not null]
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    option_id uuid [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (poll_id, participant_id, option_id) [pk]
+    }
+    Note: 'History is retained. The organizer projection counts only votes from currently accepted participants.'
+  }
+
+  Table meetup_preference_history {
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    collection_cycle integer [not null]
+    input jsonb [not null]
+    latest_confirmation jsonb
+
+    Indexes {
+      (meetup_id, participant_id, collection_cycle) [pk]
+    }
+    Note: 'Archived explicit input and latest confirmation of a participant from a prior collection.'
+  }
+
+  Ref: meetup_preference_history.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
+  Ref: meetup_time_polls.meetup_id > meetup_sessions.id [delete: cascade]
+  Ref: meetup_time_options.poll_id > meetup_time_polls.id [delete: cascade]
+  Ref: meetup_time_polls.(id, chosen_option_id) > meetup_time_options.(poll_id, id)
+  Ref: meetup_time_votes.(poll_id, meetup_id) > meetup_time_polls.(id, meetup_id) [delete: cascade]
+  Ref: meetup_time_votes.(poll_id, option_id) > meetup_time_options.(poll_id, id) [delete: cascade]
+  Ref: meetup_time_votes.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
 
   // BE-33 durable invite-link state. Raw token is never persisted.
   Table meetup_invite_links {
@@ -217,6 +291,9 @@
     responded_at timestamptz
     joined_at timestamptz
     left_at timestamptz
+    latest_preference_confirmation jsonb [note: 'Private receipt for the latest AI confirmation only.']
+    travel_mode varchar [note: 'Actor-only declared mode, nullable; CHECK TWO_WHEELER or DRIVE. Runtime default TWO_WHEELER.']
+    max_travel_seconds integer [note: 'Actor-only preference, nullable; CHECK 1..10800 seconds, pilot bound.']
     budget_vnd integer [note: 'Optional per-member meetup budget in VND; CHECK 0..2147483647 (PostgreSQL int32 range). Passed into recommendation context.']
 
     Indexes {
@@ -240,6 +317,9 @@
   }
 
   Table recommendation_runs {
+    preference_fingerprint char(64)
+    preference_round integer [note: 'Null for historical runs without a round.']
+    round_preference_snapshot jsonb [note: 'Private effective tags, actor limits, accepted membership, retrieval plan and optional shadow version.']
     id uuid [pk]
     meetup_id uuid [not null]
     request_id uuid [not null]
@@ -264,6 +344,8 @@
     closing_policy_version varchar(100) [not null]
     requested_at timestamptz [not null]
     scheduled_at_snapshot timestamptz [not null]
+    schedule_revision_snapshot integer [note: 'Null for runs persisted before versioned schedules.']
+    collection_cycle_snapshot integer [note: 'Null for runs persisted before versioned collections.']
     effective_k smallint
     warnings jsonb [not null, default: `'[]'::jsonb`]
     random_seed varchar(100)
@@ -293,6 +375,7 @@
     provider_types jsonb [not null]
     source_categories jsonb [not null]
     source_pages jsonb [not null]
+    taxonomy_evidence jsonb [note: 'Private E1a actual types, provenance, exposure and food applicability. Null for baseline runs.']
     normalized_tags jsonb [not null, default: `'[]'::jsonb`]
     rating_0_to_5 double
     user_rating_count integer
@@ -417,7 +500,7 @@
     updated_at timestamptz [not null]
 
     Indexes {
-      (meetup_id, meetup_participant_id) [unique]
+      (run_id, meetup_participant_id) [unique, name: 'uq_votes_run_participant']
       (recommendation_place_id)
     }
   }
@@ -542,28 +625,6 @@
     created_at timestamptz [not null]
   }
 
-  Table notification_deliveries {
-    id uuid [pk]
-    recipient_user_id uuid [not null]
-    device_id uuid
-    notification_campaign_id uuid
-    meetup_id uuid
-    notification_event varchar(50) [not null] // e.g. meetup_invitation, place_selected, nearby_friend
-    title varchar(150) [not null]
-    body varchar(500) [not null]
-    data_json jsonb
-  delivery_status varchar(30) [not null, default: 'pending'] // pending, sent, failed
-    sent_at timestamptz
-    read_at timestamptz
-    failure_reason varchar(500)
-    created_at timestamptz [not null]
-
-    Indexes {
-      (recipient_user_id, read_at)
-      (meetup_id, notification_event)
-    }
-  }
-
   Table outbox_events {
     id uuid [pk]
     event_name varchar(100) [not null]
@@ -575,13 +636,28 @@
     attempt_count integer [not null, default: 0]
     last_error varchar(500)
     delivered_at timestamptz
+    deliver_after timestamptz [not null, default: `now()`]
     created_at timestamptz [not null]
 
     Indexes {
       (status, created_at)
     }
 
-    Note: 'Written in the same transaction as a domain change. A worker publishes it to Socket.IO, FCM or other consumers.'
+    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision.'
+  }
+
+  Table notification_deliveries {
+    outbox_event_id uuid [not null, ref: > outbox_events.id]
+    device_id uuid [not null]
+    status varchar(16) [not null] // pending, delivered, disabled, invalid_token
+    claim_id uuid
+    claim_until timestamptz
+
+    Indexes {
+      (outbox_event_id, device_id) [pk]
+    }
+
+    Note: 'Per-device FCM delivery and claim state. Renamed in 1792440000000. Outbox deletion cascades; device revocation preserves the result.'
   }
 
   Table recommendation_impressions {
@@ -719,10 +795,6 @@
   Ref: chat_messages.id < chat_conversations.last_message_id
   Ref: user_accounts.id < device_tokens.user_account_id
   Ref: user_accounts.id < notification_campaigns.created_by_user_id
-  Ref: user_accounts.id < notification_deliveries.recipient_user_id
-  Ref: device_tokens.id < notification_deliveries.device_id
-  Ref: notification_campaigns.id < notification_deliveries.notification_campaign_id
-  Ref: meetup_sessions.id < notification_deliveries.meetup_id
   Ref: user_accounts.id < user_reports.reporter_id
   Ref: user_accounts.id < user_reports.reported_user_id
   Ref: user_accounts.id < user_reports.handled_by_id

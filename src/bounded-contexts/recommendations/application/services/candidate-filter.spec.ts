@@ -12,6 +12,7 @@ describe('candidate residual filter', () => {
           latitude: 10.776,
           longitude: 106.7,
           providerTypes: ['cafe'],
+          primaryType: 'cafe',
           sourceCategory: 'cafe',
           sourcePage: 1,
         },
@@ -39,14 +40,32 @@ describe('candidate residual filter', () => {
       ],
       center,
       1000,
-      ['cafe', 'restaurant'],
+      ['coffee', 'food'],
     );
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       canonicalCandidateKey: 'google:a',
-      matchedRequiredCategories: ['cafe', 'restaurant'],
+      matchedRequiredCategories: ['coffee'],
+      sourceCategories: ['cafe', 'restaurant'],
     });
   });
+  it('includes the precise radius boundary and merges provenance across levels', () => {
+    const candidate = {
+      provider: 'google', providerPlaceId: 'buffered', name: 'Buffered',
+      latitude: center.latitude + 0.01, longitude: center.longitude,
+      providerTypes: ['cafe'], sourceCategory: 'coffee', sourcePage: 1,
+    };
+    const entries = [
+      { ...candidate, sourceSearchRadiusMeters: 1000 },
+      { ...candidate, sourceSearchRadiusMeters: 2000 },
+    ];
+    const [normalized] = filterCandidates(entries, center, 2000, ['coffee']);
+    const boundary = normalized.distanceFromSearchCenterMeters;
+    expect(filterCandidates(entries, center, boundary - 0.0001, ['coffee'])).toEqual([]);
+    expect(filterCandidates(entries, center, boundary, ['coffee'])).toEqual([normalized]);
+    expect(normalized.taxonomyEvidence?.queries.map((query) => query.searchRadiusMeters)).toEqual([1000, 2000]);
+  });
+
   it('enforces exact backend radius', () => {
     expect(
       filterCandidates(
@@ -64,7 +83,7 @@ describe('candidate residual filter', () => {
         ],
         center,
         1000,
-        ['cafe'],
+        ['coffee'],
       ),
     ).toEqual([]);
   });

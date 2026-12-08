@@ -47,11 +47,26 @@ export class TypeOrmUserPreferenceRepository implements UserPreferenceStorePort 
       where: { isActive: true },
       order: { id: 'ASC' },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      code: r.code,
-      displayName: r.displayName,
-      isActive: r.isActive,
-    }));
+    const activeRoots = new Set(
+      rows
+        .filter((row) => row.parentActivityTagId == null)
+        .map((row) => row.id),
+    );
+    return rows
+      .filter(
+        (row) =>
+          row.parentActivityTagId == null ||
+          activeRoots.has(row.parentActivityTagId),
+      )
+      .map((r) => ({
+        id: r.id,
+        code: r.code,
+        displayName: r.displayName,
+        isActive: r.isActive,
+        ...(r.parentActivityTagId != null
+          ? { parentActivityTagId: r.parentActivityTagId }
+          : {}),
+        ...(r.aliases?.length ? { aliases: r.aliases } : {}),
+      }));
   }
 }

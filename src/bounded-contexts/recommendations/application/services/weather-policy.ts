@@ -1,3 +1,4 @@
+import { classifyPlace } from './group-taxonomy';
 import type { EligibleCandidate } from './candidate-filter';
 import type {
   PlaceExposure,
@@ -44,13 +45,13 @@ export async function applyWeatherPolicy(
         });
         return {
           ...candidate,
-          weatherExposure: exposure(candidate),
+          weatherExposure: weatherExposureOf(candidate),
           weatherEvidence,
         };
       } catch {
         return {
           ...candidate,
-          weatherExposure: exposure(candidate),
+          weatherExposure: weatherExposureOf(candidate),
           weatherEvidence: {
             availability: 'UNAVAILABLE' as const,
             provider: 'unavailable',
@@ -91,12 +92,16 @@ export async function applyWeatherPolicy(
   };
 }
 
-function exposure(candidate: EligibleCandidate): PlaceExposure {
-  const types = candidate.providerTypes.map((type) => type.toLowerCase());
-  if (types.includes('outdoor') || types.includes('park')) return 'OUTDOOR';
-  if (types.includes('cafe') || types.includes('restaurant')) return 'INDOOR';
-  return 'UNKNOWN';
+export function weatherExposureOf(candidate: EligibleCandidate): PlaceExposure {
+  return (
+    candidate.taxonomyEvidence?.exposure ??
+    classifyPlace(
+      candidate.providerTypes,
+      candidate.primaryType ? [candidate.primaryType] : [],
+    ).exposure
+  );
 }
+
 function isUnsuitableOutdoor(
   candidate: WeatherEligibleCandidate,
   threshold: number,

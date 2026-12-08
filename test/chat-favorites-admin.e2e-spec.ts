@@ -1,3 +1,18 @@
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
+import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
+import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
+import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
+import { AddMeetupTravelMode1792390000000 } from '../src/infrastructure/database/migrations/1792390000000-add-meetup-travel-mode';
+import { DropTaxonomyRolloutColumns1792380000000 } from '../src/infrastructure/database/migrations/1792380000000-drop-taxonomy-rollout-columns';
+import { AddDiverseActivityTags1792370000000 } from '../src/infrastructure/database/migrations/1792370000000-add-diverse-activity-tags';
+import { AddActivityTaxonomy1792350000000 } from '../src/infrastructure/database/migrations/1792350000000-add-activity-taxonomy';
+import { AddMeetupTravelLimit1792360000000 } from '../src/infrastructure/database/migrations/1792360000000-add-meetup-travel-limit';
+import { KeepLatestPreferenceConfirmation1792340000000 } from '../src/infrastructure/database/migrations/1792340000000-keep-latest-preference-confirmation';
+import { AddMeetupVoting1792150000000 } from '../src/infrastructure/database/migrations/1792150000000-add-meetup-voting';
+import { PreferenceCollectionRounds1792330000000 } from '../src/infrastructure/database/migrations/1792330000000-preference-collection-rounds';
+import { AddMeetupParticipantBudget1792310000000 } from '../src/infrastructure/database/migrations/1792310000000-add-meetup-participant-budget';
+import { PreferenceConfirmationsAndRunFreshness1792320000000 } from '../src/infrastructure/database/migrations/1792320000000-preference-confirmations-and-run-freshness';
 import { randomUUID } from 'node:crypto';
 import {
   type ExecutionContext,
@@ -35,6 +50,8 @@ import { FriendshipReader } from '../src/bounded-contexts/friends/application/pu
 import { TypeOrmFriendshipRepository } from '../src/bounded-contexts/friends/infrastructure/persistence/typeorm/typeorm-friendship-repository';
 import { FriendshipEntity } from '../src/bounded-contexts/friends/infrastructure/persistence/typeorm/entities/friendship.typeorm-entity';
 import { MeetupMembershipReader } from '../src/bounded-contexts/meetups/application/public/meetup-membership-reader';
+import { MeetupTimePollEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from '../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
@@ -105,6 +122,8 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         UserSessionEntity,
         AuditLogEntity,
         MeetupEntity,
+        MeetupTimePollEntity,
+        MeetupTimeOptionEntity,
         ParticipantEntity,
         ParticipantPreferenceEntity,
         RecommendationRunEntity,
@@ -129,6 +148,20 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         CreateRecommendationRunBaseline1792080000000,
         AddRecommendationRankingSnapshots1792090000000,
         AddRecommendationTemporalContext1792100000000,
+        AddMeetupParticipantBudget1792310000000,
+        PreferenceConfirmationsAndRunFreshness1792320000000,
+        PreferenceCollectionRounds1792330000000,
+        KeepLatestPreferenceConfirmation1792340000000,
+        AddActivityTaxonomy1792350000000,
+        AddMeetupTravelLimit1792360000000,
+        AddDiverseActivityTags1792370000000,
+        DropTaxonomyRolloutColumns1792380000000,
+        AddMeetupTravelMode1792390000000,
+        AddMeetupSchedulePolls1792400000000,
+        FinalizeMeetupTimePolls1792410000000,
+        VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         AddRecommendationTrafficWeatherContext1792160000000,
         AddRecommendationStaticDurationMetric1792170000000,
@@ -136,6 +169,7 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         AddPublicHandleToUserAccounts1792130000000,
         AddChatFavoritesAndAdminAudit1792140000000,
         EnforceMeetupChatAccess1792150000000,
+        AddMeetupVoting1792150000000,
         AddDirectChatAndAttachments1792190000000,
         UnifyChatConversations1792200000000,
         CreateRecommendationFeedbackEvents1792210000000,
@@ -357,7 +391,27 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
       .set(auth(memberId))
       .send({ clientMessageId, text: 'ignored retry content' })
       .expect(201);
-    expect(responseString(retried, 'id')).toBe(responseString(created, 'id'));
+    const messageId = responseString(created, 'id');
+    expect(responseString(retried, 'id')).toBe(messageId);
+    const deliveries: Array<{
+      id: string;
+      destination: string;
+      recipient_ids: string[];
+      payload: Record<string, unknown>;
+    }> = await db.query(
+      `SELECT id, destination, recipient_ids, payload FROM outbox_events WHERE payload->>'messageId' = $1 ORDER BY destination`,
+      [messageId],
+    );
+    expect(deliveries.map(({ destination }) => destination)).toEqual([
+      'push',
+      'realtime',
+    ]);
+    expect(deliveries[0].recipient_ids).toEqual([otherMemberId]);
+    expect(deliveries[1].recipient_ids).toEqual(
+      expect.arrayContaining([memberId, otherMemberId]),
+    );
+    expect(deliveries[0].id).not.toBe(deliveries[1].id);
+    expect(deliveries[0].payload).not.toHaveProperty('textContent');
     await request(app.getHttpServer())
       .get(`/api/v1/chats/direct/${memberId}/messages`)
       .set(auth(otherMemberId))

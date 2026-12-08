@@ -6,7 +6,7 @@ import type { MeetupSchedulePort } from '../../application/ports/meetup-schedule
 export class MeetupsScheduleAdapter implements MeetupSchedulePort {
   constructor(private readonly schedules: MeetupScheduleReader) {}
 
-  getScheduledAt(meetupId: string): Promise<Date> {
+  getScheduledAt(meetupId: string): Promise<Date | null> {
     return this.schedules.getScheduledAt(meetupId);
   }
 }

@@ -15,8 +15,18 @@ export interface WeatherForecast {
   severity?: number;
   provider: string;
   observedAt?: string;
+  forecastWindow?: { startsAt: string; endsAt: string };
+  precipitationProbability?: number;
+  precipitationMm?: number;
+  rainWarning?: 'POSSIBLE_RAIN';
 }
 
 export interface WeatherContextPort {
   forecast(input: WeatherForecastRequest): Promise<WeatherForecast>;
+  forecastBatch?(
+    locations: Array<Pick<WeatherForecastRequest, 'latitude' | 'longitude'>>,
+    scheduledAt: Date,
+    signal: AbortSignal,
+    onDispatch?: () => void,
+  ): Promise<WeatherForecast[]>;
 }

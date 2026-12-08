@@ -15,6 +15,7 @@ import {
   FcmMessagingClient,
 } from './infrastructure/firebase/fcm-messaging.client';
 import { DeviceTokenEntity } from './infrastructure/persistence/typeorm/entities/device-token.typeorm-entity';
+import { TrackPushDelivery } from './infrastructure/persistence/typeorm/track-push-delivery';
 import { TypeOrmDeviceTokenRepository } from './infrastructure/persistence/typeorm/typeorm-device-token.repository';
 import { AesDeviceTokenCipher } from './infrastructure/security/aes-device-token-cipher';
 import { DeviceTokensController } from './presentation/http/device-tokens.controller';
@@ -30,6 +31,7 @@ import { DeviceTokensController } from './presentation/http/device-tokens.contro
     { provide: DEVICE_TOKEN_CIPHER, useExisting: AesDeviceTokenCipher },
     FcmMessagingClient,
     { provide: FCM_MESSAGING_CLIENT, useExisting: FcmMessagingClient },
+    TrackPushDelivery,
     PushNotificationAdapter,
     {
       provide: PUSH_NOTIFICATION,

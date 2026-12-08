@@ -1,3 +1,4 @@
+import { MeetupPreferenceRounds } from '../../../meetups/application/public/meetup-preference-rounds';
 import type {
   RecommendationRunResult,
   RecommendationRunView,
@@ -5,6 +6,8 @@ import type {
 import { LEGACY_TEMPORAL_PROVIDER_OPTIONS_VERSION } from '../../domain/recommendation-run';
 import type { RecommendationContextStatus } from '../../domain/temporal-context';
 import { RecommendationError } from '../../domain/recommendation.error';
+import { recommendationPreferenceFingerprint } from '../../../meetups/application/public/meetup-preference-reader';
+import type { MeetupPreferencePort } from '../ports/meetup-preference.port';
 import type { MeetupSchedulePort } from '../ports/meetup-schedule.port';
 import type { RecommendationRunStore } from '../ports/recommendation-run-store.port';
 
@@ -13,6 +16,8 @@ export class RecommendationRunFreshnessGuard {
   constructor(
     private readonly store: RecommendationRunStore,
     private readonly schedules: MeetupSchedulePort,
+    private readonly preferences?: MeetupPreferencePort,
+    private readonly rounds?: MeetupPreferenceRounds,
   ) {}
 
   async toView(run: RecommendationRunResult): Promise<RecommendationRunView> {
@@ -22,7 +27,15 @@ export class RecommendationRunFreshnessGuard {
   async status(
     run: Pick<
       RecommendationRunResult,
-      'meetupId' | 'scheduledAtSnapshot' | 'providerRequestOptionsVersion'
+      | 'meetupId'
+      | 'scheduledAtSnapshot'
+      | 'scheduleRevisionSnapshot'
+      | 'collectionCycleSnapshot'
+      | 'providerRequestOptionsVersion'
+      | 'preferenceFingerprint'
+      | 'preferenceRound'
+      | 'roundPreferenceSnapshot'
+      | 'id'
     >,
   ): Promise<RecommendationContextStatus> {
     if (
@@ -31,8 +44,31 @@ export class RecommendationRunFreshnessGuard {
     ) {
       return 'STALE_CONTEXT';
     }
+    if (this.rounds) {
+      const current = await this.rounds.read(run.meetupId);
+      return current &&
+        run.roundPreferenceSnapshot &&
+        current.preferenceCollectionStatus === 'LOCKED' &&
+        current.activeRecommendationRunId === run.id &&
+        current.preferenceRound === run.preferenceRound &&
+        current.scheduleRevision === run.scheduleRevisionSnapshot &&
+        current.collectionCycle === run.collectionCycleSnapshot &&
+        current.scheduledAt?.getTime() === run.scheduledAtSnapshot.getTime() &&
+        current.membershipKey === run.roundPreferenceSnapshot.membershipKey
+        ? 'CURRENT_CONTEXT'
+        : 'STALE_CONTEXT';
+    }
     const current = await this.schedules.getScheduledAt(run.meetupId);
-    return current.getTime() === run.scheduledAtSnapshot.getTime()
+    if (
+      this.preferences &&
+      (!run.preferenceFingerprint ||
+        recommendationPreferenceFingerprint(
+          await this.preferences.getEffectivePreferences(run.meetupId),
+        ) !== run.preferenceFingerprint)
+    ) {
+      return 'STALE_CONTEXT';
+    }
+    return current?.getTime() === run.scheduledAtSnapshot.getTime()
       ? 'CURRENT_CONTEXT'
       : 'STALE_CONTEXT';
   }

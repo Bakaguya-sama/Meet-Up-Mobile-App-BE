@@ -2,20 +2,25 @@ export interface PlaceCategoryMapping {
   internalCategory: string;
   textQuery: string;
   includedType: string;
-  candidateTags: string[];
-  supportsOpenAtRequestTime: boolean;
 }
+
+export type RecommendationSearchPolicy =
+  'medoid-fixed' | 'average-fixed' | 'average-adaptive';
+
+export const ADAPTIVE_SEARCH_POLICY = {
+  version: 'average-radius-v1',
+  radiusExpansionStepMeters: 1000,
+  maxRadiusExpansions: 2,
+} as const;
 
 export interface RecommendationConfig {
   version: string;
-  providerMappingVersion: string;
   maxTopK: number;
   maxSearchRadiusMeters: number;
   candidateTargetCount: number;
   candidateMaxCount: number;
   providerCallBudget: number;
   maxRequiredCategories: number;
-  categoryMappings: readonly PlaceCategoryMapping[];
   routeElementLimit: number;
   tauSeconds: number;
   preferenceScores: Readonly<Record<'high' | 'normal' | 'avoid', number>>;
@@ -37,7 +42,6 @@ export interface RecommendationConfig {
 
 export const RECOMMENDATION_CONFIG_DEV_V1: RecommendationConfig = {
   version: 'recommendation-config-dev-v2',
-  providerMappingVersion: 'google-place-category-map-v1',
   maxTopK: 5,
   maxSearchRadiusMeters: 10_000,
   candidateTargetCount: 20,
@@ -61,19 +65,6 @@ export const RECOMMENDATION_CONFIG_DEV_V1: RecommendationConfig = {
     closingSoonWindowSeconds: 5_400,
     closingPenaltyWeight: 0.15,
   },
-  categoryMappings: [
-    ['bar', 'bar', 'bar'],
-    ['cafe', 'cafe', 'cafe'],
-    ['movie_theater', 'movie theater', 'movie_theater'],
-    ['park', 'park', 'park'],
-    ['restaurant', 'restaurant', 'restaurant'],
-  ].map(([internalCategory, textQuery, includedType]) => ({
-    internalCategory,
-    textQuery,
-    includedType,
-    candidateTags: [internalCategory],
-    supportsOpenAtRequestTime: true,
-  })),
 };
 
 /**

@@ -1,3 +1,5 @@
+import { IsInt, IsISO8601, Matches, Min, ValidateIf } from 'class-validator';
+import { RecommendationRoundService } from '../../application/services/recommendation-round.service';
 import {
   Controller,
   Body,
@@ -12,7 +14,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -35,6 +40,17 @@ import {
 import { ReplayRecommendationRunUseCase } from '../../application/use-cases/replay-recommendation-run.use-case';
 import { GetAiExplanationsUseCase } from '../../application/use-cases/get-ai-explanations.use-case';
 
+class ReopenPreferenceCollectionRequest {
+  @IsInt()
+  @Min(1)
+  expectedRound: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsISO8601({ strict: true })
+  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
+  preferenceDeadlineAt?: string;
+}
+
 @ApiTags('Recommendations')
 @ApiBearerAuth()
 @ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
@@ -52,9 +68,11 @@ export class RecommendationsController {
     private readonly feedback: RecordRecommendationFeedbackUseCase,
     private readonly replay: ReplayRecommendationRunUseCase,
     private readonly aiExplanations: GetAiExplanationsUseCase,
+    private readonly rounds: RecommendationRoundService,
   ) {}
 
   @Post(':meetupId/recommendations/candidates')
+  @ApiConflictResponse({ description: 'MEETUP_SCHEDULE_REQUIRED' })
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary:
@@ -110,14 +128,132 @@ export class RecommendationsController {
     return this.findCandidates.execute(actorId, meetupId);
   }
 
+  @Post(':meetupId/preference-collection/reopen')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['expectedRound'],
+      properties: {
+        expectedRound: { type: 'integer', minimum: 1 },
+        preferenceDeadlineAt: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
+  @ApiOkResponse({
+    description: 'Current collection state',
+    schema: {
+      type: 'object',
+      properties: {
+        meetupId: { type: 'string', format: 'uuid' },
+        preferenceRound: { type: 'integer' },
+        scheduleRevision: { type: 'integer', minimum: 0 },
+        collectionCycle: { type: 'integer', minimum: 1 },
+        preferenceDeadlineAt: { type: 'string', format: 'date-time' },
+        preferenceClosedAt: { type: 'string', format: 'date-time' },
+        preferenceCollectionStatus: {
+          type: 'string',
+          enum: ['COLLECTING', 'LOCKED'],
+        },
+        activeRecommendationRunId: {
+          type: 'string',
+          format: 'uuid',
+          nullable: true,
+        },
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'RECOMMENDATION_RUN_IN_PROGRESS, PREFERENCE_ROUND_MISMATCH or MEETUP_NOT_EDITABLE',
+  })
+  reopen(
+    @CurrentUser('id') actorId: string,
+    @Param('meetupId', new ParseUUIDPipe()) meetupId: string,
+    @Body() body: ReopenPreferenceCollectionRequest,
+  ) {
+    return this.rounds.reopen(
+      actorId.toLowerCase(),
+      meetupId.toLowerCase(),
+      body.expectedRound,
+      body.preferenceDeadlineAt
+        ? new Date(body.preferenceDeadlineAt)
+        : undefined,
+    );
+  }
+
   @Post(':meetupId/recommendation-runs')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Create an idempotent synchronous recommendation run',
   })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'UUID retained with the same request payload for retry',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['topK', 'filters'],
+      properties: {
+        refresh: {
+          type: 'boolean',
+          description:
+            'Explicitly update the suggestion using already closed preferences',
+        },
+        expectedScheduleRevision: { type: 'integer', minimum: 0 },
+        expectedCollectionCycle: { type: 'integer', minimum: 1 },
+        expectedPreferenceRound: { type: 'integer', minimum: 1 },
+        categoryMode: {
+          type: 'string',
+          enum: ['group_preferences'],
+          description:
+            'Infer groups from the accepted preference snapshot. Omit to use organizer filters.',
+        },
+        requestId: { type: 'string', format: 'uuid' },
+        topK: { type: 'integer', minimum: 1, maximum: 5 },
+        filters: {
+          type: 'object',
+          required: ['openingFilter', 'radiusMeters'],
+          properties: {
+            categories: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 3,
+              uniqueItems: true,
+              items: {
+                type: 'string',
+                enum: ['restaurant', 'cafe', 'movie_theater', 'park', 'bar'],
+              },
+              description:
+                'Required in legacy mode, forbidden in group_preferences. Matches actual place types using the current taxonomy.',
+            },
+            openingFilter: {
+              type: 'string',
+              enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
+            },
+            radiusMeters: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 10000,
+              description:
+                'Fixed radius with the default medoid policy. Initial radius with adaptive group search.',
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'MEETUP_SCHEDULE_REQUIRED, MEETUP_SCHEDULE_REVISION_MISMATCH, MEETUP_COLLECTION_CYCLE_MISMATCH, PREFERENCE_ROUND_MISMATCH, PREFERENCE_COLLECTION_OPEN, PREFERENCE_COLLECTION_CLOSED, MEETUP_VOTING_CLOSED, RECOMMENDATION_RUN_IN_PROGRESS, RECOMMENDATION_STALE_CONTEXT or IDEMPOTENCY_KEY_REUSED',
+  })
   @ApiOkResponse({
-    description: 'Completed recommendation run snapshot',
+    description:
+      'Completed run or persisted RUNNING, COMPLETED or FAILED run for an exact retry',
     schema: recommendationRunSchema(),
   })
   create(
@@ -250,6 +386,8 @@ function recommendationRunSchema(): Extract<
       'meetupId',
       'requestId',
       'status',
+      'preferenceRound',
+      'failureCode',
       'requestedAt',
       'scheduledAtSnapshot',
       'openingFilter',
@@ -266,13 +404,31 @@ function recommendationRunSchema(): Extract<
       meetupId: { type: 'string', format: 'uuid' },
       requestId: { type: 'string', format: 'uuid' },
       status: { type: 'string', enum: ['RUNNING', 'COMPLETED', 'FAILED'] },
+      preferenceRound: { type: 'integer', nullable: true, minimum: 1 },
+      failureCode: { type: 'string', nullable: true },
+      searchRadius: {
+        type: 'object',
+        description:
+          'Average-center search only. Effective radius and expansion count are available on completion.',
+        required: ['searchPolicyVersion', 'initialSearchRadiusMeters'],
+        properties: {
+          searchPolicyVersion: { type: 'string', example: 'average-radius-v1' },
+          initialSearchRadiusMeters: { type: 'integer', example: 2000 },
+          effectiveSearchRadiusMeters: { type: 'integer', example: 3000 },
+          radiusExpansionCount: { type: 'integer', minimum: 0, maximum: 2 },
+        },
+      },
       requestedAt: { type: 'string', format: 'date-time' },
       scheduledAtSnapshot: { type: 'string', format: 'date-time' },
+      scheduleRevisionSnapshot: { type: 'integer', minimum: 0, nullable: true },
+      collectionCycleSnapshot: { type: 'integer', minimum: 1, nullable: true },
       openingFilter: {
         type: 'string',
         enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
       },
       openingEvaluatorVersion: { type: 'string' },
+      providerMappingVersion: { type: 'string' },
+      featureSchemaVersion: { type: 'string' },
       routingPreferenceRequested: {
         type: 'string',
         enum: ['TRAFFIC_UNAWARE', 'TRAFFIC_AWARE'],
@@ -338,12 +494,41 @@ function recommendationRunSchema(): Extract<
                 },
               },
             },
+            weatherWarning: {
+              type: 'object',
+              required: ['code', 'forecastWindow'],
+              properties: {
+                code: { type: 'string', enum: ['POSSIBLE_RAIN'] },
+                forecastWindow: {
+                  type: 'object',
+                  required: ['startsAt', 'endsAt'],
+                  properties: {
+                    startsAt: { type: 'string', format: 'date-time' },
+                    endsAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
             viewerFeature: {
               type: 'object',
               nullable: true,
               properties: {
                 participantId: { type: 'string', format: 'uuid' },
-                matchedTags: { type: 'array', items: { type: 'object' } },
+                matchedTags: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['tagCode', 'level', 'weight'],
+                    properties: {
+                      tagCode: { type: 'string' },
+                      level: {
+                        type: 'string',
+                        enum: ['high', 'normal', 'avoid'],
+                      },
+                      weight: { type: 'number' },
+                    },
+                  },
+                },
                 travelUtility: { type: 'number' },
                 preferenceUtility: { type: 'number' },
                 placeQualityUtility: { type: 'number' },

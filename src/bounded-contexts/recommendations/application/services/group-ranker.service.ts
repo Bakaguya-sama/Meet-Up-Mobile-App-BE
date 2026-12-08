@@ -25,11 +25,21 @@ export class GroupRankerService {
     strategy: RankingStrategy,
     effectiveK: number,
     seed: string,
+    sharedGroupPenalties?: ReadonlyMap<string, number>,
   ): RankedCandidate[] {
     const grouped = new Map<string, MemberFeature[]>();
     for (const feature of features) {
       const list = grouped.get(feature.canonicalCandidateKey) ?? [];
-      list.push(feature);
+      const penalty = sharedGroupPenalties?.get(feature.canonicalCandidateKey);
+      list.push(
+        penalty
+          ? {
+              ...feature,
+              rankingUtility:
+                (feature.rankingUtility ?? feature.memberUtility) - penalty,
+            }
+          : feature,
+      );
       grouped.set(feature.canonicalCandidateKey, list);
     }
     if (!grouped.size || effectiveK <= 0 || effectiveK > grouped.size) {
@@ -61,9 +71,17 @@ export class GroupRankerService {
         (value) => value.rankingUtility ?? value.memberUtility,
       );
       const etas = values.map((value) => value.etaSeconds);
+      const groupPenalty = sharedGroupPenalties?.get(key) ?? 0;
       const closingPenalty =
+        values[0].sharedClosingPenalty ??
         values[0].memberUtility -
-        (values[0].rankingUtility ?? values[0].memberUtility);
+          (values[0].rankingUtility ?? values[0].memberUtility) -
+          groupPenalty;
+      const personal = values.map(
+        (value) =>
+          (value.personalTravelPenalty ?? 0) +
+          (value.personalBudgetPenalty ?? 0),
+      );
       return {
         canonicalCandidateKey: key,
         finalRank: 0,
@@ -79,6 +97,10 @@ export class GroupRankerService {
         etaRangeSeconds: Math.max(...etas) - Math.min(...etas),
         memberRanks: memberRanks.get(key)!,
         closingPenalty,
+        groupPenalty,
+        averagePersonal:
+          personal.reduce((sum, value) => sum + value, 0) / values.length,
+        maxPersonal: Math.max(...personal),
       };
     });
     for (const candidate of metrics) {
@@ -95,19 +117,34 @@ export class GroupRankerService {
       ordered = [...metrics].sort(
         (a, b) =>
           a.avgEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.avgEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.groupPenalty +
+            a.averagePersonal -
+            (b.avgEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.groupPenalty +
+              b.averagePersonal) ||
           a.canonicalCandidateKey.localeCompare(b.canonicalCandidateKey),
       );
     } else if (strategy === 'min-max') {
       ordered = [...metrics].sort(
         (a, b) =>
           a.maxEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.maxEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.groupPenalty +
+            a.maxPersonal -
+            (b.maxEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.groupPenalty +
+              b.maxPersonal) ||
           a.avgEtaSeconds / this.config.tauSeconds +
-            a.closingPenalty -
-            (b.avgEtaSeconds / this.config.tauSeconds + b.closingPenalty) ||
+            a.closingPenalty +
+            a.groupPenalty +
+            a.averagePersonal -
+            (b.avgEtaSeconds / this.config.tauSeconds +
+              b.closingPenalty +
+              b.groupPenalty +
+              b.averagePersonal) ||
           a.canonicalCandidateKey.localeCompare(b.canonicalCandidateKey),
       );
     } else {

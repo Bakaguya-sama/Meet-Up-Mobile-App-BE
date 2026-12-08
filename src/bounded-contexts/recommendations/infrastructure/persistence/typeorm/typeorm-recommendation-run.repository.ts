@@ -1,3 +1,5 @@
+import { preferenceTransaction } from '../../../../../infrastructure/database/typeorm/preference-transaction';
+import { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type FindOptionsWhere, QueryFailedError } from 'typeorm';
 import type { RecommendationRunStore } from '../../../application/ports/recommendation-run-store.port';
@@ -20,6 +22,10 @@ import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox
 export class TypeOrmRecommendationRunRepository implements RecommendationRunStore {
   constructor(private readonly dataSource: DataSource) {}
 
+  private get manager() {
+    return preferenceTransaction.getStore() ?? this.dataSource.manager;
+  }
+
   findByRequest(meetupId: string, requestId: string) {
     return this.findOne({ meetupId, requestId });
   }
@@ -30,10 +36,10 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
 
   async create(run: RecommendationRun): Promise<RecommendationRunResult> {
     try {
-      await this.dataSource.getRepository(RecommendationRunEntity).insert(run);
+      await this.manager.getRepository(RecommendationRunEntity).insert(run);
       return { ...run, candidates: [], memberFeatures: [], places: [] };
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (!preferenceTransaction.getStore() && isUniqueViolation(error)) {
         const existing = await this.findByRequest(run.meetupId, run.requestId);
         if (existing) return existing;
       }
@@ -46,7 +52,9 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
     completion: RecommendationCompletion,
     completedAt: Date,
   ): Promise<RecommendationRunResult> {
-    return this.dataSource.transaction(async (manager) => {
+    const complete = async (
+      manager: EntityManager,
+    ): Promise<RecommendationRunResult> => {
       const run = await manager.findOne(RecommendationRunEntity, {
         where: { id: runId },
         lock: { mode: 'pessimistic_write' },
@@ -78,7 +86,17 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
       if (completion.places.length) {
         await manager.insert(RecommendationPlaceEntity, completion.places);
       }
+      if (completion.searchRadius && run.roundPreferenceSnapshot) {
+        run.roundPreferenceSnapshot = {
+          ...run.roundPreferenceSnapshot,
+          searchRadius: completion.searchRadius,
+        };
+      }
       await manager.update(RecommendationRunEntity, runId, {
+        ...(completion.searchRadius &&
+          run.roundPreferenceSnapshot && {
+            roundPreferenceSnapshot: run.roundPreferenceSnapshot,
+          }),
         status: 'COMPLETED',
         completedAt,
         effectiveK: completion.effectiveK,
@@ -123,11 +141,15 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
         memberFeatures: completion.memberFeatures.map(cloneMemberFeature),
         places: completion.places.map(clonePlace),
       };
-    });
+    };
+    const existing = preferenceTransaction.getStore();
+    return existing
+      ? complete(existing)
+      : this.dataSource.transaction(complete);
   }
 
   async fail(runId: string, failureCode: string, completedAt: Date) {
-    const result = await this.dataSource
+    const result = await this.manager
       .getRepository(RecommendationRunEntity)
       .createQueryBuilder()
       .update()
@@ -143,7 +165,7 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
   }
 
   private async findOne(where: FindOptionsWhere<RecommendationRunEntity>) {
-    const row = await this.dataSource
+    const row = await this.manager
       .getRepository(RecommendationRunEntity)
       .findOne({
         where,
@@ -183,6 +205,9 @@ function toDomain(row: RecommendationRunEntity): RecommendationRun {
     featureSchemaVersion: row.featureSchemaVersion,
     providerMappingVersion: row.providerMappingVersion,
     providerRequestOptionsVersion: row.providerRequestOptionsVersion,
+    preferenceFingerprint: row.preferenceFingerprint,
+    preferenceRound: row.preferenceRound,
+    roundPreferenceSnapshot: row.roundPreferenceSnapshot,
     openingFilter: row.openingFilter,
     openingEvaluatorVersion: row.openingEvaluatorVersion,
     routingPreferenceRequested: row.routingPreferenceRequested,
@@ -193,6 +218,8 @@ function toDomain(row: RecommendationRunEntity): RecommendationRun {
     closingPolicyVersion: row.closingPolicyVersion,
     requestedAt: new Date(row.requestedAt),
     scheduledAtSnapshot: new Date(row.scheduledAtSnapshot),
+    scheduleRevisionSnapshot: row.scheduleRevisionSnapshot,
+    collectionCycleSnapshot: row.collectionCycleSnapshot,
     createdAt: new Date(row.createdAt),
     completedAt: row.completedAt ? new Date(row.completedAt) : null,
     effectiveK: row.effectiveK,
@@ -213,6 +240,9 @@ function cloneCandidate(candidate: RecommendationCandidateSnapshot) {
     providerTypes: [...candidate.providerTypes],
     sourceCategories: [...candidate.sourceCategories],
     sourcePages: [...candidate.sourcePages],
+    taxonomyEvidence: candidate.taxonomyEvidence
+      ? structuredClone(candidate.taxonomyEvidence)
+      : null,
     normalizedTags: [...candidate.normalizedTags],
     createdAt: new Date(candidate.createdAt),
     openingEvidence: candidate.openingEvidence

@@ -1,3 +1,6 @@
+import type { TravelMode } from '../ports/route-matrix.port';
+import { recommendationPreferenceFingerprint } from '../../../meetups/application/public/meetup-preference-reader';
+import { calculateAverageSearchCenter } from '../../domain/group-search-center';
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { MeetupCandidateSearchPort } from '../ports/meetup-candidate-search.port';
 import type { MeetupLocationPort } from '../ports/meetup-location.port';
@@ -6,9 +9,10 @@ import type { MeetupPreferencePort } from '../ports/meetup-preference.port';
 export interface RecommendationMemberContext {
   participantId: string;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
   latitude: number;
   longitude: number;
-  travelMode: 'TWO_WHEELER';
+  travelMode: TravelMode;
   preferences: Array<{
     tagCode: string;
     level: 'high' | 'normal' | 'avoid';
@@ -21,6 +25,12 @@ export interface RecommendationContext {
   requestedAt: string;
   scheduledAt: string;
   members: RecommendationMemberContext[];
+  acceptedMemberCount?: number;
+  dispersion?: 'within_1km' | 'within_5km' | 'over_5km';
+  preferenceFingerprint?: string;
+  roundPreferenceSnapshot?: NonNullable<
+    import('../../domain/recommendation-run').RecommendationRun['roundPreferenceSnapshot']
+  >['preferences'];
   searchCenter: { latitude: number; longitude: number };
 }
 
@@ -39,29 +49,73 @@ export class RecommendationContextBuilder {
     this.now = typeof preferencesOrNow === 'function' ? preferencesOrNow : now;
   }
 
+  async prepareLocations(actorId: string, meetupId: string) {
+    const meetup = await this.meetups.getCandidateSearchContext(
+      actorId.toLowerCase(),
+      meetupId.toLowerCase(),
+    );
+    const members = uniqueMembers(meetup.acceptedMembers);
+    return {
+      memberKey: memberKey(members),
+      values: await this.locations.getActiveLocations(
+        meetupId,
+        actorId.toLowerCase(),
+        members.map((member) => member.userId),
+      ),
+    };
+  }
+
   async build(
     actorId: string,
     meetupId: string,
+    prepared?: Awaited<
+      ReturnType<RecommendationContextBuilder['prepareLocations']>
+    >,
+    centerPolicy: 'medoid' | 'average' = 'medoid',
   ): Promise<RecommendationContext> {
     const meetup = await this.meetups.getCandidateSearchContext(
       actorId.toLowerCase(),
       meetupId.toLowerCase(),
     );
     const acceptedMembers = uniqueMembers(meetup.acceptedMembers);
-    const locations = await this.locations.getActiveLocations(
-      meetup.meetupId,
-      actorId.toLowerCase(),
-      acceptedMembers.map((member) => member.userId),
-    );
+    if (prepared && prepared.memberKey !== memberKey(acceptedMembers)) {
+      throw new RecommendationError(
+        'RECOMMENDATION_STALE_CONTEXT',
+        'Membership changed while starting the run; retry',
+      );
+    }
+    const locations =
+      prepared?.values ??
+      (await this.locations.getActiveLocations(
+        meetup.meetupId,
+        actorId.toLowerCase(),
+        acceptedMembers.map((member) => member.userId),
+      ));
     const effectivePreferences = this.preferences
       ? await this.preferences.getEffectivePreferences(meetup.meetupId)
       : [];
+    if (this.preferences) {
+      const expected = acceptedMembers
+        .map((member) => member.participantId)
+        .sort();
+      const actual = effectivePreferences
+        .map((member) => member.participantId.toLowerCase())
+        .sort();
+      if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+        throw new RecommendationError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Meetup membership changed; retry recommendation',
+        );
+      }
+    }
     const preferencesByParticipant = new Map(
       effectivePreferences.map((value) => [
         value.participantId.toLowerCase(),
         {
           tags: value.tags.map((tag) => ({ ...tag })),
           budgetVnd: value.budgetVnd,
+          maxTravelSeconds: value.maxTravelSeconds,
+          travelMode: value.travelMode,
         },
       ]),
     );
@@ -79,11 +133,15 @@ export class RecommendationContextBuilder {
                 participantId: member.participantId,
                 latitude: location.latitude,
                 longitude: location.longitude,
-                // Q20 has no persisted/member API source yet; do not infer it.
-                travelMode: 'TWO_WHEELER' as const,
+                travelMode:
+                  preferencesByParticipant.get(member.participantId)
+                    ?.travelMode ?? 'TWO_WHEELER',
                 preferences:
                   preferencesByParticipant.get(member.participantId)?.tags ??
                   [],
+                maxTravelSeconds: preferencesByParticipant.get(
+                  member.participantId,
+                )?.maxTravelSeconds,
                 budgetVnd:
                   preferencesByParticipant.get(member.participantId)
                     ?.budgetVnd ?? null,
@@ -100,6 +158,12 @@ export class RecommendationContextBuilder {
     }
     const requestedAt = this.now();
     const scheduledAt = meetup.scheduledAt;
+    if (!scheduledAt) {
+      throw new RecommendationError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time before searching for places',
+      );
+    }
     if (
       !Number.isFinite(requestedAt.getTime()) ||
       !Number.isFinite(scheduledAt.getTime())
@@ -109,14 +173,48 @@ export class RecommendationContextBuilder {
         'Meetup temporal context is invalid',
       );
     }
+    const searchCenter =
+      centerPolicy === 'average'
+        ? calculateAverageSearchCenter(members)
+        : medoid(members);
+    const farthestKm =
+      Math.max(...members.map((member) => haversine(member, searchCenter))) /
+      1000;
     return {
       meetupId: meetup.meetupId,
+      acceptedMemberCount: acceptedMembers.length,
+      dispersion:
+        farthestKm <= 1
+          ? 'within_1km'
+          : farthestKm <= 5
+            ? 'within_5km'
+            : 'over_5km',
       requestedAt: requestedAt.toISOString(),
       scheduledAt: scheduledAt.toISOString(),
       members,
-      searchCenter: medoid(members),
+      roundPreferenceSnapshot: effectivePreferences.map(
+        ({ participantId, tags, maxTravelSeconds, travelMode }) => ({
+          participantId,
+          tags,
+          maxTravelSeconds,
+          declaredTravelMode: travelMode ?? null,
+          effectiveTravelMode: travelMode ?? 'TWO_WHEELER',
+        }),
+      ),
+      preferenceFingerprint: this.preferences
+        ? recommendationPreferenceFingerprint(effectivePreferences)
+        : undefined,
+      searchCenter,
     };
   }
+}
+
+function memberKey(members: Array<{ participantId: string; userId: string }>) {
+  return JSON.stringify(
+    members
+      .map(({ participantId, userId }) => [participantId, userId])
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  );
 }
 
 function uniqueMembers(

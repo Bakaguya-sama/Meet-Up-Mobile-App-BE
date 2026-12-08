@@ -59,14 +59,36 @@ export function presentForViewer(
           ? structuredClone(place.closingEvidence)
           : null,
         explanation: publicExplanation(place.explanation),
+        ...(place.weatherEvidence?.availability === 'AVAILABLE' &&
+          place.weatherEvidence.rainWarning &&
+          place.weatherEvidence.forecastWindow && {
+            weatherWarning: {
+              code: place.weatherEvidence.rainWarning,
+              forecastWindow: { ...place.weatherEvidence.forecastWindow },
+            },
+          }),
       };
     });
 
-  const { candidates, memberFeatures, places, ...metadata } = run;
+  const {
+    candidates,
+    memberFeatures,
+    places,
+    preferenceFingerprint,
+    roundPreferenceSnapshot,
+    ...metadata
+  } = run;
+  void preferenceFingerprint;
   void candidates;
   void memberFeatures;
   void places;
-  return { ...metadata, contextStatus, results };
+  const searchRadius = roundPreferenceSnapshot?.searchRadius;
+  return {
+    ...metadata,
+    contextStatus,
+    results,
+    ...(searchRadius && { searchRadius: { ...searchRadius } }),
+  };
 }
 
 /** Legacy internal call sites use requester presentation only until migrated. */

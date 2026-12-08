@@ -4,6 +4,8 @@ import { DataSource } from 'typeorm';
 import { RedisService } from '../src/infrastructure/redis/redis.service';
 import { RedisNearbyPairState } from '../src/bounded-contexts/nearby/infrastructure/redis-nearby-pair-state';
 import { TypeOrmNearbyOutbox } from '../src/bounded-contexts/nearby/infrastructure/typeorm-nearby-outbox';
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { CreateOutboxEventsTable1760000006000 } from '../src/infrastructure/database/migrations/1760000006000-create-outbox-events-table';
 import { OutboxEventTypeOrmEntity } from '../src/infrastructure/outbox/persistence/outbox-event.typeorm-entity';
 import { RedisAiExplanationCache } from '../src/bounded-contexts/recommendations/infrastructure/adapters/redis-ai-explanation-cache';
@@ -63,6 +65,8 @@ describe('Step 6 PostgreSQL + Redis integration', () => {
         CreatePrivacySettingsTable1760000004000,
         AddFriendLiveLocationEnabled1792300000000,
         CreateOutboxEventsTable1760000006000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
       ],
       synchronize: false,
     }).initialize();

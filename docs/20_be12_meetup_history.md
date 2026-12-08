@@ -1,5 +1,7 @@
 # BE-12 meetup history
 
+**Mở rộng đã lập kế hoạch.** Lịch sử là điểm vào album Khoảnh khắc. Query album kiểm tra quyền riêng theo meetup. Bài, tệp và tương tác lưu trong module Khoảnh khắc. Contract lịch sử bên dưới mô tả BE-12 hiện tại. [Mốc album riêng và exit gate](13_implementation_plan.md#97-album-khoảnh-khắc-riêng-theo-meetup)
+
 ## API
 
 `GET /api/v1/meetups/history?offset=0&limit=20` trả danh sách meetup ở trạng thái `finished` mà người gọi từng tham gia với trạng thái `accepted`. `offset` và `limit` dùng cùng giới hạn như `GET /meetups`.

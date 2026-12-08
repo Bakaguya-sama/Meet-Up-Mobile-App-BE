@@ -11,12 +11,22 @@ describe('RecommendationObservabilityService', () => {
         latitude: 10.7,
         nested: { longitude: 106.7, rawAiPayload: { text: 'secret' } },
         memberFeature: { matchedTags: ['private'] },
+        budgetVnd: 450000,
+        priceRange: { lowerNanos: 'private-price' },
+        maxTravelSeconds: 900,
+        participantId: 'private-participant',
+        providerPayload: { places: ['raw-place'] },
       }),
     ).toEqual({
       token: '[REDACTED]',
       latitude: '[REDACTED]',
       nested: { longitude: '[REDACTED]', rawAiPayload: '[REDACTED]' },
       memberFeature: '[REDACTED]',
+      budgetVnd: '[REDACTED]',
+      priceRange: '[REDACTED]',
+      maxTravelSeconds: '[REDACTED]',
+      participantId: '[REDACTED]',
+      providerPayload: '[REDACTED]',
     });
   });
 

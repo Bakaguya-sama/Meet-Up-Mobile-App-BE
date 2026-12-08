@@ -1,3 +1,4 @@
+import { RecommendationRoundService } from '../src/bounded-contexts/recommendations/application/services/recommendation-round.service';
 import { Test } from '@nestjs/testing';
 import {
   type ExecutionContext,
@@ -34,6 +35,7 @@ describe('BE-13 candidate-only HTTP contract', () => {
     const fixture = await Test.createTestingModule({
       controllers: [RecommendationsController],
       providers: [
+        { provide: RecommendationRoundService, useValue: {} },
         { provide: FindPlaceCandidatesUseCase, useValue: findCandidates },
         { provide: CreateRecommendationRunUseCase, useValue: createRun },
         { provide: GetRecommendationRunUseCase, useValue: getRun },

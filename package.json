@@ -25,9 +25,11 @@
     "test:cov": "npm run test -- --coverage",
     "test:debug": "node --experimental-vm-modules --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/jest/bin/jest.js --runInBand",
     "test:e2e": "npm run test -- --config ./test/jest-e2e.json",
+    "test:meetup:random": "ts-node -r tsconfig-paths/register test/support/random-meetup.ts",
     "test:integration": "npm run test -- --config ./test/jest-integration.json --runInBand",
     "recommendation:offline-evaluate": "ts-node -r tsconfig-paths/register src/scripts/recommendation-offline-evaluate.ts",
-    "places:collect-hcmc": "ts-node -r tsconfig-paths/register src/scripts/collect-hcmc-places.ts"
+    "places:collect-hcmc": "ts-node -r tsconfig-paths/register src/scripts/collect-hcmc-places.ts",
+    "places:collect-google": "ts-node -r tsconfig-paths/register src/scripts/collect-google-places.ts"
   },
   "engines": {
     "node": ">=22"

@@ -1,3 +1,4 @@
+import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
 import type {
   PreferenceLevel,
   PreferenceSource,
@@ -15,6 +16,8 @@ export interface ResolvedParticipantPreference {
   participantId: string;
   userId: string;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   hasExplicitMeetupPreference: boolean;
   tags: ResolvedTagPreference[];
 }
@@ -30,3 +33,5 @@ export abstract class MeetupPreferenceReader {
     meetupId: string,
   ): Promise<ResolvedParticipantPreference[]>;
 }
+
+export { recommendationPreferenceFingerprint } from '../services/recommendation-preference-fingerprint';

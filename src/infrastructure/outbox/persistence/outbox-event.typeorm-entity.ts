@@ -43,6 +43,13 @@ export class OutboxEventTypeOrmEntity {
   @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true })
   deliveredAt!: Date | null;
 
+  @Column({
+    name: 'deliver_after',
+    type: 'timestamptz',
+    default: () => 'now()',
+  })
+  deliverAfter!: Date;
+
   @Column({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 }

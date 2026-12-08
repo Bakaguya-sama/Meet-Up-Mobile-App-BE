@@ -14,7 +14,9 @@ export class PreviewMeetupInviteLinkUseCase {
       new Date(),
     );
     if (!preview) throw inviteLinkNotFound();
-    return preview;
+    return preview.scheduledAt === null
+      ? { ...preview, scheduleStatus: 'PENDING' as const }
+      : preview;
   }
 }
 

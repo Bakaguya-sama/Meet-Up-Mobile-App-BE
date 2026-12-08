@@ -24,12 +24,20 @@ export class InMemoryMeetupStore implements MeetupStorePort {
   }
   async updateLocked(
     id: string,
-    change: (meetup: Meetup) => void | Promise<void>,
+    change: Parameters<MeetupStorePort['updateLocked']>[1],
   ) {
     const state = this.rows.get(id);
     if (!state) throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
     const meetup = Meetup.reconstitute(state);
-    await change(meetup);
+    await change(meetup, {
+      findCollectionStart: async () => null,
+      findLatest: async () => null,
+      replaceLatest: async () => {
+        throw new Error(
+          'Confirmation receipts are not supported by this fixture',
+        );
+      },
+    });
     await this.persist(meetup);
     return meetup.snapshot();
   }

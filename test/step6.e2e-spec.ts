@@ -44,6 +44,8 @@ import { CreateAuthTables1760000001000 } from '../src/infrastructure/database/mi
 import { CreateFriendshipsTable1760000003000 } from '../src/infrastructure/database/migrations/1760000003000-create-friendships-table';
 import { CreatePrivacySettingsTable1760000004000 } from '../src/infrastructure/database/migrations/1760000004000-create-privacy-settings-table';
 import { AddFriendLiveLocationEnabled1792300000000 } from '../src/infrastructure/database/migrations/1792300000000-add-friend-live-location-enabled';
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { CreateOutboxEventsTable1760000006000 } from '../src/infrastructure/database/migrations/1760000006000-create-outbox-events-table';
 import { AccessTokenGuard } from '../src/presentation/http/guards/access-token.guard';
 import { RolesGuard } from '../src/presentation/http/guards/roles.guard';
@@ -90,6 +92,8 @@ describe('Step 6 nearby HTTP flow over PostgreSQL + Redis', () => {
         CreatePrivacySettingsTable1760000004000,
         AddFriendLiveLocationEnabled1792300000000,
         CreateOutboxEventsTable1760000006000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
       ],
     }).initialize();
     await db.runMigrations();

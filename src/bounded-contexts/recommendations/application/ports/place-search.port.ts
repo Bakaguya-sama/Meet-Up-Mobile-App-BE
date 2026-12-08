@@ -1,9 +1,14 @@
+import type { PlaceAmenities } from '../../domain/place-amenities';
+import type { PlacePriceRange } from '../../domain/place-price-range';
+import type { ProviderAccounting } from '../services/provider-accounting';
 import type { NormalizedOpeningHours } from '../../domain/opening-hours';
 export type {
   NormalizedOpeningHours,
   NormalizedOpeningPeriod,
   NormalizedOpeningPoint,
 } from '../../domain/opening-hours';
+
+export const PLACE_PRICE_RANGE_REQUEST_VERSION = 'price-all-v2';
 
 export const PLACE_SEARCH = Symbol('PLACE_SEARCH');
 export const PLACE_SEARCH_REQUEST_OPTIONS_VERSION =
@@ -17,6 +22,9 @@ export interface PlaceCandidate {
   providerPlaceId: string;
   name: string;
   categories: string[];
+  primaryType?: string;
+  priceRange?: PlacePriceRange | null;
+  amenities?: PlaceAmenities;
   latitude: number;
   longitude: number;
   formattedAddress?: string;
@@ -40,6 +48,9 @@ export interface PlaceSearchInput {
   openNow?: boolean;
   includeScheduledOpeningFields?: boolean;
   pageToken?: string;
+  includePrimaryType?: boolean;
+  includePriceRange?: boolean;
+  amenityProfile?: 'groups' | 'parking';
 }
 
 export interface PlaceSearchPage {
@@ -48,6 +59,12 @@ export interface PlaceSearchPage {
 }
 
 export interface PlaceSearchPort {
-  search(input: PlaceSearchInput): Promise<PlaceCandidate[]>;
-  searchPage(input: PlaceSearchInput): Promise<PlaceSearchPage>;
+  search(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceCandidate[]>;
+  searchPage(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceSearchPage>;
 }

@@ -2,7 +2,7 @@ export const MEETUP_INVITE_LINK_STORE = Symbol('MEETUP_INVITE_LINK_STORE');
 
 export interface MeetupInviteLinkPreview {
   title: string;
-  scheduledAt: Date;
+  scheduledAt: Date | null;
   expiresAt: Date;
 }
 

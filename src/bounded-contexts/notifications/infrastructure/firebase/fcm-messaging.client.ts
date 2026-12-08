@@ -13,7 +13,7 @@ export type FcmNotificationMessage = {
 };
 
 export interface FcmMessagingClientPort {
-  send(message: FcmNotificationMessage): Promise<void>;
+  send(message: FcmNotificationMessage): Promise<void | 'disabled'>;
 }
 
 @Injectable()
@@ -43,8 +43,8 @@ export class FcmMessagingClient implements FcmMessagingClientPort {
     this.messaging = getMessaging(app);
   }
 
-  async send(message: FcmNotificationMessage): Promise<void> {
-    if (!this.messaging) return;
+  async send(message: FcmNotificationMessage): Promise<void | 'disabled'> {
+    if (!this.messaging) return 'disabled';
     await this.messaging.send({
       token: message.token,
       notification: { title: message.title, body: message.body },

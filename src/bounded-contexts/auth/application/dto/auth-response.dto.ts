@@ -20,6 +20,8 @@ export interface ActivityTagDto {
   code: string;
   displayName: string;
   isActive: boolean;
+  parentActivityTagId?: number;
+  aliases?: string[];
 }
 
 export interface UserProfileDto {

@@ -36,6 +36,13 @@
 | PB-26 | Kết quả recommendation theo người xem | Core | 8 | Mọi participant thấy ETA; chỉ actor thấy preference/utility của mình; xem lại cùng run sau vote | PB-13, PB-14 |
 | PB-27 | Liên kết mời meetup có hạn và thu hồi | Planned | 8 | Token entropy cao, chỉ lưu hash; preview tối thiểu; accept idempotent và đúng deadline/state | PB-09, PB-10 |
 | PB-28 | QR kết bạn hybrid | Planned | 8 | QR hồ sơ ổn định và QR token Redis TTL đều đi qua luật friendship; không nhúng PII | PB-03, PB-04 |
+| PB-29 | Hẹn một giờ hoặc bình chọn giờ rảnh | Planned sau cải tiến engine | Chưa ước lượng | Luồng một giờ tương thích. Thành viên đã vào qua link có thể chọn nhiều giờ trước hạn. Host chốt một giờ và chủ động tìm địa điểm | PB-09, PB-10, PB-27, [Mục 8–9 roadmap](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine) |
+| PB-30 | Đổi giờ hẹn và cập nhật gợi ý theo yêu cầu | Planned sau cải tiến engine | Chưa ước lượng | Giờ mới lưu ngay. Lượt cũ hết hiệu lực. Chỉ nút **Cập nhật gợi ý** tạo lượt mới, giữ sở thích và mở vòng vote quán mới | PB-14, PB-29 |
+| PB-31 | Push lịch và nhắc trước buổi gặp | Planned sau cải tiến engine | Chưa ước lượng | Push mở chi tiết. Một job nhắc theo phiên bản lịch. Bỏ job cũ, meetup đã hủy/kết thúc và người đã rời | PB-15, PB-30 |
+| PB-32 | Báo không tham gia sau khi chốt quán | Planned sau cải tiến engine | Chưa ước lượng | Host thấy số người mới. Dừng quyền vị trí theo meetup và nhắc lịch của người rời. Giữ địa điểm cuối | PB-11, PB-14, PB-31 |
+| PB-33 | Album Khoảnh khắc riêng | Planned sau cải tiến engine | Chưa ước lượng | Bài chữ/nhiều ảnh. Tác giả xóa bài. Thành viên có quyền mở album từ lịch sử | PB-17, PB-32 |
+| PB-34 | Newsfeed và tương tác Khoảnh khắc | Planned sau cải tiến engine | Chưa ước lượng | Quyền theo bài, mở rộng tới bạn của tác giả, thích/bình luận/chia sẻ link, kiểm quyền cả media | PB-03, PB-33 |
+| PB-35 | Video trong Khoảnh khắc | Planned sau cải tiến engine | Chưa ước lượng | Nhiều tệp ảnh/video, trạng thái xử lý và thử lại, kiểm quyền phát và dọn tệp | PB-34 |
 
 ## Sprint đề xuất 12 tuần
 

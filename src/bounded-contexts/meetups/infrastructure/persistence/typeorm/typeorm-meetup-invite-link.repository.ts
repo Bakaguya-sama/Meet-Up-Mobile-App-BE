@@ -83,7 +83,11 @@ export class TypeOrmMeetupInviteLinkRepository implements MeetupInviteLinkStoreP
       .andWhere('meetup.status IN (:...statuses)', {
         statuses: ['inviting', 'choosing'],
       })
-      .getRawOne<{ title: string; scheduledAt: Date; expiresAt: Date }>();
+      .getRawOne<{
+        title: string;
+        scheduledAt: Date | null;
+        expiresAt: Date;
+      }>();
     return row ?? null;
   }
 

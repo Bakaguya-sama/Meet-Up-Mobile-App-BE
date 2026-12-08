@@ -1,13 +1,15 @@
 import {
   Injectable,
+  Logger,
   OnApplicationBootstrap,
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
-import { DataSource } from 'typeorm';
+import { DataSource, LessThanOrEqual } from 'typeorm';
 import { isIntegrationEvent } from '../../shared-kernel/application/integration-event.contract';
+import { PushDeliveryInProgressError } from '../../bounded-contexts/notifications/application/ports/push-notification.port';
 import { OutboxDispatcher } from './outbox-dispatcher.service';
 import { OutboxEventTypeOrmEntity } from './persistence/outbox-event.typeorm-entity';
 
@@ -19,6 +21,7 @@ const MAX_ATTEMPTS = 5;
 export class OutboxWorkerService
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
+  private readonly logger = new Logger(OutboxWorkerService.name);
   private readonly connection: Redis;
   private readonly queue: Queue<{ eventId: string }>;
   private readonly worker: Worker<{ eventId: string }>;
@@ -37,8 +40,14 @@ export class OutboxWorkerService
     this.queue = new Queue(OUTBOX_QUEUE, { connection: this.connection });
     this.worker = new Worker(
       OUTBOX_QUEUE,
-      async (job) => this.deliver(job.data.eventId, job.attemptsMade + 1),
+      async (job) => this.deliver(job.data.eventId),
       { connection: this.connection },
+    );
+    this.worker.on('error', () =>
+      this.logger.warn('Outbox worker unavailable'),
+    );
+    this.connection.on('error', () =>
+      this.logger.warn('Outbox Redis unavailable'),
     );
   }
 
@@ -46,7 +55,9 @@ export class OutboxWorkerService
     await this.enqueuePending();
     this.ready = true;
     this.pollTimer = setInterval(() => {
-      void this.enqueuePending();
+      void this.enqueuePending().catch(() =>
+        this.logger.warn('Outbox polling failed'),
+      );
     }, POLL_INTERVAL_MS);
   }
 
@@ -68,7 +79,7 @@ export class OutboxWorkerService
     const events = await this.dataSource
       .getRepository(OutboxEventTypeOrmEntity)
       .find({
-        where: { status: 'pending' },
+        where: { status: 'pending', deliverAfter: LessThanOrEqual(new Date()) },
         order: { createdAt: 'ASC' },
         take: 100,
       });
@@ -90,39 +101,63 @@ export class OutboxWorkerService
     );
   }
 
-  private async deliver(eventId: string, attemptNumber: number): Promise<void> {
+  private async deliver(eventId: string): Promise<void> {
     const repository = this.dataSource.getRepository(OutboxEventTypeOrmEntity);
     const event = await repository.findOneBy({ id: eventId });
-    if (!event || event.status === 'delivered') {
+    if (
+      !event ||
+      event.status !== 'pending' ||
+      (event.deliverAfter && event.deliverAfter > new Date())
+    ) {
       return;
     }
+    const attemptNumber = event.attemptCount + 1;
     if (!isIntegrationEvent(event.payload)) {
-      await repository.update(eventId, {
-        status: 'failed',
-        attemptCount: attemptNumber,
-        lastError: 'Event schema is invalid',
-      });
+      await repository.update(
+        { id: eventId, status: 'pending' },
+        {
+          status: 'failed',
+          attemptCount: attemptNumber,
+          lastError: 'Event schema is invalid',
+        },
+      );
       return;
     }
 
     try {
-      await this.dispatcher.dispatch(
+      const skippedReason = await this.dispatcher.dispatch(
         event.payload,
         event.destination,
         event.recipientIds,
       );
-      await repository.update(eventId, {
-        status: 'delivered',
-        attemptCount: attemptNumber,
-        deliveredAt: new Date(),
-        lastError: null,
-      });
+      await repository.update(
+        { id: eventId, status: 'pending' },
+        {
+          status: 'delivered',
+          attemptCount: attemptNumber,
+          deliveredAt: new Date(),
+          lastError: skippedReason ?? null,
+        },
+      );
     } catch (error) {
-      await repository.update(eventId, {
-        status: attemptNumber >= MAX_ATTEMPTS ? 'failed' : 'pending',
-        attemptCount: attemptNumber,
-        lastError: sanitizeError(error),
-      });
+      if (error instanceof PushDeliveryInProgressError) {
+        await repository.update(
+          { id: eventId, status: 'pending' },
+          {
+            deliverAfter: new Date(Date.now() + POLL_INTERVAL_MS),
+            lastError: 'Waiting for an existing device claim',
+          },
+        );
+        return;
+      }
+      await repository.update(
+        { id: eventId, status: 'pending' },
+        {
+          status: attemptNumber >= MAX_ATTEMPTS ? 'failed' : 'pending',
+          attemptCount: attemptNumber,
+          lastError: sanitizeError(error),
+        },
+      );
       if (attemptNumber >= MAX_ATTEMPTS) {
         return;
       }

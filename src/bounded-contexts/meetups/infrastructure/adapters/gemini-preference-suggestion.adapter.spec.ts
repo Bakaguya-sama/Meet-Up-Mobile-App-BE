@@ -18,15 +18,15 @@ const output = {
   preferences: [],
   budget: { action: 'keep', amountVnd: null, evidence: '' },
   clarification: 'activity',
-  transcript: null,
+  transcript: null as string | null,
 };
-const response = () =>
+const response = (value = output) =>
   new Response(
     JSON.stringify({
       candidates: [
         {
           finishReason: 'STOP',
-          content: { parts: [{ text: JSON.stringify(output) }] },
+          content: { parts: [{ text: JSON.stringify(value) }] },
         },
       ],
     }),
@@ -41,6 +41,49 @@ describe('Gemini preference provider resilience', () => {
   afterEach(() => {
     request.mockRestore();
   });
+  it('ignores an echoed transcript for text while retaining the audio transcript', async () => {
+    const echo = { ...output, transcript: 'cà phê' };
+    request
+      .mockResolvedValueOnce(response(echo))
+      .mockResolvedValueOnce(response(echo));
+    const adapter = new GeminiPreferenceSuggestionAdapter('test-key', 'model');
+    await expect(adapter.suggest(input)).resolves.toEqual(output);
+    await expect(
+      adapter.suggest({
+        ...input,
+        message: undefined,
+        audio: { mimeType: 'audio/wav', data: 'YQ==' },
+      }),
+    ).resolves.toEqual(echo);
+  });
+  it('uses the active hierarchical catalog and keeps the extraction schema', async () => {
+    const tag = {
+      id: 20,
+      code: 'food_noodles',
+      displayName: 'Quán mì',
+      parentActivityTagId: 1,
+      aliases: ['mì'],
+    };
+    request.mockResolvedValueOnce(response()).mockResolvedValueOnce(response());
+    const adapter = new GeminiPreferenceSuggestionAdapter('test-key', 'model');
+    await adapter.suggest(input);
+    await adapter.suggest({ ...input, tags: [tag] });
+    const [legacy, pilot] = request.mock.calls.map(([, options]) =>
+      JSON.parse(String(options?.body)),
+    );
+    expect(pilot.generationConfig.responseSchema).toEqual(
+      legacy.generationConfig.responseSchema,
+    );
+    const payload = JSON.parse(pilot.contents[0].parts[0].text);
+    expect(payload.catalog).toEqual([tag]);
+    expect(pilot.systemInstruction.parts[0].text).toContain(
+      'không tự thêm cha',
+    );
+    expect(legacy.systemInstruction.parts[0].text).not.toContain(
+      'không tự thêm cha',
+    );
+  });
+
   it('retries one transient response under a shared deadline', async () => {
     request
       .mockResolvedValueOnce(

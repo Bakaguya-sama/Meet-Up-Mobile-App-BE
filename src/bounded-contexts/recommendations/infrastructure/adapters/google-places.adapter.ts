@@ -1,3 +1,9 @@
+import {
+  ProviderBudgetExceeded,
+  type ProviderAccounting,
+} from '../../application/services/provider-accounting';
+import { parseGooglePlacePriceRange } from './google-place-price-range';
+import { providerHttpAttempt } from './provider-http-attempt';
 import { Injectable } from '@nestjs/common';
 import type {
   NormalizedOpeningHours,
@@ -9,6 +15,11 @@ import type {
 } from '../../application/ports/place-search.port';
 import { PLACE_SEARCH_REQUEST_OPTIONS_VERSION } from '../../application/ports/place-search.port';
 import { RecommendationError } from '../../domain/recommendation.error';
+
+import {
+  PARKING_OPTIONS,
+  type PlaceAmenities,
+} from '../../domain/place-amenities';
 
 const TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 const BASE_FIELD_MASK = [
@@ -40,6 +51,11 @@ interface GooglePlace {
   id?: unknown;
   displayName?: { text?: unknown };
   types?: unknown;
+  primaryType?: unknown;
+  priceRange?: unknown;
+  goodForGroups?: unknown;
+  reservable?: unknown;
+  parkingOptions?: unknown;
   location?: { latitude?: unknown; longitude?: unknown };
   formattedAddress?: unknown;
   rating?: unknown;
@@ -79,82 +95,117 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async search(input: PlaceSearchInput): Promise<PlaceCandidate[]> {
-    return (await this.searchPage(input)).candidates;
+  async search(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceCandidate[]> {
+    return (await this.searchPage(input, accounting)).candidates;
   }
 
-  async searchPage(input: PlaceSearchInput): Promise<PlaceSearchPage> {
+  async searchPage(
+    input: PlaceSearchInput,
+    accounting?: ProviderAccounting,
+  ): Promise<PlaceSearchPage> {
     if (!this.apiKey) {
       throw new RecommendationError(
         'PLACE_SEARCH_UNAVAILABLE',
         'Google Places API is not configured',
       );
     }
-    let lastError: unknown;
+    const maskProfile = input.includeScheduledOpeningFields
+      ? 'places-text-scheduled-opening-mask'
+      : input.openNow
+        ? 'places-text-current-opening-mask'
+        : 'places-text-basic-mask';
+    const typeProfile = input.includePrimaryType
+      ? (`${maskProfile}-primary-type` as const)
+      : maskProfile;
+    const priceProfile = input.includePriceRange
+      ? (`${typeProfile}-price-range` as const)
+      : typeProfile;
+    const profile = input.amenityProfile
+      ? (`${priceProfile}-amenities-${input.amenityProfile}` as const)
+      : priceProfile;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       try {
-        const response = await this.request(this.endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': this.apiKey,
-            'X-Goog-FieldMask': [
-              ...BASE_FIELD_MASK,
-              ...(input.openNow === true
-                ? ['places.currentOpeningHours.openNow']
-                : []),
-              ...(input.includeScheduledOpeningFields
-                ? SCHEDULED_OPENING_FIELD_MASK
-                : []),
-            ].join(','),
+        if (attempt > 1) await accounting?.waitBeforeRetry();
+        const { response, data } = await providerHttpAttempt(
+          accounting,
+          {
+            operation: 'places',
+            profile,
+            elements: 0,
+            retry: attempt > 1,
+            timeoutMs: this.timeoutMs,
           },
-          body: JSON.stringify({
-            textQuery: input.query,
-            includedType: input.includedType ?? input.query,
-            strictTypeFiltering: true,
-            pageSize: 20,
-            ...(input.pageToken ? { pageToken: input.pageToken } : {}),
-            ...(input.openNow === true ? { openNow: true } : {}),
-            locationBias: {
-              circle: {
-                center: {
-                  latitude: input.latitude,
-                  longitude: input.longitude,
-                },
-                radius: input.radiusMeters,
+          (signal) =>
+            this.request(this.endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': this.apiKey,
+                'X-Goog-FieldMask': [
+                  ...BASE_FIELD_MASK,
+                  ...(input.includePriceRange ? ['places.priceRange'] : []),
+                  ...(input.amenityProfile === 'groups'
+                    ? ['places.goodForGroups', 'places.reservable']
+                    : input.amenityProfile === 'parking'
+                      ? ['places.parkingOptions']
+                      : []),
+                  ...(input.includePrimaryType ? ['places.primaryType'] : []),
+                  ...(input.openNow === true
+                    ? ['places.currentOpeningHours.openNow']
+                    : []),
+                  ...(input.includeScheduledOpeningFields
+                    ? SCHEDULED_OPENING_FIELD_MASK
+                    : []),
+                ].join(','),
               },
-            },
-          }),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+              body: JSON.stringify({
+                textQuery: input.query,
+                includedType: input.includedType ?? input.query,
+                strictTypeFiltering: true,
+                pageSize: 20,
+                ...(input.pageToken ? { pageToken: input.pageToken } : {}),
+                ...(input.openNow === true ? { openNow: true } : {}),
+                locationBias: {
+                  circle: {
+                    center: {
+                      latitude: input.latitude,
+                      longitude: input.longitude,
+                    },
+                    radius: input.radiusMeters,
+                  },
+                },
+              }),
+              signal,
+            }),
+          async (response) => {
+            const payload = (await response.json()) as GoogleTextSearchResponse;
+            const retrievedAt = this.now();
+            return {
+              candidates: (payload.places ?? [])
+                .map((place) => toCandidate(place, input, retrievedAt))
+                .filter(
+                  (candidate): candidate is PlaceCandidate =>
+                    candidate !== null,
+                ),
+              ...(typeof payload.nextPageToken === 'string' &&
+              payload.nextPageToken.length > 0
+                ? { nextPageToken: payload.nextPageToken }
+                : {}),
+            };
+          },
+        );
         if (!response.ok) {
           if (response.status < 500 && response.status !== 429) break;
           throw new Error(`Google Places HTTP ${response.status}`);
         }
-        const payload = (await response.json()) as GoogleTextSearchResponse;
-        const retrievedAt = this.now();
-        return {
-          candidates: (payload.places ?? [])
-            .map((place) =>
-              toCandidate(
-                place,
-                input.includeScheduledOpeningFields === true,
-                retrievedAt,
-              ),
-            )
-            .filter(
-              (candidate): candidate is PlaceCandidate => candidate !== null,
-            ),
-          ...(typeof payload.nextPageToken === 'string' &&
-          payload.nextPageToken.length > 0
-            ? { nextPageToken: payload.nextPageToken }
-            : {}),
-        };
+        return data!;
       } catch (error) {
-        lastError = error;
+        if (error instanceof ProviderBudgetExceeded) throw error;
       }
     }
-    void lastError;
     throw new RecommendationError(
       'PLACE_SEARCH_UNAVAILABLE',
       'Google Places could not search for candidate places',
@@ -164,7 +215,7 @@ export class GooglePlacesAdapter implements PlaceSearchPort {
 
 function toCandidate(
   place: GooglePlace,
-  includeScheduledOpeningFields: boolean,
+  input: PlaceSearchInput,
   retrievedAt: Date,
 ): PlaceCandidate | null {
   if (
@@ -200,8 +251,19 @@ function toCandidate(
     ...(typeof place.currentOpeningHours?.openNow === 'boolean'
       ? { openingHours: { openNow: place.currentOpeningHours.openNow } }
       : {}),
-    ...(includeScheduledOpeningFields
+    ...(input.amenityProfile && {
+      amenities: normalizeAmenities(place, input.amenityProfile),
+    }),
+    ...(input.includePriceRange && place.priceRange !== undefined
+      ? {
+          priceRange: parseGooglePlacePriceRange(place.priceRange, retrievedAt),
+        }
+      : {}),
+    ...(input.includeScheduledOpeningFields
       ? scheduledOpeningFields(place, retrievedAt)
+      : {}),
+    ...(typeof place.primaryType === 'string'
+      ? { primaryType: place.primaryType }
       : {}),
     ...(isBusinessStatus(place.businessStatus)
       ? { businessStatus: place.businessStatus }
@@ -365,4 +427,33 @@ function isBusinessStatus(
     typeof value === 'string' &&
     ['OPERATIONAL', 'CLOSED_TEMPORARILY', 'CLOSED_PERMANENTLY'].includes(value)
   );
+}
+
+function normalizeAmenities(
+  place: {
+    goodForGroups?: unknown;
+    reservable?: unknown;
+    parkingOptions?: unknown;
+  },
+  profile: NonNullable<PlaceSearchInput['amenityProfile']>,
+): PlaceAmenities {
+  const amenities: PlaceAmenities =
+    profile === 'groups'
+      ? { groupsRequested: true }
+      : { parkingRequested: true };
+  if (profile === 'groups') {
+    for (const field of ['goodForGroups', 'reservable'] as const) {
+      const value = place[field];
+      if (field in place)
+        amenities[field] = typeof value === 'boolean' ? value : null;
+    }
+  } else if (place.parkingOptions && typeof place.parkingOptions === 'object') {
+    const parking = place.parkingOptions as Record<string, unknown>;
+    for (const field of PARKING_OPTIONS) {
+      const value = parking[field];
+      if (field in parking)
+        amenities[field] = typeof value === 'boolean' ? value : null;
+    }
+  }
+  return amenities;
 }

@@ -24,12 +24,15 @@ Các tài liệu dùng thuật ngữ tiếng Việt khi có thể. Những tên 
 | `13_backend2_roadmap.md` | Roadmap triển khai Backend 2: realtime, recommendation, FCM, AI, nearby và quan sát hệ thống. |
 | `11_backend_integration_handoff.md` | Handoff giữa hai developer backend: owner, contract, outbox, migration và nhật ký phối hợp. |
 | `12_meetup_group_recommendation_engine.md` | Thiết kế kỹ thuật recommendation pipeline, fairness ranking, feedback logging và lộ trình offline learning/LTR. |
-| `13_implementation_plan.md` | Thứ tự triển khai, dependency, exit gate và quyết định đã khóa cho toàn bộ function backend. |
+| `recommendation_e1_report.md` | Fixture, kết quả shadow, độ phủ catalog, ngân sách provider và rollback E1. |
+| `13_implementation_plan.md` | Trình tự, phụ thuộc và exit gate. Mục 8 là roadmap cải tiến recommendation, gồm E3 về tâm nhóm và tự mở rộng bán kính. Mục 9 là gói mở rộng Meetup sau cải tiến engine. |
 | `18_be11_be19_be20_delivery.md` | API, ranh giới context và lưu ý triển khai cho BE-11, BE-19, BE-20. |
 | `19_be10_voting_delivery.md` | Contract vote/finalize theo displayed run, transactional outbox và bằng chứng Bước 4. |
 | `20_be12_meetup_history.md` | API lịch sử meetup, quyền xem và snapshot địa điểm đã chốt theo BE-12. |
 | `21_step6_nearby_admin_ai_delivery.md` | Contract, luồng, Redis keys, privacy, Gemini fallback và bằng chứng triển khai Bước 6. |
-| `22_places_budget_ai_preferences.md` | Dataset OSM TP.HCM, budget từng participant, AI draft text/audio, xác nhận và telemetry privacy-safe. |
+| `22_places_budget_ai_preferences.md` | Dataset OSM và khảo sát mẫu Google Places, budget từng participant, AI draft text/audio, xác nhận và telemetry privacy-safe. |
+| [Tóm tắt mở rộng Meetup](23_meetup_scheduling_summary.md) | Hai cách hẹn giờ, quy tắc cập nhật gợi ý, nhắc lịch, báo bận và chia sẻ khoảnh khắc. |
+| [Thiết kế giao diện mở rộng Meetup](24_meetup_scheduling_fe_design.md) | Màn hình, trạng thái và prototype FE, từ lịch hẹn tới album, newsfeed và video. |
 
 ## Cách dùng nhanh
 
@@ -40,13 +43,15 @@ Các tài liệu dùng thuật ngữ tiếng Việt khi có thể. Những tên 
 
 ## Phạm vi khuyến nghị để làm chắc
 
+Sau cải tiến engine, thứ tự bàn giao là lịch hẹn và bình chọn giờ, push và nhắc lịch, báo bận sau khi chốt địa điểm, album riêng, newsfeed và video. [Mục 9 roadmap](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine) ghi từng bước và exit gate. PB-29 đến PB-35 nằm trong backlog Markdown để nhóm ước lượng. Bản thiết kế giao diện dùng dữ liệu mẫu trước khi bàn giao contract tích hợp.
+
 Phạm vi triển khai gồm Android, một thành phố, di chuyển bằng xe máy/ô tô theo dữ liệu Google Routes, meetup có số thành viên linh hoạt và chia sẻ vị trí bằng một cờ chung trong hồ sơ. Thành viên meetup đã chấp nhận sẽ tự được dùng vị trí hợp lệ khi cờ này bật. Sau phần lõi, nhóm sẽ triển khai: lọc đang mở cửa, địa điểm yêu thích, lịch sử meetup, ETA từng thành viên, dẫn đường, chat nhóm, AI giải thích đề xuất và phát hiện bạn bè ở gần.
 
 Meetup không giới hạn số thành viên ở cấp sản phẩm. Engine v1 không gom cụm hoặc thay ETA thật bằng ước lượng: Route Matrix được chia batch theo cả chiều origin và destination, và run có thể bị từ chối theo giới hạn/cost policy nếu không thể tạo ETA hợp lệ cho mọi thành viên. Công thức xếp hạng có version, baseline và hướng đánh giá được mô tả trong `12_meetup_group_recommendation_engine.md`.
 
 Các quyết định mở rộng đã khóa gồm: địa điểm còn mở nhưng sắp đóng chỉ bị cảnh báo và hạ hạng mềm; mọi participant được thấy ETA nhưng chỉ thấy preference/utility của chính mình; cùng GET recommendation run được dùng trước và sau vote. Link mời meetup dùng token hash bền vững có expiry/revoke. QR kết bạn dùng hybrid giữa public handle ổn định và phiên tạm thời Redis TTL; không lưu ảnh QR và không tự kết bạn khi quét.
 
-Sở thích profile chỉ là giá trị mặc định. Mỗi participant có thể chọn sở thích tạm thời và nhập `budgetVnd` cho meetup. Budget được chuyển vào recommendation context, còn cách dùng nó trong thuật toán thuộc phần triển khai riêng.
+Sở thích profile chỉ là giá trị mặc định. Mỗi participant có thể chọn sở thích tạm thời và nhập `budgetVnd` cho meetup. Budget được chuyển vào recommendation context; ranking hiện chưa dùng budget. Kế hoạch soft signal và exit gates nằm ở Mục 8 của `13_implementation_plan.md`.
 
 AI có thể tạo bản nháp sở thích/ngân sách từ text hoặc audio, hỏi làm rõ và chỉ lưu sau khi người dùng xác nhận. Data địa điểm mẫu khoảng 1.000 nơi dùng OpenStreetMap và có attribution/ODbL trong artifact. `priceLevel`/`priceRange` không được suy ra nếu OSM không có tag tương ứng. Chi tiết contract và cách chạy nằm trong `22_places_budget_ai_preferences.md`.
 # Chat media configuration

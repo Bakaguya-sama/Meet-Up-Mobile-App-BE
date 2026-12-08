@@ -11,8 +11,12 @@ export function memberDraftVersion(
   const member = meetup.participants.find((p) => p.userId === actorId);
   return draftVersion({
     updatedAt: meetup.updatedAt,
+    latestPreferenceConfirmationId:
+      member?.latestPreferenceConfirmationId ?? null,
     status: member?.status,
     budgetVnd: member?.budgetVnd ?? null,
+    maxTravelSeconds: member?.maxTravelSeconds ?? undefined,
+    travelMode: member?.travelMode ?? undefined,
     preferences: [...(member?.preferences ?? [])].sort(
       (a, b) => a.activityTagId - b.activityTagId,
     ),

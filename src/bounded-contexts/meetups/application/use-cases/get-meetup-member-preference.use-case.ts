@@ -37,6 +37,12 @@ export class GetMeetupMemberPreferenceUseCase {
       participantId: participant.id,
       userId: participant.userId,
       budgetVnd: participant.budgetVnd ?? null,
+      ...(participant.travelMode != null
+        ? { travelMode: participant.travelMode }
+        : {}),
+      ...(participant.maxTravelSeconds != null
+        ? { maxTravelSeconds: participant.maxTravelSeconds }
+        : {}),
       ...resolved,
     };
   }

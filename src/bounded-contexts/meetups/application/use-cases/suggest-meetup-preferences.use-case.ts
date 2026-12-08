@@ -1,3 +1,4 @@
+import { preferenceResponsesExpired } from '../../domain/aggregates/meetup.aggregate';
 import { randomUUID } from 'node:crypto';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import {
@@ -22,12 +23,15 @@ import {
   draftVersion,
   memberDraftVersion,
 } from '../services/preference-draft-version';
+import { assertMeetupCollection } from '../../domain/aggregates/meetup.aggregate';
 import { resolveMeetupPreferences } from '../services/resolve-meetup-preferences';
 
 export interface SuggestPreferencesInput {
   suggestionId?: string;
   revision?: number;
   skipBudget?: boolean;
+  expectedCollectionCycle?: number;
+  expectedPreferenceRound?: number;
   message?: string;
   audio?: { data: string; mimeType: string };
 }
@@ -50,6 +54,70 @@ export class SuggestMeetupPreferencesUseCase {
   ) {
     actorId = actorId.toLowerCase();
     meetupId = meetupId.toLowerCase();
+    let admitted: boolean;
+    try {
+      admitted = await this.sessions.allowAdmission(actorId);
+    } catch {
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_UNAVAILABLE',
+        'AI input is unavailable; use manual input',
+      );
+    }
+    if (!admitted)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_RATE_LIMITED',
+        'Too many preference requests',
+      );
+    let actorLease: string | null;
+    try {
+      actorLease = await this.sessions.acquireActor(actorId);
+    } catch {
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_UNAVAILABLE',
+        'AI input is unavailable; use manual input',
+      );
+    }
+    if (!actorLease)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_CONFLICT',
+        'Another preference request is being processed',
+      );
+    try {
+      return await this.executeWithLease(actorId, meetupId, input);
+    } finally {
+      try {
+        await this.sessions.releaseActor(actorId, actorLease);
+      } catch {
+        /* lease expires */
+      }
+    }
+  }
+
+  private async validateAudio(
+    input: NonNullable<SuggestPreferencesInput['audio']>,
+  ) {
+    const lease = await this.sessions.acquireAudio();
+    if (!lease)
+      throw new MeetupError(
+        'PREFERENCE_DRAFT_RATE_LIMITED',
+        'Audio processing is busy; retry or use text',
+      );
+    try {
+      return await this.audio.validate(input);
+    } finally {
+      try {
+        await this.sessions.releaseAudio(lease);
+      } catch {
+        /* Redis expires the slot */
+      }
+    }
+  }
+
+  private async executeWithLease(
+    actorId: string,
+    meetupId: string,
+    input: SuggestPreferencesInput,
+  ) {
     const message = input.message?.trim() || undefined;
     if (
       (input.suggestionId === undefined) !== (input.revision === undefined) ||
@@ -62,6 +130,28 @@ export class SuggestMeetupPreferencesUseCase {
       );
     }
     const meetup = await this.store.findVisible(meetupId, actorId);
+    if (meetup)
+      assertMeetupCollection(
+        meetup,
+        input.expectedCollectionCycle,
+        input.expectedPreferenceRound,
+        true,
+      );
+    if (meetup?.preferenceCollectionStatus === 'LOCKED')
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED',
+        'Preference collection is locked',
+      );
+    if (meetup?.preferenceClosedAt)
+      throw new MeetupError(
+        'PREFERENCE_COLLECTION_CLOSED_EARLY',
+        'The organizer ended preference collection early',
+      );
+    if (meetup && preferenceResponsesExpired(meetup, new Date()))
+      throw new MeetupError(
+        'PREFERENCE_DEADLINE_PASSED',
+        'The preference response deadline has passed',
+      );
     const participant = meetup?.participants.find((p) => p.userId === actorId);
     if (!meetup || !participant)
       throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
@@ -93,6 +183,7 @@ export class SuggestMeetupPreferencesUseCase {
       createdAt: startedAt,
       expiresAt: startedAt + this.ttlSeconds * 1000,
       revision: 0,
+      preferenceRound: meetup?.preferenceRound ?? 1,
       turns: 0,
       clarifications: 0,
       baseVersion: memberDraftVersion(meetup, actorId),
@@ -106,6 +197,10 @@ export class SuggestMeetupPreferencesUseCase {
         effectivePreferences: effective,
         budgetVnd: participant.budgetVnd ?? null,
         budgetAction: 'keep',
+        maxTravelSeconds: participant.maxTravelSeconds ?? null,
+        travelLimitAction: 'keep',
+        travelMode: participant.travelMode ?? null,
+        travelModeAction: 'keep',
         pendingBudgetQuestion: 'none',
         hasChanges: false,
         question: 'activity',
@@ -127,7 +222,7 @@ export class SuggestMeetupPreferencesUseCase {
         saved: false as const,
         replyText:
           mode === 'manual_fallback'
-            ? 'Bạn có thể tiếp tục bằng cách chọn sở thích và ngân sách thủ công.'
+            ? 'Bạn có thể tiếp tục bằng cách nhập sở thích, ngân sách và ngưỡng di chuyển thủ công.'
             : session.draft.question === 'activity' && activeTags.length
               ? 'Bạn muốn chọn hoạt động nào? Ví dụ: ' +
                 activeTags
@@ -140,14 +235,21 @@ export class SuggestMeetupPreferencesUseCase {
         effectivePreferences: session.draft.effectivePreferences,
         budgetVnd: session.draft.budgetVnd,
         budgetAction: session.draft.budgetAction,
+        maxTravelSeconds: session.draft.maxTravelSeconds ?? null,
+        travelLimitAction: session.draft.travelLimitAction ?? ('keep' as const),
+        travelMode: session.draft.travelMode ?? null,
+        travelModeAction: session.draft.travelModeAction ?? ('keep' as const),
         clarification: session.draft.question,
         ...(reason ? { fallbackReason: reason } : {}),
         ...(transcript ? { transcript } : {}),
-        availableTags: activeTags.map(({ id, code, displayName }) => ({
-          activityTagId: id,
-          tagCode: code,
-          displayName,
-        })),
+        availableTags: activeTags.map(
+          ({ id, code, displayName, parentActivityTagId }) => ({
+            ...(parentActivityTagId != null ? { parentActivityTagId } : {}),
+            activityTagId: id,
+            tagCode: code,
+            displayName,
+          }),
+        ),
         ...(ready
           ? {
               confirmation: {
@@ -155,8 +257,20 @@ export class SuggestMeetupPreferencesUseCase {
                 ...(session.draft.budgetAction !== 'keep'
                   ? { budgetVnd: session.draft.budgetVnd }
                   : {}),
+                ...(session.draft.travelLimitAction &&
+                session.draft.travelLimitAction !== 'keep'
+                  ? { maxTravelSeconds: session.draft.maxTravelSeconds }
+                  : {}),
+                ...(session.draft.travelModeAction &&
+                session.draft.travelModeAction !== 'keep'
+                  ? { travelMode: session.draft.travelMode }
+                  : {}),
                 aiSuggestionId: session.id,
                 aiSuggestionRevision: session.revision,
+                ...((meetup.collectionCycle ?? 1) > 1 && {
+                  expectedCollectionCycle: meetup.collectionCycle,
+                  expectedPreferenceRound: session.preferenceRound,
+                }),
               },
             }
           : {}),
@@ -173,13 +287,15 @@ export class SuggestMeetupPreferencesUseCase {
           suggestionId: session.id,
           usedAi,
           outcome,
-          suggestedTagIds: session.draft.effectivePreferences.map(
-            (p) => p.activityTagId,
-          ),
+          suggestedTagCount: session.draft.effectivePreferences.length,
           durationMs: Date.now() - startedAt,
           revision: session.revision,
           reason,
-          promptVersion: 'v2',
+          promptVersion: activeTags.some(
+            (tag) => tag.parentActivityTagId != null,
+          )
+            ? 'v4-travel-limit-hierarchy'
+            : 'v4-travel-limit',
         });
       } catch {
         /* best-effort measurement only */
@@ -191,6 +307,17 @@ export class SuggestMeetupPreferencesUseCase {
     }
     let lease: string | null = null;
     try {
+      if (
+        !input.suggestionId &&
+        !(await this.sessions.registerSession(
+          actorId,
+          session.id,
+          session.expiresAt,
+        ))
+      ) {
+        record('manual_fallback', 'session_limit');
+        return render('manual_fallback', 'session_limit');
+      }
       lease = await this.sessions.acquire(session.id);
       if (!lease)
         throw new MeetupError(
@@ -230,7 +357,21 @@ export class SuggestMeetupPreferencesUseCase {
             'Preferences or meetup changed; start a new draft',
           );
         }
+        if (loaded.preferenceRound !== session.preferenceRound)
+          throw new MeetupError(
+            'PREFERENCE_DRAFT_STALE',
+            'Draft is from a different preference round',
+          );
         session = loaded;
+        if (session.draft.travelModeAction === undefined) {
+          session.draft.travelModeAction = 'keep';
+          session.draft.travelMode = participant.travelMode ?? null;
+        }
+        // Drafts created before travel support retain the actor's saved value.
+        if (session.draft.travelLimitAction === undefined) {
+          session.draft.travelLimitAction = 'keep';
+          session.draft.maxTravelSeconds = participant.maxTravelSeconds ?? null;
+        }
       }
       if (session.turns >= 5 || session.clarifications >= 3) {
         session.mode = 'manual_fallback';
@@ -245,15 +386,27 @@ export class SuggestMeetupPreferencesUseCase {
         session.draft.budgetAction = 'keep';
         session.draft.pendingBudgetQuestion = 'none';
         session.draft.hasChanges =
+          session.draft.travelLimitAction !== 'keep' ||
+          session.draft.travelModeAction !== 'keep' ||
           draftVersion(session.draft.preferences) !==
-          draftVersion(
-            (participant.preferences ?? []).map(({ activityTagId, level }) => ({
-              activityTagId,
-              level,
-            })),
-          );
-        session.draft.question = session.draft.hasChanges ? 'none' : 'activity';
-        session.mode = session.draft.hasChanges ? 'proposal' : 'clarification';
+            draftVersion(
+              (participant.preferences ?? []).map(
+                ({ activityTagId, level }) => ({
+                  activityTagId,
+                  level,
+                }),
+              ),
+            );
+        if (
+          session.draft.question !== 'travel_limit' &&
+          session.draft.question !== 'travel_mode'
+        ) {
+          session.draft.question = session.draft.hasChanges
+            ? 'none'
+            : 'activity';
+        }
+        session.mode =
+          session.draft.question === 'none' ? 'proposal' : 'clarification';
         await this.sessions.save(session, lease);
         record(session.mode);
         return render(session.mode);
@@ -266,7 +419,7 @@ export class SuggestMeetupPreferencesUseCase {
         );
       }
       const audio = input.audio
-        ? await this.audio.validate(input.audio)
+        ? await this.validateAudio(input.audio)
         : undefined;
       if (!(await this.sessions.allowRequest(actorId))) {
         session.mode = 'manual_fallback';
@@ -285,11 +438,7 @@ export class SuggestMeetupPreferencesUseCase {
         message,
         audio,
         state: session.draft,
-        tags: activeTags.map(({ id, code, displayName }) => ({
-          id,
-          code,
-          displayName,
-        })),
+        tags: activeTags.map(({ isActive: _isActive, ...tag }) => tag),
       });
       const extraction = validatePreferenceExtraction(
         raw,

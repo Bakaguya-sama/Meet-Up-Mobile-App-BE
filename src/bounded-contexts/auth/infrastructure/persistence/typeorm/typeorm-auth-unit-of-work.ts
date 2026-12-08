@@ -1,3 +1,4 @@
+import { preferenceTransaction } from '../../../../../infrastructure/database/typeorm/preference-transaction';
 import { Injectable } from '@nestjs/common';
 import { DataSource, QueryFailedError } from 'typeorm';
 import type {
@@ -17,15 +18,18 @@ export class TypeOrmAuthUnitOfWork implements AuthUnitOfWork {
 
   async run<T>(work: (transaction: AuthTransaction) => Promise<T>): Promise<T> {
     try {
-      return await this.dataSource.transaction((manager) =>
+      const execute = (manager: import('typeorm').EntityManager) =>
         work({
           accounts: new TypeOrmUserAccountRepository(manager),
           sessions: new TypeOrmUserSessionRepository(manager),
           preferences: new TypeOrmUserPreferenceRepository(manager),
           oauthIdentities: new TypeOrmOAuthIdentityRepository(manager),
           auditLogs: new TypeOrmAuditLogStore(manager),
-        }),
-      );
+        });
+      const existing = preferenceTransaction.getStore();
+      return await (existing
+        ? execute(existing)
+        : this.dataSource.transaction(execute));
     } catch (error) {
       if (error instanceof QueryFailedError) {
         const driver = error.driverError as {

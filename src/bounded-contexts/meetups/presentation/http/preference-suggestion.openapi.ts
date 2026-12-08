@@ -1,3 +1,4 @@
+import { meetupTravelModeSchema } from './meetups.openapi';
 import type { ApiResponseSchemaHost } from '@nestjs/swagger';
 import { setMeetupPreferencesBodySchema } from './meetups.openapi';
 
@@ -18,6 +19,8 @@ export const preferenceSuggestionRequestSchema: SchemaObject = {
   description:
     'Text or audio, never both. Continue using the server suggestionId/revision. Client conversation history is not accepted. skipBudget requires a session and no message/audio.',
   properties: {
+    expectedCollectionCycle: { type: 'integer', minimum: 1 },
+    expectedPreferenceRound: { type: 'integer', minimum: 1 },
     message: { type: 'string', maxLength: 2000 },
     suggestionId: { type: 'string', format: 'uuid' },
     revision: { type: 'integer', minimum: 0 },
@@ -92,9 +95,26 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
       maximum: 2147483647,
     },
     budgetAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
+    maxTravelSeconds: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 10800,
+      nullable: true,
+    },
+    travelLimitAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
+    travelMode: meetupTravelModeSchema,
+    travelModeAction: { type: 'string', enum: ['keep', 'set', 'clear'] },
     clarification: {
       type: 'string',
-      enum: ['none', 'activity', 'budget', 'budget_scope', 'unsupported'],
+      enum: [
+        'none',
+        'activity',
+        'budget',
+        'budget_scope',
+        'travel_limit',
+        'travel_mode',
+        'unsupported',
+      ],
     },
     transcript: {
       type: 'string',
@@ -114,6 +134,7 @@ export const preferenceSuggestionResponseSchema: SchemaObject = {
           activityTagId: { type: 'integer' },
           tagCode: { type: 'string' },
           displayName: { type: 'string' },
+          parentActivityTagId: { type: 'integer' },
         },
       },
     },

@@ -5,6 +5,22 @@ type SchemaObject = ApiResponseSchemaHost['schema'];
 const uuid: SchemaObject = { type: 'string', format: 'uuid' };
 const date: SchemaObject = { type: 'string', format: 'date-time' };
 const nullableDate: SchemaObject = { ...date, nullable: true };
+export const meetupTravelModeSchema: SchemaObject = {
+  type: 'string',
+  enum: ['TWO_WHEELER', 'DRIVE'],
+  nullable: true,
+  description:
+    'Actor-only declared mode. Omit in PUT to keep; null clears. Routing defaults to TWO_WHEELER.',
+};
+const meetupTravelLimitSchema = {
+  type: 'integer' as const,
+  minimum: 1,
+  maximum: 10800,
+  nullable: true,
+  description:
+    'Actor-only travel limit in seconds. Omit to preserve; null to clear.',
+};
+
 export const inviteParticipantsSchema: SchemaObject = {
   type: 'object',
   required: ['inviteeIds'],
@@ -70,21 +86,52 @@ export const createMeetupSchema: SchemaObject = {
   ...updateMeetupSchema,
   required: [
     'title',
-    'scheduledAt',
     'invitationDeadlineAt',
     'searchRadiusM',
     'placeType',
     'inviteeIds',
   ],
+  oneOf: [
+    { required: ['scheduledAt'], not: { required: ['timePoll'] } },
+    {
+      required: ['timePoll', 'preferenceDeadlineAt'],
+      not: { required: ['scheduledAt'] },
+    },
+  ],
   properties: {
     ...updateMeetupSchema.properties,
     ...inviteParticipantsSchema.properties,
+    preferenceDeadlineAt: date,
+    timePoll: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['options'],
+      properties: { options: { type: 'array', minItems: 2, items: date } },
+    },
   },
 };
 export const meetupSummarySchema: SchemaObject = {
   type: 'object',
   properties: {
+    preferenceCollectionStatus: {
+      type: 'string',
+      enum: ['COLLECTING', 'LOCKED'],
+    },
+    preferenceRound: { type: 'integer', minimum: 1 },
+    activeRecommendationRunId: {
+      type: 'string',
+      format: 'uuid',
+      nullable: true,
+    },
+
     ...updateMeetupSchema.properties,
+    scheduledAt: nullableDate,
+    scheduleStatus: { type: 'string', enum: ['PENDING'] },
+    preferenceDeadlineAt: date,
+    preferenceDeadlinePassed: { type: 'boolean' },
+    preferenceClosedAt: date,
+    scheduleRevision: { type: 'integer', minimum: 0 },
+    collectionCycle: { type: 'integer', minimum: 1 },
     id: uuid,
     organizerId: uuid,
     status: {
@@ -113,6 +160,39 @@ export const meetupDetailSchema: SchemaObject = {
   ...meetupSummarySchema,
   properties: {
     ...meetupSummarySchema.properties,
+    timePoll: {
+      type: 'object',
+      required: ['id', 'deadlineAt', 'status', 'options'],
+      properties: {
+        id: uuid,
+        deadlineAt: date,
+        status: {
+          type: 'string',
+          enum: [
+            'OPEN',
+            'AWAITING_FINALIZATION',
+            'FINALIZED',
+            'EXPIRED',
+            'CLOSED',
+          ],
+        },
+        chosenOptionId: uuid,
+        closedAt: date,
+        myOptionIds: { type: 'array', items: uuid },
+        options: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'scheduledAt'],
+            properties: {
+              id: uuid,
+              scheduledAt: date,
+              voteCount: { type: 'integer', minimum: 0 },
+            },
+          },
+        },
+      },
+    },
     participants: {
       type: 'array',
       items: {
@@ -128,6 +208,8 @@ export const meetupDetailSchema: SchemaObject = {
           respondedAt: nullableDate,
           joinedAt: nullableDate,
           leftAt: nullableDate,
+          maxTravelSeconds: meetupTravelLimitSchema,
+          travelMode: meetupTravelModeSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,
@@ -201,6 +283,10 @@ export const setMeetupPreferencesBodySchema: SchemaObject = {
   required: ['preferences'],
   additionalProperties: false,
   properties: {
+    expectedCollectionCycle: { type: 'integer', minimum: 1 },
+    expectedPreferenceRound: { type: 'integer', minimum: 1 },
+    maxTravelSeconds: meetupTravelLimitSchema,
+    travelMode: meetupTravelModeSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -252,6 +338,8 @@ export const meetupMemberPreferenceSchema: SchemaObject = {
     meetupId: uuid,
     participantId: uuid,
     userId: uuid,
+    maxTravelSeconds: meetupTravelLimitSchema,
+    travelMode: meetupTravelModeSchema,
     budgetVnd: {
       type: 'integer',
       minimum: 0,
@@ -271,15 +359,6 @@ export const meetupPreferencesSummarySchema: SchemaObject = {
   properties: {
     meetupId: uuid,
     totalParticipants: { type: 'integer' },
-    submittedCount: {
-      type: 'integer',
-      description:
-        'Number of participants who explicitly chose meetup preferences',
-    },
-    fallbackCount: {
-      type: 'integer',
-      description: 'Number of participants using profile fallback preferences',
-    },
     participants: {
       type: 'array',
       items: {
@@ -287,6 +366,8 @@ export const meetupPreferencesSummarySchema: SchemaObject = {
         properties: {
           participantId: uuid,
           userId: uuid,
+          maxTravelSeconds: meetupTravelLimitSchema,
+          travelMode: meetupTravelModeSchema,
           budgetVnd: {
             type: 'integer',
             minimum: 0,

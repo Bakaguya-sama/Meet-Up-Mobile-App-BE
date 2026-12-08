@@ -1,3 +1,8 @@
+import {
+  MEETUP_TRAVEL_MODES,
+  type MeetupTravelMode,
+} from '../../domain/value-objects/travel-mode';
+import { MAX_TRAVEL_SECONDS } from '../../domain/value-objects/travel-limit';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -8,6 +13,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsISO8601,
   IsString,
   IsUUID,
@@ -39,6 +45,16 @@ export class InviteParticipantsRequest {
   inviteeIds: string[];
 }
 
+const timezoneOffset = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
+
+export class MeetupTimePollRequest {
+  @IsArray()
+  @ArrayMinSize(2)
+  @IsISO8601({ strict: true }, { each: true })
+  @Matches(timezoneOffset, { each: true })
+  options: string[];
+}
+
 export class CreateMeetupRequest extends InviteParticipantsRequest {
   @Transform(trim)
   @IsString()
@@ -50,9 +66,21 @@ export class CreateMeetupRequest extends InviteParticipantsRequest {
   @MaxLength(1000)
   description?: string | null;
 
+  @ValidateIf(optional)
   @IsISO8601({ strict: true })
-  @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
-  scheduledAt: string;
+  @Matches(timezoneOffset)
+  scheduledAt?: string;
+
+  @ValidateIf(optional)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MeetupTimePollRequest)
+  timePoll?: MeetupTimePollRequest;
+
+  @ValidateIf(optional)
+  @IsISO8601({ strict: true })
+  @Matches(timezoneOffset)
+  preferenceDeadlineAt?: string;
 
   @IsISO8601({ strict: true })
   @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
@@ -135,7 +163,19 @@ export class PreferenceTagInput {
   level: 'high' | 'normal' | 'avoid';
 }
 
-export class SetMeetupPreferencesRequest {
+class PreferenceWriteScope {
+  @ValidateIf(optional)
+  @IsInt()
+  @Min(1)
+  expectedCollectionCycle?: number;
+
+  @ValidateIf(optional)
+  @IsInt()
+  @Min(1)
+  expectedPreferenceRound?: number;
+}
+
+export class SetMeetupPreferencesRequest extends PreferenceWriteScope {
   @IsArray()
   @ArrayMaxSize(100)
   @ArrayUnique((item: PreferenceTagInput | null) => item?.activityTagId)
@@ -148,6 +188,16 @@ export class SetMeetupPreferencesRequest {
   @Min(0)
   @Max(2147483647)
   budgetVnd?: number | null;
+
+  @ValidateIf((_, value: unknown) => value != null)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_TRAVEL_SECONDS)
+  maxTravelSeconds?: number | null;
+
+  @ValidateIf((_, value: unknown) => value != null)
+  @IsIn(MEETUP_TRAVEL_MODES)
+  travelMode?: MeetupTravelMode | null;
 
   @ValidateIf((_, value: unknown) => value !== undefined)
   @Transform(({ value }: { value: unknown }) =>
@@ -162,7 +212,7 @@ export class SetMeetupPreferencesRequest {
   aiSuggestionRevision?: number;
 }
 
-export class SuggestMeetupPreferencesRequest {
+export class SuggestMeetupPreferencesRequest extends PreferenceWriteScope {
   @ValidateIf(optional)
   @Transform(trim)
   @IsString()

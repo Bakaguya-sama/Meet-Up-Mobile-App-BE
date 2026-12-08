@@ -7,6 +7,7 @@ export class CastMeetupVoteUseCase {
   constructor(
     private readonly voting: MeetupVotingUnitOfWork,
     private readonly recommendations: RecommendationVotingReader,
+    private readonly enforceRounds = false,
   ) {}
 
   async execute(
@@ -18,34 +19,46 @@ export class CastMeetupVoteUseCase {
     meetupId = meetupId.toLowerCase();
     runId = runId.toLowerCase();
     recommendationPlaceId = recommendationPlaceId.toLowerCase();
-    const run = await this.recommendations.getDisplayedRun(meetupId, runId);
-    if (!run)
-      throw new MeetupError(
-        'RECOMMENDATION_STALE_CONTEXT',
-        'Displayed recommendation run not found',
-      );
-    if (run.isStale)
-      throw new MeetupError(
-        'RECOMMENDATION_STALE_CONTEXT',
-        'Recommendation run is stale; request a new run',
-      );
-    const candidate = run.candidates.find(
-      (item) => item.recommendationPlaceId === recommendationPlaceId,
-    );
-    if (!candidate)
-      throw new MeetupError(
-        'INVALID_INPUT',
-        'Vote must target a displayed recommendation candidate',
-      );
-
     return this.voting.runLocked(meetupId, async (tx) => {
+      tx.meetup.assertVisible(actorId.toLowerCase());
+      const run = await this.recommendations.getDisplayedRun(meetupId, runId);
+      if (!run)
+        throw new MeetupError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Displayed recommendation run not found',
+        );
+      if (run.isStale)
+        throw new MeetupError(
+          'RECOMMENDATION_STALE_CONTEXT',
+          'Recommendation run is stale; request a new run',
+        );
+      const candidate = run.candidates.find(
+        (item) => item.recommendationPlaceId === recommendationPlaceId,
+      );
+      if (!candidate)
+        throw new MeetupError(
+          'INVALID_INPUT',
+          'Vote must target a displayed recommendation candidate',
+        );
+      if (this.enforceRounds)
+        tx.meetup.assertRecommendationRevision(
+          run.scheduleRevisionSnapshot,
+          run.collectionCycleSnapshot,
+        );
+      if (this.enforceRounds || run.preferenceRound != null) {
+        tx.meetup.assertPreferenceRun(
+          runId,
+          run.preferenceRound,
+          run.membershipKey,
+        );
+      }
       const now = new Date();
       const participantId = tx.meetup.assertCanVote(
         actorId.toLowerCase(),
         run.scheduledAtSnapshot,
         now,
       );
-      const previous = await tx.findVote(participantId);
+      const previous = await tx.findVote(participantId, runId);
       if (
         previous?.runId === runId &&
         previous.recommendationPlaceId === recommendationPlaceId
@@ -73,7 +86,7 @@ export class CastMeetupVoteUseCase {
         updatedAt: now,
       };
       await tx.saveVote(vote);
-      await tx.recordRecommendationFeedback({
+      await this.recommendations.recordDecision({
         eventId: randomUUID(),
         runId,
         meetupParticipantId: participantId,
@@ -87,9 +100,7 @@ export class CastMeetupVoteUseCase {
         .participants.filter((p) => p.status === 'accepted')
         .map((p) => p.userId);
       if (previous) {
-        const oldVotes =
-          previous.runId === runId ? votes : await tx.listVotes(previous.runId);
-        const oldCount = oldVotes.filter(
+        const oldCount = votes.filter(
           (item) =>
             item.recommendationPlaceId === previous.recommendationPlaceId,
         ).length;

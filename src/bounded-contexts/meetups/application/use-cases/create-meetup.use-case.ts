@@ -10,18 +10,49 @@ export class CreateMeetupUseCase {
   constructor(
     private readonly store: MeetupStorePort,
     private readonly eligibility: InviteeEligibilityPort,
+    private readonly timePollCreationEnabled = false,
   ) {}
 
   async execute(actorId: string, input: CreateMeetupRequest) {
     actorId = actorId.toLowerCase();
     const inviteeIds = input.inviteeIds.map((id) => id.toLowerCase());
+    const preferenceDeadlineAt = input.preferenceDeadlineAt
+      ? new Date(input.preferenceDeadlineAt)
+      : undefined;
+    if (
+      input.timePoll &&
+      (!preferenceDeadlineAt || input.scheduledAt !== undefined)
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Supply a response deadline and omit the fixed time for a time poll',
+      );
+    }
+    if (input.timePoll && !this.timePollCreationEnabled) {
+      throw new MeetupError(
+        'MEETUP_TIME_POLL_UNAVAILABLE',
+        'Time poll creation is unavailable',
+      );
+    }
     const meetup = Meetup.create(
       {
         ...input,
         description: input.description ?? null,
         // Legacy persistence default only; this is not part of the BE-08 API.
         recommendationMode: 'balanced',
-        scheduledAt: new Date(input.scheduledAt),
+        scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
+        preferenceDeadlineAt,
+        timePoll:
+          input.timePoll && preferenceDeadlineAt
+            ? {
+                id: randomUUID(),
+                deadlineAt: preferenceDeadlineAt,
+                options: input.timePoll.options.map((time) => ({
+                  id: randomUUID(),
+                  scheduledAt: new Date(time),
+                })),
+              }
+            : undefined,
         invitationDeadlineAt: new Date(input.invitationDeadlineAt),
         voteDeadlineAt: input.voteDeadlineAt
           ? new Date(input.voteDeadlineAt)
@@ -42,6 +73,6 @@ export class CreateMeetupUseCase {
         'Invitees must be active accepted friends',
       );
     await this.store.insert(meetup);
-    return toMeetupDetail(meetup.snapshot());
+    return toMeetupDetail(meetup.snapshot(), actorId);
   }
 }

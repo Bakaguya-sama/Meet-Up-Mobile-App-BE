@@ -1,3 +1,4 @@
+import { ChatNotificationReader } from './application/public/chat-notification-reader';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,7 +43,14 @@ import { ListDirectChatMessagesQuery } from './application/queries/list-direct-c
     ]),
   ],
   controllers: [MeetupChatController, DirectChatController],
+  exports: [ChatNotificationReader],
   providers: [
+    {
+      provide: ChatNotificationReader,
+      useFactory: (store: DirectChatStore, friendships: FriendshipReader) =>
+        new ChatNotificationReader(store, friendships),
+      inject: [DIRECT_CHAT_STORE, FriendshipReader],
+    },
     {
       provide: CHAT_MEDIA_STORAGE,
       useClass: ChatFileStorageAdapter,

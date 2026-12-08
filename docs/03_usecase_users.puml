@@ -31,6 +31,16 @@ rectangle "Hệ thống MeetUp" {
   usecase "Đồng bộ vị trí và trạng thái realtime" as UCRealtime
   usecase "Lấy Places và ETA tuyến đường" as UCRoutes
   usecase "Gửi thông báo đẩy" as UCPush
+
+  package "Mở rộng Meetup sau cải tiến engine" {
+    usecase "Bình chọn giờ rảnh" as UCTimeVote
+    usecase "Chốt hoặc đổi giờ hẹn" as UCTimeChange
+    usecase "Cập nhật gợi ý theo giờ mới" as UCRefreshPlaces
+    usecase "Nhận cập nhật giờ và nhắc lịch" as UCSchedulePush
+    usecase "Báo không tham gia sau khi chốt" as UCLeaveSelected
+    usecase "Đăng và xem album Khoảnh khắc" as UCMoments
+    usecase "Xem và tương tác bài trên Bảng tin" as UCMomentFeed
+  }
 }
 
 User --> UCAuth
@@ -53,6 +63,13 @@ User --> UCNotify
 User --> UCNavigate
 User --> UCChat
 User --> UCExplain
+User --> UCTimeVote : thành viên đã tham gia
+User --> UCTimeChange : host
+User --> UCRefreshPlaces : host
+User --> UCSchedulePush : thành viên đã tham gia
+User --> UCLeaveSelected : thành viên đã tham gia
+User --> UCMoments : thành viên đủ quyền
+User --> UCMomentFeed : người có quyền xem bài
 
 UCShare .> UCAuthorize : <<include>>
 UCShare .> UCRealtime : <<include>>
@@ -64,11 +81,13 @@ UCInvite .> UCMeetupPreference : <<include>>
 UCRecommend .> UCRoutes : <<include>>
 UCRecommend .> UCMeetupPreference : <<include>>
 UCRecommend .> UCPlaceInfo : <<include>>
+UCRefreshPlaces .> UCRecommend : <<include>>
 UCRecommend .> UCFilter : <<extend>>
 UCExplain .> UCRecommend : <<extend>>
 UCVote .> UCRealtime : <<include>>
 UCSelect .> UCPush : <<include>>
 UCNotify .> UCPush : <<include>>
+UCSchedulePush .> UCPush : <<include>>
 UCNearby .> UCAuthorize : <<include>>
 UCNearby .> UCPush : <<include>>
 @enduml

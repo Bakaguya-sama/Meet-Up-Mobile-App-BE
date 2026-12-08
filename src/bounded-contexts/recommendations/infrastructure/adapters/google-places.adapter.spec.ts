@@ -56,6 +56,65 @@ describe('GooglePlacesAdapter', () => {
     expect(headers.get('X-Goog-FieldMask')).toContain('places.location');
   });
 
+  it('keeps parking and group masks scoped and distinguishes false from missing', async () => {
+    const request: jest.MockedFunction<PlacesFetch> = jest.fn();
+    request.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        places: [
+          {
+            id: 'fixture',
+            displayName: { text: 'Fixture' },
+            location: { latitude: 10.7, longitude: 106.7 },
+            goodForGroups: false,
+            parkingOptions: {
+              paidGarageParking: true,
+              valetParking: 'unknown',
+            },
+          },
+        ],
+        nextPageToken: 'page-2',
+      }),
+    });
+    const adapter = new GooglePlacesAdapter('fixture', request);
+    const query = {
+      query: 'fixture',
+      latitude: 10.7,
+      longitude: 106.7,
+      radiusMeters: 1000,
+    };
+    const page = await adapter.searchPage({
+      ...query,
+      amenityProfile: 'groups',
+    });
+    expect(page.candidates[0].amenities).toEqual({
+      groupsRequested: true,
+      goodForGroups: false,
+    });
+    await adapter.searchPage({
+      ...query,
+      amenityProfile: 'groups',
+      pageToken: page.nextPageToken,
+    });
+    const parking = await adapter.searchPage({
+      ...query,
+      amenityProfile: 'parking',
+    });
+    expect(parking.candidates[0].amenities).toEqual({
+      parkingRequested: true,
+      paidGarageParking: true,
+      valetParking: null,
+    });
+    const masks = request.mock.calls.map(([, init]) =>
+      new Headers(init.headers).get('X-Goog-FieldMask'),
+    );
+    expect(masks[0]).toBe(masks[1]);
+    expect(masks[0]).toContain('places.goodForGroups,places.reservable');
+    expect(masks[2]).toContain('places.parkingOptions');
+    expect(masks[2]).not.toContain('places.goodForGroups');
+  });
+
   it('does not call Google when its API key is missing', async () => {
     const request: jest.MockedFunction<PlacesFetch> = jest.fn();
     const adapter = new GooglePlacesAdapter('', request);

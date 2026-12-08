@@ -6,6 +6,10 @@ Tài liệu này là điểm đồng bộ kỹ thuật cho hai developer backend
 
 ## 1. Phân ranh giới hiện tại
 
+**Lịch hẹn sau cải tiến engine.** Phía Meetup sở hữu poll, link preview khi chưa có giờ và thao tác sửa lịch. Phía Recommendations kiểm tra giờ đã chốt, ghi snapshot/revision, trả trạng thái hết hiệu lực và chỉ chạy provider khi host yêu cầu tạo lượt mới. Rà soát chung các race giữa lưu giờ, bắt đầu run và vote/chốt, cùng luồng mở lại vòng sở thích khi cập nhật gợi ý. Các payload dưới đây mô tả tích hợp hiện hành. Bàn giao contract mới theo [Doc 13 Mục 9](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine).
+
+**Các mốc tiếp theo.** Push 9.5 được ghi cùng thay đổi lịch và tin nhắn. Worker kiểm tra trạng thái và membership khi gửi nhắc hoặc push chat. Locations kiểm tra quyền khi fanout vị trí. Khi làm Khoảnh khắc, dùng contract membership và friendship/block để kiểm quyền, dùng storage riêng tư cho tệp. Mốc bàn giao thực hiện lần lượt theo [Doc 13 Mục 9.5–9.9](13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp).
+
 | Khu vực                                 | Chủ sở hữu | Thành phần chính               | Quy tắc tích hợp                                                                           |
 | --------------------------------------- | ---------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
 | Auth, profile, privacy                  | Backend 1  | `auth`                         | Export public application service/port; không để context khác đọc TypeORM repository Auth. |
@@ -221,9 +225,30 @@ DELETE /api/v1/meetups/:meetupId/invite-links/:linkId
 
 - `POST` body là `{ "expiresAt": "ISO-8601", "revokePrevious": false }`; `expiresAt` phải ở tương lai và không vượt `invitationDeadlineAt`. `revokePrevious` mặc định `false`. Khi `true`, transaction thu hồi **mọi** link hiệu lực của meetup rồi tạo link mới; đây là rotate chính thức, không có endpoint rotate riêng.
 - Token là opaque random secret entropy cao. Response create trả `{ id, inviteUrl, expiresAt, revokedAt: null }`; `inviteUrl`/raw token chỉ xuất hiện đúng lần này. PostgreSQL chỉ lưu `token_hash`, `meetup_id`, `created_by_id`, `expires_at`, `revoked_at`, `use_count`, timestamps và audit metadata cần thiết.
-- Một link hiệu lực được nhiều actor khác nhau accept. `use_count` chỉ tăng khi actor lần đầu trở thành `accepted` qua link đó; retry/cùng actor đã accepted trả membership hiện có, không tăng count hoặc phát event mới. Preview công khai chỉ trả `{ title, scheduledAt, expiresAt }`; không trả participant list, location hoặc preference. Accept yêu cầu JWT và kiểm state/deadline ở thời điểm commit.
+- Một link hiệu lực được nhiều actor khác nhau accept. `use_count` chỉ tăng khi actor lần đầu trở thành `accepted` qua link đó; retry/cùng actor đã accepted trả membership hiện có, không tăng count hoặc phát event mới. Preview công khai trả `{ title, scheduledAt, expiresAt }` và thêm `scheduleStatus: 'PENDING'` khi `scheduledAt` là `null`. Sau khi host chốt giờ, preview trả giờ chính thức. Preview không trả participant list, location, phiếu giờ hoặc preference. Accept yêu cầu JWT và kiểm state/deadline ở thời điểm commit.
 - Rate limit theo token/IP/account; lỗi token dùng contract chống enumeration.
 - Event `MeetupInviteLinkAccepted.v1` phát sau commit; không đặt raw token trong outbox/log/event.
+
+Sau accept, FE tải meetup detail để đọc lựa chọn giờ và trạng thái hiện hành. Vote giờ và lưu preferences dùng hai thao tác độc lập. [Contract lịch 9.2](fe-integration/fe-api-integration.md#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm)
+
+Backend 9.3 dùng trạng thái `PENDING` cho meetup bắt đầu lại từ bình chọn giờ. Link hợp lệ vẫn dẫn đến cùng meetup. Preview giữ dữ liệu công khai tối thiểu. Sau khi accept, tải detail để nhận poll và vòng hiện hành. [Contract 9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+
+Migration `1792420000000` thêm revision lịch, đợt phản hồi, snapshot của run và lưu input theo đợt. Backfill mặc định meetup revision `0`, đợt `1` và poll cũ đợt `1`. Run cũ thiếu snapshot revision tiếp tục đọc/replay, còn thao tác quyết định cần run mới. Triển khai schema trước backend tương thích. Chỉ đưa thao tác 9.3 vào FE khi các instance đều kiểm revision lịch và đợt. Giữ `MEETUP_TIME_POLL_CREATION_ENABLED=false` đến khi client đọc được trạng thái chờ giờ. Rollback bằng bản backend hiểu schema 9.3 và tắt mở poll mới. Down migration từ chối khi đã có revision mới hoặc lịch sử đợt để bảo toàn dữ liệu.
+
+### Bàn giao schema và rollout lịch meetup 9.4
+
+- Đã kiểm tra DB Neon lấy từ `.env`. `1792400000000` đã có. Áp `1792410000000` và `1792420000000` trong một transaction, từ 37 lên 39 migration. Kiểm tra sau commit thấy không còn pending và đủ 9 cột đối chiếu cho khóa sở thích, chốt poll, revision, đợt, snapshot và receipt. Diễn tập down chỉ trên Docker local.
+- Trình tự phát hành: schema → tất cả backend instance đọc được `PENDING`, revision và đợt mới với cờ tạo poll tắt → Android hỗ trợ đọc meetup chưa có giờ và toàn bộ luồng lịch → xác nhận demo/rollback → quyết định bật cờ riêng. `.env.example` đặt `false`. Cấu hình `.env` hiện có giá trị `true` trước đợt này, nên phép thử chạy với biến môi trường `false`; trạng thái runtime đã deploy chưa được xác minh.
+- Rollback ưu tiên tắt ghi poll mới và giữ backend/schema có khả năng xử lý poll đã tồn tại. Sau khi tắt, chạy lại kiểm tra preview, join, vote/chốt, lịch sử run và luồng một giờ. Nếu muốn lùi về build chỉ chấp nhận giờ khác null, kiểm kê meetup `PENDING`, mốc đóng sớm và các đợt/versioned trước. Hoàn tất hoặc xử lý chúng theo quy trình nghiệp vụ đã duyệt. Down guard bảo vệ dữ liệu; không ép giờ giả hoặc xóa lịch sử để qua guard.
+
+## Bàn giao push lịch và chat (9.5)
+
+- Migration `1792430000000` thêm `outbox_events.deliver_after`, index cho pending đến hạn, unique reminder theo meetup/revision và bảng `outbox_device_deliveries`. Migration này đã được áp dụng và kiểm tra trên Neon schema `public`.
+- Migration `1792440000000` đổi tên bảng giao hiện có thành `notification_deliveries`. Đã áp dụng trên Neon `public` ngày 08/12/2026. PostgreSQL giữ nguyên ID vật lý của bảng, khóa chính và FK outbox. Bảng có 0 bản ghi trước và sau khi đổi, tên cũ đã biến mất, tổng cộng 41 migration đã áp dụng và không còn migration chờ. Lúc áp migration, Neon không có phiên client khác. Azure Compose dùng PostgreSQL riêng. Với môi trường đang chạy, dừng các worker còn dùng tên cũ trước khi áp migration đổi tên. Áp schema rồi khởi động bản backend tương ứng. Giữ `FIREBASE_ENABLED=false` trên test và dùng adapter giả cho các ca gửi. Phát hành phụ thuộc gate 9.4 và nghiệm thu Android.
+- Smoke sau đổi tên đã chạy `TrackPushDelivery` trên Neon trong transaction rollback với FCM giả. Thiết bị đã giao được gọi một lần, thiết bị lỗi tạm thời được gọi hai lần. Kiểm tra sau rollback xác nhận cả outbox fixture lẫn trạng thái giao đều đã được dọn. Test `scheduling-push.integration-spec.ts` đi qua PostgreSQL, BullMQ, dispatcher, fake FCM và Socket giả để kiểm chứng push lịch và hai loại chat.
+- Theo dõi tuổi row pending **đã đến hạn**, số failed theo event và số thiết bị delivered/invalid/disabled. Đối chiếu push chốt quán với nhắc đặt mới. Các row bị bỏ nhắc ghi mã lý do để phân biệt với thành công FCM. Nhắc tái kiểm tra trạng thái, giờ, revision và accepted membership trước lần gửi.
+- Khi rollback sang bản còn dùng `outbox_device_deliveries`, dừng worker dùng tên mới, revert riêng `1792440000000` rồi khởi động bản cũ. Revert này chỉ đổi tên và giữ lịch sử. Rollback toàn bộ 9.5 ưu tiên dừng phát push mới và giữ schema/worker hiểu dữ liệu 9.5. Nếu phải dừng FCM, cân nhắc tác động cấu hình chung lên push hiện có và việc kết quả `disabled` là terminal. Drain hoặc cách ly backlog 9.5 trước khi dùng worker cũ. Down migration bảo vệ lịch sử bằng cách từ chối khi có event mới hoặc trạng thái giao đã lưu; chỉ revert trên schema sạch.
+- Android kiểm trên hai vai trò và nhiều thiết bị: chốt/đổi/hủy/nhắc mở detail, chat mở đúng conversation, reconnect lấy dữ liệu hiện tại, một `messageId` cập nhật một lần khi cả Socket lẫn push cùng đến. Lặp ở foreground, background và cold start. E2E rời sau khi chốt thuộc 9.6. [Kết quả và gate](13_implementation_plan.md#95-thông-báo-lịch-và-nhắc-trước-buổi-gặp) · [Hợp đồng FE](fe-integration/fe-api-integration.md#push-lịch-và-chat-95)
 
 ## 11. QR kết bạn hybrid
 

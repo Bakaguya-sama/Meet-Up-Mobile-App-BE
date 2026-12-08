@@ -31,6 +31,6 @@ export class InviteParticipantsUseCase {
         );
       },
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

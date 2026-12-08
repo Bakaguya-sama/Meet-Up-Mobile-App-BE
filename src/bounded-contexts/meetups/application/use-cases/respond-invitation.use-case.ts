@@ -12,6 +12,6 @@ export class RespondInvitationUseCase {
       meetupId.toLowerCase(),
       (meetup) => meetup.respond(actorId.toLowerCase(), decision, new Date()),
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

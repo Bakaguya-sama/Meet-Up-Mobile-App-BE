@@ -8,6 +8,6 @@ export class CancelMeetupUseCase {
       meetupId.toLowerCase(),
       (meetup) => meetup.cancel(actorId.toLowerCase(), new Date()),
     );
-    return toMeetupDetail(state);
+    return toMeetupDetail(state, actorId);
   }
 }

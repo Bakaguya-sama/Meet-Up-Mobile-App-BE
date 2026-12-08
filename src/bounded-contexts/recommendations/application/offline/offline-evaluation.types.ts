@@ -15,6 +15,7 @@ export interface OfflineDatasetRow {
   featureSchemaVersion: string;
   rankingStrategy: string;
   groupSize: number;
+  expectedAttendeeCount?: number | null;
   category: string | null;
   impressionRank: number;
   originalRank: number | null;
@@ -74,6 +75,7 @@ export interface OfflineEvaluationSource {
 }
 
 export interface OfflineSourceRun {
+  expectedAttendeeCount?: number;
   id: string;
   requestedAt: Date;
   algorithmVersion: string;
@@ -106,6 +108,7 @@ export interface OfflineSourceFeature {
 export interface OfflineSourceCandidate {
   canonicalCandidateKey: string;
   sourceCategories: string[];
+  actualCategory?: string;
   rating0To5: number | null;
   userRatingCount: number | null;
   finalRank: number | null;
@@ -128,5 +131,11 @@ export interface OfflineSourceFeedback {
   eventId: string;
   participantId: string | null;
   canonicalCandidateKey: string | null;
-  eventType: 'PLACE_VOTED' | 'VOTE_CHANGED' | 'MEETUP_PLACE_SELECTED' | 'NAVIGATION_OPENED' | 'FAVORITE_ADDED' | 'MEETUP_COMPLETED';
+  eventType:
+    | 'PLACE_VOTED'
+    | 'VOTE_CHANGED'
+    | 'MEETUP_PLACE_SELECTED'
+    | 'NAVIGATION_OPENED'
+    | 'FAVORITE_ADDED'
+    | 'MEETUP_COMPLETED';
 }

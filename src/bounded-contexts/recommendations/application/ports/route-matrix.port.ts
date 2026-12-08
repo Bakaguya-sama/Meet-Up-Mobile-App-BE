@@ -1,3 +1,4 @@
+import type { ProviderAccounting } from '../services/provider-accounting';
 export const ROUTE_MATRIX = Symbol('ROUTE_MATRIX');
 
 export type TravelMode = 'TWO_WHEELER' | 'DRIVE';
@@ -47,5 +48,8 @@ export interface RouteBatchResult {
 }
 
 export interface RouteMatrixPort {
-  calculateBatch(input: RouteBatchRequest): Promise<RouteBatchResult>;
+  calculateBatch(
+    input: RouteBatchRequest,
+    accounting?: ProviderAccounting,
+  ): Promise<RouteBatchResult>;
 }

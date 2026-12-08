@@ -61,6 +61,17 @@ export class RecommendationRunEntity {
     length: 100,
   })
   providerRequestOptionsVersion: string;
+
+  @Column('char', {
+    name: 'preference_fingerprint',
+    length: 64,
+    nullable: true,
+  })
+  preferenceFingerprint: string | null;
+  @Column('integer', { name: 'preference_round', nullable: true })
+  preferenceRound: number | null;
+  @Column('jsonb', { name: 'round_preference_snapshot', nullable: true })
+  roundPreferenceSnapshot: import('../../../../domain/recommendation-run').RecommendationRun['roundPreferenceSnapshot'];
   @Column('varchar', { name: 'opening_filter', length: 40 })
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   @Column('varchar', { name: 'opening_evaluator_version', length: 100 })
@@ -80,6 +91,12 @@ export class RecommendationRunEntity {
   @Column('timestamptz', { name: 'requested_at' }) requestedAt: Date;
   @Column('timestamptz', { name: 'scheduled_at_snapshot' })
   scheduledAtSnapshot: Date;
+
+  @Column('integer', { name: 'schedule_revision_snapshot', nullable: true })
+  scheduleRevisionSnapshot: number | null;
+
+  @Column('integer', { name: 'collection_cycle_snapshot', nullable: true })
+  collectionCycleSnapshot: number | null;
   @Column('timestamptz', { name: 'created_at' }) createdAt: Date;
   @Column('timestamptz', { name: 'completed_at', nullable: true })
   completedAt: Date | null;

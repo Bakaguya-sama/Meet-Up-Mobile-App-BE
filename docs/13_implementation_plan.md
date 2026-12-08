@@ -1,10 +1,10 @@
 # Kế hoạch triển khai Backend — 13_implementation_plan
 
-> Ngày lập: 27/10/2026; cập nhật closing-soon, viewer privacy, invite link và QR hybrid ngày 02/11/2026
+> Ngày lập: 27/10/2026; cập nhật kế hoạch cải tiến recommendation ngày 27/11/2026
 >
 > Phạm vi nguồn: workbook `MeetUp_Product_Backlog_Function_Points.xlsx` và tài liệu hiện có trong dự án
 >
-> Trạng thái: kế hoạch triển khai; quyết định tại Mục 7 là baseline triển khai hiện hành. Các ngưỡng benchmark còn mở không được tự hard-code cho production.
+> Trạng thái: kế hoạch triển khai. Mục 7 ghi baseline và quyết định lịch sử; Mục 8 là kế hoạch cải tiến được thống nhất ngày 27/11/2026, ưu tiên khi mô tả phạm vi tương lai. Các mục có dấu hoàn thành chỉ phản ánh phạm vi tại thời điểm nghiệm thu; không chứng minh extension đã triển khai. Các ngưỡng benchmark còn mở không tự hard-code cho production.
 
 ## Mục lục
 
@@ -15,6 +15,8 @@
 5. [Các giai đoạn thực hiện](#5-các-giai-đoạn-thực-hiện)
 6. [Bảng đối chiếu function → bước](#6-bảng-đối-chiếu-function--bước)
 7. [Quyết định đã chốt và câu hỏi còn mở](#7-quyết-định-đã-chốt-và-câu-hỏi-còn-mở)
+8. [Lộ trình cải tiến recommendation 2026-11-27](#8-lộ-trình-cải-tiến-recommendation-2026-11-27)
+9. [Lịch hẹn và bình chọn giờ sau cải tiến engine](#9-gói-mở-rộng-meetup-sau-cải-tiến-engine)
 
 ## 1. Mục tiêu và phạm vi
 
@@ -37,14 +39,14 @@ Các function đã thực hiện không bị mặc định là “đạt”. Bư
 - Impression/feedback, observability/replay, offline dataset/evaluation và LTR lifecycle. [Nguồn: workbook — `Chức năng BE`, BE-21, BE-24 đến BE-26; Doc 12 — Mục 9–10, 14]
 - AI explanation tùy chọn và nearby friend detection theo phạm vi đã ghi trong sheet. [Nguồn: workbook — `Chức năng BE`, BE-18, BE-27]
 - Closing-soon soft ranking, viewer-aware result, link mời meetup và QR kết bạn hybrid. [Nguồn: workbook — `Chức năng BE`, BE-31 đến BE-34; Doc 02 — BR-22 đến BR-26]
-- Input mở rộng meetup: per-member budget được lưu/chuyển vào context, AI draft text/audio có xác nhận và dataset OSM tại TP.HCM; không thay scoring baseline. [Nguồn: `22_places_budget_ai_preferences.md`]
+- Input mở rộng meetup: per-member budget được lưu/chuyển vào context, AI draft text/audio có xác nhận và dataset OSM tại TP.HCM; baseline chưa thay scoring. Budget ranking, ngưỡng di chuyển và các extension được lập kế hoạch tại Mục 8. [Nguồn: `22_places_budget_ai_preferences.md`]
 
 ### 1.3. Ngoài phạm vi
 
 - Function không có trong sheet; microservice, Kafka hoặc RabbitMQ. [Nguồn: `09_cong_nghe_su_dung.md` — Mục 1, 10]
-- Thực thi Budget filter, Google `priceLevel` hoặc `PricePenalty` trong công thức rank. Per-member budget là input được lưu và chuyển vào recommendation context theo yêu cầu mở rộng hiện tại; xem `22_places_budget_ai_preferences.md`.
+- Baseline hiện hành không có budget filter, `priceLevel` hoặc budget penalty trong rank. Mục 8 mở thử nghiệm soft budget signal theo `priceRange`; không mở hard budget filter hoặc quy đổi `priceLevel` tùy tiện.
 - GPS history, multi-stop routing, calendar/FreeBusy, reinforcement learning và real-time model update. [Nguồn: Doc 12 — Mục 1.5]
-- Future-traffic second pass tại thời điểm khởi hành, travel mode ngoài `TWO_WHEELER`/`DRIVE`, multi-place-provider retrieval trong cùng một run và diversity re-ranking. [Nguồn: Doc 12 — Mục 1.5, 4.5, 8.4, 13, 16.2]
+- Trong baseline: chưa có future-traffic second pass. Mục 8 mở thử nghiệm second pass có gate; travel mode ngoài `TWO_WHEELER`/`DRIVE`, multi-place-provider retrieval trong cùng một run và diversity re-ranking vẫn ngoài phạm vi. [Nguồn: Doc 12 — Mục 1.5, 4.5, 8.4, 13, 16.2]
 - Admin report handling, admin metrics UI và admin health UI không được đưa vào BE-19 vì sheet chỉ giao khóa/mở khóa tài khoản và audit. [Nguồn: workbook — `Chức năng BE`, BE-19; đối chiếu `07_usecase_admin.puml`]
 
 ## 2. Tóm tắt đầu vào
@@ -1226,6 +1228,8 @@ Người xác nhận: Dev Backend 2; Product/Tech Lead duyệt promotion. Docs c
 
 ## 7. Quyết định đã chốt và câu hỏi còn mở
 
+> Các quyết định dưới đây mô tả baseline và phạm vi nghiệm thu lịch sử. Mục 8 mở các extension có gate: Q14/Q16 tiếp tục áp dụng cho baseline; departure dự kiến chỉ được gửi trong experiment riêng sau gate. Q10 vẫn là baseline, không phải ngưỡng production được phê duyệt.
+
 Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 chỉ giữ những điểm không thể chốt bằng tài liệu hiện có; developer không tự đặt giá trị production cho các điểm đó.
 
 ### 7.1. Quyết định đã chốt
@@ -1271,3 +1275,411 @@ Các quyết định tại Mục 7.1 là baseline để triển khai. Mục 7.2 
 - Đổi API/event/schema: cập nhật contract, DBML và workbook dependency/acceptance khi liên quan.
 - Đổi formula/config/ranking: tăng `algorithmVersion` hoặc `configVersion` và thêm golden test.
 - Thay thế tài liệu cũ: thêm banner `Superseded by ...` hoặc bỏ khỏi chỉ mục để reviewer không dùng nhầm.
+
+## 8. Lộ trình cải tiến recommendation 2026-11-27
+
+### 8.1. Phạm vi, trạng thái và dependency
+
+Đây là **kế hoạch được người dùng thống nhất**, không phải bằng chứng tính năng đã được triển khai. Owner đề xuất: Backend 2; Backend 1 phối hợp API/persistence preference; Product quyết định ngữ nghĩa sản phẩm và trade-off; Security/Privacy review contract dữ liệu. Không tự tạo BE ID, FP, sprint hay tuyên bố đã được workbook phê duyệt. Baseline tiếp tục chạy cho tới khi từng gate rollout đạt. Các checkbox trong mỗi mục ghi trạng thái theo bằng chứng của giai đoạn đó.
+
+Thứ tự: `E0 baseline → E1 taxonomy + max travel → E2 budget shadow → E3 tâm nhóm + tự mở rộng bán kính → E4 category/group/weather/vehicle → 8.8 release (E5 deferred)`. E1 taxonomy và max travel có thể là hai PR độc lập sau E0; E2 cần taxonomy và ranker an toàn; E3 cần baseline/cost accounting và có thể chạy song song E2 sau E1; E4 cần taxonomy/coverage; E5 cần baseline, route accounting và temporal experiment. Các gate chất lượng phải do nhóm dự án đặt trước khi chạy thí nghiệm; không tự suy ra production threshold từ sample hoặc dùng fixture làm bằng chứng chất lượng.
+
+**Baseline ban đầu và mốc hiện tại.** Baseline E0 dùng medoid, chưa lấy giá và mặc định định tuyến xe máy. Bản bàn giao hiện tại ở Mục 8.8 đọc phương tiện đã lưu, tự đánh giá budget trong shadow và giữ medoid cố định theo config bàn giao. `tauSeconds` là tham số đường cong, độc lập với ngưỡng cá nhân. `fair-pareto-v1` dùng rank tương đối và least-misery chủ yếu để tie-break.
+
+**Quy tắc xuyên suốt:**
+
+- [ ] Mỗi extension có config/algorithm/mapping version, feature flag mặc định tắt, baseline/fallback rõ ràng, deterministic tie-break, metrics, replay khả thi và rollback không sửa run cũ. Không đổi công thức của version cũ; thay đổi source snapshot/schema phải append-only và tương thích version cũ.
+- [ ] Snapshot đúng input tại request time; cập nhật stale-context khi field ảnh hưởng run đổi, kiểm tra race/idempotency; kiểm soát retention và quyền truy cập dữ liệu theo policy/điều khoản provider. Không hứa replay từ raw provider content nếu quyền lưu không cho phép: thiết kế snapshot được phép hoặc đánh dấu không replay được và nêu lý do.
+- [ ] Bảo vệ preference, budget, ngưỡng và feature cá nhân: chỉ actor được xem thông tin của mình; không đưa vào log/event hay export raw; aggregate nhóm nhỏ có nguy cơ suy luận cần review. ETA projection tiếp tục theo contract hiện hành.
+- [ ] Mỗi phase ghi evidence: commit/version, cấu hình, tập và phương pháp đánh giá, test command/kết quả, coverage, latency/cost, giới hạn, người ra quyết định và đường rollback. Threshold, sample, horizon, minimum coverage và approver cụ thể phải được chốt trước experiment/rollout; không tự đặt thành quy tắc production.
+- [ ] Unit, integration và contract test phù hợp phải bao phủ missing/invalid, privacy, concurrent update, feature flag off, fallback, deterministic replay và version cũ; chạy build/lint/test liên quan theo scripts repository. Mỗi exit gate yêu cầu bằng chứng, không chỉ checkbox.
+
+### 8.1.1. Công việc chuẩn bị trước E0 — củng cố preference và budget (01/12/2026)
+
+> Người dùng xác nhận contract: participant chỉ xem budget và preference của chính mình. Các mục dưới ghi phạm vi và tiêu chí đã triển khai. AI hoạt động theo actor cá nhân. Phạm vi lịch sử của mục này được cập nhật ở 8.1.2 cho quy tắc khóa vòng và replay.
+
+- [x] Sửa projection mọi meetup API trả participant detail/summary: chỉ actor xem budget và preference của chính mình; review cả create/update/invite/accept và route khác dùng chung presenter. Bảo vệ profile fallback, OpenAPI/FE, regression actor/organizer/invited/accepted/removed. Không tiết lộ raw qua event/log.
+- [x] Sửa AI budget extraction cho nhiều số và scope cá nhân/nhóm; khi không xác định chắc liên kết số–scope thì hỏi lại. Test phủ định, scope pha trộn và tiếng Việt có/không dấu; người dùng vẫn xác nhận thủ công.
+- [x] Thiết kế xác nhận draft bền vững, idempotent ở PostgreSQL cùng transaction ghi preference; Redis giữ draft/lease, có recovery sau timeout/mất response và stale/failure, không tuyên bố atomic giữa Redis và SQL. Test cạnh tranh và crash boundaries thật; giữ semantics chỉnh sửa payload được user xác nhận.
+- [x] Làm recommendation stale khi preference hiệu lực đã dùng thay đổi, bao gồm profile fallback, membership và race lúc tạo run/vote/finalize; giữ snapshot cũ, tương thích legacy và không phụ thuộc timestamp chung. Chỉ đưa budget vào freshness khi budget trở thành ranking input trong E2. Không tự thêm deadline hay khóa preference vì thay đổi BR hiện hành; GET run báo trạng thái và vote/finalize theo contract được cập nhật.
+- [x] Giới hạn request suggest trước các thao tác tốn tài nguyên: quota tổng/session/audio riêng quota provider, cap/concurrency và fallback an toàn; test dùng Redis thật cùng admission/race/TTL và không log nội dung nhạy cảm.
+- [x] Bổ sung test xuyên API–Redis–SQL–preference reader–feature boundary bằng fixture hợp lệ; xây bộ benchmark AI tiếng Việt có nhãn và runner, báo cáo kết quả thật nếu có credentials, không giả lập kết quả model. Nếu không có provider thật, ghi chưa đánh giá, không chặn test offline độc lập.
+
+**Bằng chứng nghiệm thu ngày 01/12/2026:** áp dụng migration `1792320000000` trên PostgreSQL/PostGIS của Docker, kiểm tra migration lên/xuống trong suite integration. Typecheck và build đạt. 242 unit test, 39 integration test PostgreSQL/Redis và 36 HTTP E2E test đạt. Các test xác nhận rollback ở PostgreSQL, lỗi Redis trước commit, confirm đồng thời, trả lại biên nhận sau khi Redis mất draft, freshness khi profile đổi trong lúc Routes chạy, và vote/finalize chờ khóa trong lúc đổi membership. Redis integration kiểm tra giới hạn actor/audio/session, hết hạn và lease cũ không giải phóng lease mới.
+
+**Đánh giá AI:** chạy Gemini `gemini-2.5-flash-lite`, prompt `v2`, với 15 kịch bản synthetic, 17 lượt gồm hai lượt audio và hai hội thoại nhiều lượt. Kết quả khớp 7/17 nhãn, gồm cả hai lượt của kịch bản sửa budget bằng text. Hai lượt audio không khớp nhãn. Chín lượt bị rate limit. Đây là bằng chứng đã chạy benchmark theo phạm vi chuẩn bị, chưa đạt căn cứ để bật AI trên production. Giữ feature flag mặc định tắt, xem Doc 22 để tái lập.
+
+**Exit gate chuẩn bị — đạt cho phạm vi Mục 8.1.1:** privacy, scope extraction, persistence/idempotency, stale và quota có regression unit + integration phù hợp, kèm test lỗi/race/legacy; build và kiểm thử liên quan pass; docs/FE/OpenAPI/DBML được cập nhật theo hành vi đã triển khai. Benchmark model thật phải ghi điều kiện, số mẫu, metric và limitations; không đủ dữ liệu/credential thì không tuyên bố chất lượng model. E0–E5 vẫn theo gate riêng.
+
+**Phân ranh:** mapping preference `coffee`/`food`/`movie` với taxonomy địa điểm thuộc **E1a** và phải bao gồm test end-to-end từ preference đã xác nhận tới matched feature; đây là nền cho mở rộng category. Budget ranking/giá thuộc **E2**; telemetry/cost provider của engine thuộc **E0**; features nhóm/category thuộc **E4** và future ETA thuộc **E5**. Test chuẩn bị không giả định mapping E1a đã có và không đánh dấu E1/E2 hoàn thành.
+
+### 8.1.2. Vòng thu thập preference
+
+Quyết định ngày 01/12/2026 thay quy tắc tại 8.1.1 về chỉnh preference và profile fallback sau start. Meetup giữ lifecycle hiện có. Vòng dùng `preferenceCollectionStatus`, `preferenceRound` từ 1 và `activeRecommendationRunId`. Run lưu round và snapshot private. PostgreSQL giữ một receipt AI gần nhất trên mỗi participant. Vote duy nhất theo run và participant.
+
+**Luồng triển khai**
+
+1. [x] Migration append-only, entity, domain, DBML. Meetup cũ bắt đầu `COLLECTING`, vòng 1. Run cũ có round null, vẫn đọc cho lịch sử và không dùng cho quyết định mới.
+2. [x] Manual PUT và confirmation mới kiểm tra vòng trong transaction khóa meetup. Draft Redis gắn round. Retry đúng payload của confirmation AI gần nhất chỉ đọc receipt, kể cả sau lock hoặc reopen. Confirmation mới thay receipt trước trong cùng transaction. Manual PUT giữ receipt. Draft cũ không được ghi lại khi receipt đã bị thay. Giữ privacy theo actor và semantics budget omit/null/zero.
+3. [x] Organizer tạo run qua public application port. Khóa meetup, kiểm tra idempotency, snapshot schedule, accepted membership và effective tag, chuyển `LOCKED` và thêm run `RUNNING` trong cùng transaction. Provider chạy sau commit. Auth giữ ổn định catalog và profile khi đọc snapshot.
+4. [x] Thành công giữ khóa. Lỗi hoặc timeout mở lại cùng round nếu run còn active. Lần gọi GET run, create hoặc reopen thực hiện recovery sau 120 giây. Worker hoàn tất muộn bị chặn bởi active ID, round và trạng thái run trong transaction.
+5. [x] Organizer reopen với `POST /api/v1/meetups/:meetupId/preference-collection/reopen` và `expectedRound` lấy từ GET. Khóa meetup, trả trạng thái hiện tại khi duplicate hoặc round cũ, tăng round khi đang khóa và đã hết RUNNING. Giữ input và lịch sử. Outbox gửi `PreferenceCollectionChanged.v1` gồm metadata và meetup ID.
+6. [x] Vote/finalize yêu cầu run active `COMPLETED`, vòng khóa, đúng round, membership và schedule hợp lệ trong transaction quyết định. Membership key gồm participant ID và thời điểm accepted, để nhận ra người rời rồi quay lại với cùng ID. Profile đổi sau snapshot áp dụng cho lần chạy tiếp theo.
+7. [x] Đồng bộ OpenAPI, Doc 02/12/22 và FE integration. POST create giữ key và payload khi retry, trả trạng thái đã lưu của cùng run. FE lấy lại meetup và run active sau reconnect.
+
+**Migration và rollback**
+
+- Chạy `npm run migration:run` qua kết nối trực tiếp PostgreSQL và triển khai backend/FE với contract mới. Không chạy writer cũ song song với backend mới sau khi đổi ràng buộc unique của vote. Lưu backup trước khi rollout.
+- Migration `1792340000000` chuyển receipt sang `meetup_participants.latest_preference_confirmation` rồi bỏ bảng riêng. Giữ receipt của participant có đúng một bản ghi cũ. Bảng cũ thiếu thứ tự commit nên participant có nhiều receipt cũ cần GET để đồng bộ hoặc tạo draft mới. Draft Redis từ trước migration cần tạo lại.
+- Để quay lại backend dùng bảng riêng, dừng writer rồi revert `1792340000000`. Migration phục hồi bảng từ các receipt gần nhất còn giữ. Backup trước rollout là nguồn phục hồi các receipt lịch sử.
+- Khi rollback tiếp qua migration vòng, kiểm tra `SELECT meetup_id, meetup_participant_id FROM votes GROUP BY 1, 2 HAVING count(*) > 1`. Nếu có dòng, schema cũ không thể chứa toàn bộ lịch sử vote. Migration down từ chối rollback thay vì xóa vote. Nếu không có dòng, `npm run migration:revert` khi 179233 đang là migration cuối sẽ bỏ trạng thái vòng và snapshot của migration này, giữ run/vote có thể biểu diễn và các receipt đã khôi phục. Sau đó mới khởi động backend cũ.
+- Recovery timeout chạy khi có request. FE poll run `RUNNING`, và reload trạng thái sau `FAILED` hoặc sự kiện đổi vòng. Không cần reset preference hay deadline riêng khi retry.
+
+**Exit gate**
+
+- [x] Gate mục 8.1.2. Typecheck và build pass. Unit 343/343, integration 45/45, E2E 84/84. Integration/E2E dùng Docker PostgreSQL 17 và Redis 7. Places/Routes/AI dùng fixture.
+- E2E kiểm tra PUT/start ở cả hai thứ tự, create và reopen đồng thời, retry sau mất response và retry cũ sau vòng kế tiếp, receipt replay, profile cập nhật cạnh snapshot, membership rời/gia nhập lại và membership cạnh vote/finalize. Outbox test kiểm tra payload và phòng cá nhân, HTTP GET kiểm tra FE lấy lại trạng thái khi mất event.
+- Test ép lỗi SQL lúc reserve để kiểm tra rollback trước commit, dừng tiến trình backend thật sau commit để kiểm tra mất response và recovery, và giữ worker trả muộn để kiểm tra fencing. Tuổi run được chỉnh trong fixture để qua ngưỡng 120 giây.
+- Migration up/down đã chạy trên PostgreSQL. Test đối chiếu backfill với bản ghi đã tồn tại và xác nhận down từ chối khi schema cũ không biểu diễn được vote của hai run. Category mapping và budget scoring tiếp tục theo E1a/E2.
+- Regression replay gần nhất: typecheck, build, unit 343/343, integration 46/46, E2E 85/85. Test migration 179234 kiểm tra receipt cũ có một hoặc nhiều bản ghi, up/down và backfill. HTTP test kiểm tra draft superseded còn trong Redis, replay sau manual PUT, và vòng khóa từ chối cập nhật hoặc xóa preference/budget đã lưu.
+
+**Mở rộng dự kiến ở Mục 9.** Hạn preferences theo vòng và thao tác **Kết thúc thu thập sớm** bổ sung điều kiện ghi trước khi vòng bị khóa bởi recommendation. Luồng đã phát hành tiếp tục theo contract trên cho đến khi phần mở rộng được triển khai. [Thiết kế và rollout](#91-dữ-liệu-lịch-và-tương-thích)
+
+### 8.2. E0 — Baseline, dữ liệu và chi phí
+
+**Mục tiêu:** đo pipeline đang chạy và chuẩn bị tập đánh giá hợp lệ. Đầu vào là cấu hình/version hiện tại, snapshot hợp lệ và sample thu thập ngày 27/11/2026; không suy đoán hiệu quả production từ sample Nearby Search.
+
+**Công việc**
+
+1. [x] Ghi baseline algorithm/config/mapping/feature flags; dùng fixture synthetic để xác nhận kết quả, replay và privacy; kiểm tra các test hiện có trước khi thay đổi.
+2. [x] Thiết kế metrics cho mỗi run: số member hợp lệ và quy mô tham dự được phép dùng, dispersion bucket, category, raw/unique/eligible/routable/displayed, missing/unknown, lý do loại và fallback, latency từng bước, số HTTP attempt gồm retry, status và SKU/ước tính cost. Không log tọa độ, raw budget/threshold hay provider payload; giới hạn cardinality.
+3. [x] Tách accounting: Places logical calls và HTTP attempts; Routes requests, billable elements theo từng attempt/SKU, timeout và retry; `routeElementLimit` từng batch không phải cap tổng. Thiết kế cap tổng run, concurrency/deadline, chính sách fail hoặc fallback khi vượt; không để retry vượt cap. Ghi metrics thực tế, kể cả call lỗi có thể bị tính phí; cost chỉ là ước tính đến khi đối chiếu billing.
+4. [x] Phân tích có phép: 1.000 ID duy nhất, 85 Nearby requests; 378 có cả price fields; restaurant 238/332 và cafe 129/177 theo `types` có thể chồng lấp. Rạp 0/4 là sample quá nhỏ; thiếu group/parking do không request. Mẫu có selection bias và không đại diện engine Text Search. Xem Doc 22; không dùng file làm runtime index hoặc gán ground truth.
+5. [x] Hoàn thành nhánh fixture synthetic và ghi điều kiện quyền sử dụng, field mask và retention cho lần đo Text Search thật. Live coverage, SKU xác nhận, giá và billing đang **N/A** trong phạm vi fixture. Lần đo live cần phạm vi được phép và phê duyệt trước.
+6. [x] Chốt kế hoạch đánh giá trước khi chạy: phân đoạn, định nghĩa numerator/denominator, cỡ mẫu, khoảng tin cậy, missing, latency/cost/fairness guardrail, thresholds và người quyết định. Offline relevance chỉ trên impressed set; không coi candidate chưa hiển thị là negative.
+
+**Exit gate E0:** baseline có thể tái hiện trên fixture và kiểm tra version cũ; report đo được coverage và cả HTTP retry/route elements, không lộ dữ liệu cá nhân; test accounting dùng fake gồm timeout/429/retry/cap; có kế hoạch đánh giá và hướng xử lý provider content hợp lệ. Thiếu dữ liệu production thì ghi `N/A`, không tuyên bố chất lượng. **Không đạt:** metrics che retry, coi 625 là tổng budget, hoặc dùng sample bị lệch làm đại diện.
+
+**Bằng chứng E0 ngày 02/12/2026:** [báo cáo baseline và lệnh tái lập](recommendation_e0_baseline.md). Run synthetic thành công có 3 raw/unique/eligible/routable và 2 displayed. Lỗi Routes ghi 2 attempts/4 elements. Khi bật cap một attempt, fixture ghi 1 attempt/2 elements và chặn retry. Replay xác minh snapshot PostgreSQL, cả label legacy trong fixture, với 0 provider calls. Policy mặc định tắt, khi bật ghi version và giá trị cap theo run. Giữ chế độ baseline và contract API hiện tại.
+
+**Trạng thái:** đạt exit gate kỹ thuật E0 trên fixture. Typecheck, build, unit 352/352, integration 46/46, E2E 87/87 và E2E bật cap 2/2 đều đạt. Live quality/coverage/billing và ngưỡng rollout đang N/A hoặc chờ duyệt. Các gate E1–E5 áp dụng riêng.
+
+### 8.3. E1 — Taxonomy và ngưỡng di chuyển cá nhân
+
+**E1a: taxonomy, lựa chọn cá nhân nhiều mức và tìm ứng viên theo nhóm.**
+
+Quyết định thiết kế: organizer dùng cùng màn hình preference và có cùng trọng số với participant. Organizer vẫn khởi chạy, reopen và chốt. Trong chế độ mới, engine lập kế hoạch tìm từ snapshot của tất cả participant accepted. Client cũ giữ semantics filter hiện tại. Phạm vi E1a gồm tăng độ phủ trong nhóm hiện có và thêm nhóm địa điểm mới vào chế độ thử nghiệm.
+
+1. [x] Dùng 1.000 records Nearby Search và Google Places Table A để chọn shortlist. Thử truy xuất sâu hơn cho Ăn uống/Cà phê, thêm Trung tâm thương mại và nhóm Tráng miệng vào shortlist pilot. Văn hóa và Vui chơi trong nhà vào bản thử nghiệm bằng fixture và cần mẫu Text Search mục tiêu trước khi mở rộng. Xem Doc 22 để biết mẫu số và các loại cụ thể.
+2. [x] Tái sử dụng catalog activity tag với ID ổn định và metadata nhóm cha tùy chọn. Mỗi participant có thể chọn nhiều cha và nhiều con qua PUT hiện tại. Mở nhóm trên FE chỉ điều hướng. Nếu cha và con đều được lưu, dùng lựa chọn cụ thể nhất khớp candidate trên nhánh đó và không cộng lặp. Một người chỉ tính một lần khi đếm mức quan tâm theo nhóm cha.
+3. [x] Bổ sung chế độ tạo run đề xuất `categoryMode: group_preferences` phía sau flag mặc định tắt. Nhận `topK`, bán kính và opening filter như hiện tại. Lập kế hoạch từ preference snapshot đã khóa, không dựa vào vai trò organizer. Chế độ legacy giữ `filters.categories` và semantics ANY/OR.
+4. [x] Xếp nhóm theo số participant có tín hiệu dương khác nhau, ưu tiên số người chọn `high` khi hòa rồi dùng thứ tự catalog ổn định. Dành một lượt đầu cho mỗi nhóm trong giới hạn. Lượt dự phòng ưu tiên nhánh con có ủng hộ trước khi phân trang thêm. `avoid` chỉ tác động cá nhân và không veto nhóm. Định nghĩa fallback product versioned khi thiếu tín hiệu, giữ cap E0, hậu kiểm và dedup canonical ID.
+5. [x] Tách hướng nhóm/nhánh -> truy vấn khỏi hướng provider types/primaryType -> category/tag/thuộc tính. Giữ provenance nhóm/nhánh/page và precedence có bằng chứng. Không dùng source query làm bằng chứng duy nhất. Missing/conflict dùng UNKNOWN khi chưa có chủ trương rõ. Exposure/food applicability chuẩn bị cho E4/E2.
+6. [x] Dùng cùng catalog đang hoạt động cho nhập tay và AI. AI tiếp tục đề xuất nhiều thao tác theo activityTagId, giữ lựa chọn không được nhắc tới, cho phép proposal mức cha nếu câu đủ rõ ở mức đó. Dùng alias và quan hệ cha/con trong prompt. Xác thực bằng chứng và catalog version ở mỗi lượt và khi confirm. Giữ latest receipt replay và khóa vòng.
+7. [x] Đo synthetic baseline/pilot cùng bán kính, cap và input. Test nhánh cha/con, multiple selection, scope nhóm, duplicate, thiếu/conflict, nhánh bị tắt, catalog cũ, FE/API cũ, swap organizer, replay và flags. Report unique/eligible/routable, độ phủ nhóm, nhánh chưa tìm do cap, top-K, logical calls, HTTP attempts và Routes elements. Thu bổ sung có mục tiêu khi có phạm vi được duyệt, ghi N/A phần live còn thiếu.
+
+**E1b: `maxTravelSeconds`.**
+
+1. [x] Chốt ngữ nghĩa là giới hạn mềm theo meetup/mỗi người, đơn vị giây, miền giá trị hợp lệ và hành vi PUT omit/clear; không đồng nhất với `tauSeconds`. Thiết kế nullable API, persistence/migration append-only, public reader port, permission và FE; vòng LOCKED chặn cả thêm mới và cập nhật. Reopen cho phép sửa ở vòng mới. Organizer chỉ xem ngưỡng của mình.
+2. [x] Mang giá trị qua context, feature, snapshot hợp lệ và replay. ETA vẫn là route thực, không tạo ETA giả. Tính thử `overrun=max(0, ETA−limit)/limit` khi limit hợp lệ; thiếu là UNKNOWN, không phạt. Chốt hàm penalty có bound, weight và version dựa trên đánh giá; không hard filter.
+3. [x] Tách shared closing penalty khỏi personal adjustments trước khi thay ranker: nhánh `min-sum`/`min-max` hiện lấy chênh lệch utility của member đầu tiên, không được diễn giải đó là penalty chung sau khi có adjustment cá nhân. Đặc tả rõ từng strategy dùng tín hiệu nào; không tuyên bố fair-pareto bảo đảm least-misery.
+4. [x] Shadow baseline và phương án penalty; chỉ nghiên cứu fairness guardrail/relax có version nếu cần. Đo tỷ lệ member vượt, max và tổng phút vượt, ETA trung bình, least-misery, top-K movement và coverage theo nhóm; tất cả vượt ngưỡng vẫn trả lựa chọn nếu có route hợp lệ.
+
+**Exit gate E1:** mapping fixture, migration/API/context, actor-only projection và old-client compatibility pass; null, biên hợp lệ, clear, mọi người vượt, route lỗi, concurrency và replay version cũ pass. Ranker không nhầm personal/shared penalty; report shadow phân đoạn và trade-off. Rollout chỉ khi thresholds/approval E0 đạt; nếu chưa có dữ liệu thật giữ flag tắt, không chặn công việc độc lập.
+
+Các checkbox trên ghi nhận bằng chứng kỹ thuật từ synthetic fixture. Phần rollout là gate riêng và hiện còn mở. Xem hướng dẫn tái lập trong tài liệu đánh giá offline. Các flag taxonomy thuộc cấu hình lịch sử trước Mục 8.3.2. Biên 1–10.800 giây và weight 0,10 là quyết định pilot. Giữ phần phê duyệt production, Text Search/Gemini live và billing ở trạng thái mở.
+
+#### 8.3.1. Bổ sung độ phủ taxonomy và AI Suggest ngưỡng di chuyển
+
+- [x] Mở rộng mapping nhận diện theo shortlist có căn cứ từ Google Places, collector và thống kê Nearby được phép dùng. Giữ catalog sản phẩm ổn định. Đo UNKNOWN và coverage trước/sau.
+- [x] Thử truy vấn biến thể trong cap E0. So sánh E1a hiện tại, chỉ đổi phân loại và phân loại kèm truy vấn bổ sung trên cùng fixture. Giữ snapshot/replay và rollback độc lập với AI.
+- [x] Cho AI Suggest đề xuất ngưỡng một chiều cá nhân qua draft hiện có. Model diễn giải ngôn ngữ tự nhiên. Backend kiểm tra schema, giá trị và evidence. Participant review rồi lưu qua PUT với omit/giây/null. Giữ compatibility, actor-only, khóa vòng, latest receipt và ranking shadow.
+- [x] Đồng bộ OpenAPI, Doc 12, Doc 22 và hai file FE integration theo contract sau khi triển khai. Bàn giao fixture, test và báo cáo với mẫu số. Ghi N/A cho live/billing chưa xác minh.
+
+Gate kỹ thuật đã qua trên fixture. AI xác nhận và replay qua PostgreSQL/Redis Docker, kể cả lượt WAV và draft từ vòng trước. Phân loại lại raw Nearby, Text Search/Gemini live, billing và phê duyệt rollout vẫn mở.
+
+Mở rộng sau fixture E1: mode `diverse` thêm 16 lựa chọn từ migration 179237. Engine lập truy vấn và chấm theo các lựa chọn này trong cap hiện có. PostgreSQL/Redis Docker xác minh catalog → PUT → Places fixture → matched tag. Độ phủ thực và rollout tiếp tục chờ bằng chứng.
+
+#### 8.3.2. Hợp nhất catalog và taxonomy
+
+- [x] Auth dùng một catalog active chung cho FE, AI Suggest và PUT; giữ ID, cha/con, alias và dữ liệu preference.
+- [x] Bỏ config rollout taxonomy. Hai shape request cũ vẫn hợp lệ. Legacy chọn nhóm từ filter của organizer; group request suy nhóm từ snapshot. Mọi run mới dùng taxonomy hiện hành sau bước chọn nhóm.
+- [x] Kiểm thử replay, idempotency sau cập nhật, catalog và draft stale, và so sánh candidate legacy trước/sau trong cap E0. Giữ shadow E1b.
+- [x] Triển khai code có thể chạy với hai cột cũ trước khi áp migration append-only bỏ `e1Only`/`diverseOnly`. Kiểm chứng rollback, đồng bộ DBML, OpenAPI, Doc 12/22 và FE integration.
+
+Gate kỹ thuật đã qua trên Docker local. Hai config taxonomy trước đây chỉ mô tả baseline lịch sử. Runtime hiện dùng v4, exact retry và replay giữ snapshot cũ. Deploy production còn chờ tách release code tương thích và migration drop theo workflow hiện tại.
+
+**Deploy và rollback.** Workflow hiện chạy migration trước khi thay API. Phát hành code tương thích với schema đến 179237 trước, với artifact chưa chứa migration 179238. Sau khi mọi instance cũ đã dừng, phát hành migration 179238 để bỏ hai cột rollout. Nếu cần quay về code cũ sau khi drop, chạy down trước để phục hồi cột. Down khôi phục cờ theo seed ID 20–31 và 32–47. Lưu riêng metadata tùy chỉnh nếu cần khôi phục giá trị chính xác.
+
+**Kiểm chứng.** Fixture legacy với hai participant giữ 2/4 ứng viên, dispatch 4 Routes elements so với 8 elements của quy tắc tham chiếu v1, với cùng một Places request. Fixture và lệnh chạy nằm trong [hướng dẫn đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1).
+
+### 8.4. E2 — Budget theo người, shadow trước
+
+**Phụ thuộc:** E0, taxonomy E1a và tách adjustment E1b. Input `budgetVnd` đã nullable int32, `0` hợp lệ, omit giữ và null xóa; không thay contract input hiện tại.
+
+- [x] Tự động yêu cầu `places.priceRange` trên query của mọi nhóm khi có member được chấm có budget hợp lệ. Giữ mask cũ khi thiếu toàn bộ budget. Dùng chung lịch Places, pagination, dedup và cap E0. Candidate-only giữ hành vi hiện tại.
+- [x] Đánh giá mọi ứng viên đủ điều kiện. Chỉ giá VND có bằng chứng đơn vị theo người hoặc xác nhận miễn phí mới so được. Phân biệt `POSSIBLY_OVER`, `NO_EVIDENCE_OVER` và `UNKNOWN`; giữ `0` hợp lệ cả ở input và giá miễn phí đã xác nhận. Giá thô của Google không nêu đơn vị chi phí. Thiếu giá, sai currency, range malformed, giá tượng trưng, giá theo giờ/nhóm/phòng hoặc nguồn mâu thuẫn đều trung tính.
+- [x] Chạy `all-candidate-budget-shadow-v2` trên cùng candidate, ETA, top-K, seed và strategy; giữ mức thử 0,05 để so được với fixture v1. Giữ privacy, persistence, replay và thứ hạng hiển thị theo baseline. Kiểm tra riêng top-K thiếu giá và các strategy.
+- [x] Khảo sát live 12 attempts trên 6 loại và 2 khu vực. Có 51/170 range, 0/170 xác minh đơn vị theo người từ dữ liệu Google nhận được. Xác nhận nguồn vé chính thức có thể biểu đạt giá theo người cho trường hợp cụ thể. Chưa dùng các ví dụ đó làm nguồn runtime.
+- [x] Diễn tập rollback trên fixture PostgreSQL/Redis. Dùng GET, vote, rank và replay build từ baseline `3336ac2` trên run v2, thứ hạng ổn định và không gọi lại provider.
+- [ ] Xác nhận kết quả theo người trên mẫu được phép, đủ đại diện và khớp đúng activity. Hiện production adapter chỉ có bằng chứng giá gắn với địa điểm từ Google.
+- [ ] Đối chiếu hóa đơn và duyệt các ngưỡng coverage, missingness, fairness/ETA, latency và cost bằng dữ liệu phù hợp trước khi chuyển ranking hiển thị.
+
+[Kết quả và lệnh tái lập E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên).
+
+**Exit gate E2:** parser, ranking, privacy, snapshot/replay, tương thích và rollback đạt kiểm chứng kỹ thuật; có coverage Text Search và billing thật, độ phủ giá theo người đủ cho phạm vi rollout, mẫu so sánh missingness và ngưỡng được duyệt. **Gate còn mở**. Shadow chạy tự động; rank hiển thị vẫn dùng baseline.
+
+### 8.5. E3 — Tâm nhóm và tự mở rộng bán kính
+
+**Quyết định nghiệp vụ.** Recommendation E3 tìm quanh một tâm trung bình từ vị trí hợp lệ của các participant accepted, trọng số bằng nhau và được giữ cố định theo snapshot. Places bias và hậu kiểm Haversine dùng cùng tâm. Medoid dùng cho baseline và rollback. Candidate-only giữ contract riêng.
+
+**Policy E3.** `average-radius-v1` coi `filters.radiusMeters` là mức bắt đầu. Nới +1.000 m tối đa hai lần, clamp ở trần 10.000 m hiện hành. Dừng khi có ứng viên đủ route cho mọi origin, kể cả khi chỉ còn một. Một candidate vẫn vote được, organizer vẫn phải gọi finalize theo quy tắc deadline hiện có.
+
+1. [x] Tính tâm và xử lý kinh độ qua đường đổi ngày. Dùng chung tâm cho provider và hậu kiểm, giữ biên `distance <= radius` và origin Routes thực.
+2. [x] Điều phối query gốc, pool kết quả cũ, dedup, provenance và pagination trong cap tổng E0. Thử lại pool trước khi gọi Places ở mức mới. Không reset cap hoặc deadline. Kết quả thiếu route chưa được provider xác nhận giữ lỗi provider.
+3. [x] Lưu `searchRadius` trong snapshot JSONB hiện có. GET/retry trả lại metadata đã lưu. Kết quả cũ và baseline giữ shape cũ. Kiểm thử replay/vote/finalize và diễn tập rollback với code baseline trước E3.
+4. [x] Chạy benchmark fixture medoid, tâm trung bình cố định và tâm trung bình tự mở rộng cùng cap, có số đo nhóm gần, nhóm tách cụm và outlier. Đồng bộ OpenAPI, hai file FE integration, Doc 12 và evaluator.
+5. [ ] Duyệt guardrail chất lượng/chi phí từ mẫu đại diện và thời điểm bật contract E3. Benchmark hiện dùng provider fixture, chưa có số liệu live cho thay đổi này.
+
+**Exit gate E3 còn mở ở rollout.** Policy mặc định `medoid-fixed`. Pilot cấu hình `RECOMMENDATION_SEARCH_POLICY=average-adaptive` với đủ các giới hạn E0. `average-fixed` dùng cho so sánh. Xem [kết quả, kiểm thử và quy trình rollback](recommendation_e3_evidence.md).
+
+### 8.6. E4 — Group size và đặc tính theo category
+
+Các nhánh dùng cùng snapshot và giới hạn E0. E4a và E4b mặc định tắt. E4c sử dụng mode đã lưu sau khi triển khai migration và contract. Baseline kỹ thuật được kiểm chứng bằng fixture E4 trên PostgreSQL/Redis Docker local. Xem các lệnh tái lập trong [hướng dẫn offline evaluation](recommendation_offline_evaluation.md#e4-evaluation).
+
+#### 8.6.1. E4a — Category, số người dự kiến và daylight
+
+- [x] Snapshot số người accepted duy nhất, giữ riêng số người có vị trí hợp lệ. Legacy thiếu số dự kiến biểu diễn bằng null trong offline dataset.
+- [x] Thu amenities có chọn lọc trên Text Search ở pilot, phân biệt false/thiếu/xung đột, hợp nhất qua page và radius. Mask thường thuộc Enterprise; mask có thử amenities thuộc Enterprise + Atmosphere.
+- [x] Chạy `group-fit-shadow-v1` trên cùng ETA và strategy. Nhóm từ 10 người và bằng chứng âm đủ rõ thử một penalty 0,05 ở cấp địa điểm. Theo dõi sự thay đổi top-K và thiếu dữ liệu. Booking và parking chỉ ở mức evidence. Tính daylight tại tọa độ ứng viên, thống nhất exposure với weather.
+- [ ] Đo coverage/đúng ngữ nghĩa theo category và vùng qua sample Places thực tế trong phạm vi dùng dữ liệu và chi phí được xác nhận. Chốt ngưỡng và người duyệt từng feature. Giữ shadow nếu thiếu bằng chứng. Parking theo phương tiện tiếp tục UNKNOWN nếu thiếu nguồn theo loại xe.
+
+#### 8.6.2. E4b — Weather cảnh báo bằng Open-Meteo
+
+- [x] Probe live TP.HCM với hard cap, tọa độ công khai và số đo coverage, latency, payload.
+- [x] Với `WARN_ONLY`, chỉ forecast kết quả ngoài trời hiển thị, một batch theo giờ hẹn, trong deadline. Ghi cảnh báo tùy chọn theo từng kết quả, giữ ranking và eligibility. GET/retry/replay dùng snapshot.
+- [ ] Duyệt rollout theo latency, coverage và điều khoản endpoint. Việc lọc hoặc chấm weather cần kiểm chứng chất lượng so với quan sát thực tế trước khi duyệt.
+
+#### 8.6.3. E4c — Vehicle của participant và AI Suggest
+
+- [x] PUT preference actor-only hỗ trợ `travelMode` hai giá trị. Omit giữ, null xóa. Mặc định định tuyến TWO_WHEELER khi thiếu hoặc null. Snapshot dưới khóa vòng. Giữ replay receipt đã commit và quyền khi collection LOCKED.
+- [x] AI thêm đề xuất keep/set/clear theo actor, giữ text/audio và qua nhiều lượt, FE review trước PUT. Routes chia batch theo mode, tuân cap hiện có.
+- [ ] Đo live Routes theo mode trong phạm vi sử dụng và chi phí đã xác nhận. Benchmark Gemini thật cần mẫu và ngân sách phù hợp. Ghi riêng quyết định rollout. Giữ traffic policy ở backend và ETA theo giờ khởi hành ở E5.
+
+**Exit gate E4:** Phần kỹ thuật và bằng chứng live được theo dõi riêng cho từng nhánh. Evidence không suy diễn sức chứa, tình trạng chỗ trống hoặc bãi đỗ theo loại xe. Phát hành từng tín hiệu khi đạt ngưỡng đã duyệt.
+
+### 8.7. E5 — ETA theo giờ khởi hành dự kiến
+
+**Quyết định 05/12/2026 — Deferred / Not promoted.** Bản bàn giao dùng một lượt tính ETA tại thời điểm gọi Routes, chia batch theo phương tiện của participant. Retry và fallback toàn ma trận vẫn theo policy hiện hành. `scheduledAt` là giờ hẹn dùng cho các bước hiện tại, như kiểm tra mở cửa và forecast khi pilot weather bật. Request Routes của engine không gửi `departureTime`.
+
+**Probe TP.HCM ngày 05/12/2026.** Sáu HTTP request thành công, 36/36 elements dùng được. Khi so 18:00 với 14:00 cùng ngày làm việc, ETA tăng trung vị 3 phút 48 giây với ô tô và 3 phút 30 giây với xe máy. Cả hai mode giữ nguyên thứ tự ba điểm đến theo max ETA. Probe dùng origin cố định, chưa chạy xếp hạng top-K của `fair-pareto-v1` và chưa so với thời gian đi thực tế. Script khảo sát thủ công tại `src/scripts/probe-routes-departure.ts` khi có trong workspace. Chạy `npx ts-node -r tsconfig-paths/register src/scripts/probe-routes-departure.ts` để xem dry-run. Thêm `--live` mới gửi request thật và có thể phát sinh chi phí. Smoke release dùng provider fixture.
+
+**Điều kiện mở lại.** Thu tín hiệu từ các meetup hẹn trước nhiều giờ hoặc giờ cao điểm, đánh giá sai số ETA theo phương tiện và giờ đi bằng các chuyến có quyền sử dụng, đo thay đổi top-K và fairness của engine trên mẫu đại diện, rồi chốt guardrail chi phí và latency trước khi xét pilot. Thiết kế hai lượt và exit gate bên dưới được giữ để tiếp tục khi đủ dữ liệu.
+
+1. [ ] Chốt availability/terms/quota/supported routing preference của Google Routes cho `TWO_WHEELER` ở Việt Nam; beta và chất lượng thực tế được trình bày đúng. `scheduledAt` là giờ đến, không gửi trực tiếp như `departureTime`; không gọi ETA dự báo là cam kết.
+2. [ ] Lượt 1 route đầy đủ và ranking baseline. Chọn shortlist lớn hơn top-K, bao gồm phương án đa dạng/fairness theo policy versioned; xác định nguy cơ bỏ sót ứng viên tốt. Mỗi cặp member–place ước lượng `scheduledAt − ETA₁`; do departureTime ở cấp request, thiết kế bucket theo mode/time và batch index mapping, tính cả elements dư.
+3. [ ] Nếu departure đã qua dùng now theo policy và ghi trạng thái không còn đủ thời gian ước tính; kiểm tra timestamp và horizon provider. Route origin vẫn là vị trí hiện tại, không giả định là nơi xuất phát ngày mai. Nếu sau này hỗ trợ planned origin phải thiết kế API/quyền/retention riêng.
+4. [ ] Áp tổng `routeElementBudget`/attempt/deadline ngoài `providerCallBudget` của Places; tính retries và mọi element của matrix, respect batch limits/SKU. Khi thiếu ngân sách, timeout hoặc không đủ route lượt 2: fallback toàn bộ sang lượt 1 theo version, ghi warning/source; không trộn ETA hai nghĩa trong cùng ranking.
+5. [ ] Snapshot departure bucket, phương thức route, requested/effective preference, fallback và version ở mức được phép; replay không gọi provider và không thay đổi snapshot cũ. Chạy shadow và so sánh ranking, coverage shortlist, ETA error với chuyến thực tế có đồng ý, theo mode/horizon/region; đo latency, billed elements và chi phí.
+
+**Exit gate E5:** tests cho bucket/index/mode, near-past, all-or-nothing fallback, limits/retry, incomplete matrix, unknown và privacy; provider contract được kiểm chứng; có evidence chất lượng ETA, hiệu quả shortlist và guardrail chi phí/latency đã thống nhất. Chưa có dữ liệu thực tế hoặc gate không đạt → giữ baseline; không đưa dự báo vào ranking chính.
+
+### 8.8. Bàn giao và release
+
+**Trạng thái ngày 05/12/2026 — bàn giao kỹ thuật local.** Baseline runtime là commit `b12c3c833f22ce6df1ca031ed7705403e22a9a8c`; phần bổ sung trong working tree gồm tài liệu và công cụ/kiểm thử release, không đổi runtime. Phê duyệt release, cấu hình hiệu lực trên đích và triển khai production còn chờ xác nhận.
+
+| Hạng mục | Hành vi đã triển khai | Cấu hình bàn giao kiểm chứng local | Bằng chứng | Gate còn mở | Rollback |
+| --- | --- | --- | --- | --- | --- |
+| E0 | 4 lượt Places logical, 625 elements/batch ở routing mặc định, target 20 và tối đa 30 candidates. Retry và fallback toàn ma trận khi policy traffic cho phép. Candidate-only giữ đường riêng. | `provider-budget-v1`, hard cap bật trong smoke: 8 Places HTTP, 12 Routes HTTP, 300 elements toàn run, concurrency 1 và deadline 30.000 ms. Mặc định hard cap trong repo là `false`. | Unit/E2E chứa 429, timeout, no-route, cap, retry, deadline và fallback. | Chốt cap và cảnh báo theo tải và chi phí môi trường đích. | Khôi phục bộ cấu hình đã xác nhận, áp dụng cho run mới và kiểm tra accounting. |
+| E1a | Một catalog active và taxonomy `google-group-taxonomy-v4-unified`. Cả legacy và `group_preferences` dùng mapping hiện hành. | Hai kiểu request cùng khả dụng, giữ hash và replay theo dữ liệu lưu. | Smoke cả hai kiểu, integration xác nhận 29 active/34 seed và giữ ID khi đổi schema. | Theo dõi coverage thực tế và tương thích client đang triển khai. | Rollback app trong nhóm build đã bỏ phụ thuộc hai cột. Xem thứ tự schema bên dưới nếu cần lùi xa hơn. |
+| E1b | `maxTravelSeconds` actor-only, omit giữ, null xóa. | `RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED=false`. Kết quả công khai theo ranker chính. | Test preference lock/receipt, contract và travel shadow. | Cần đánh giá chất lượng trước khi đưa penalty vào ranking. | Tắt shadow; giữ dữ liệu preference và run cũ. |
+| E2 | `all-candidate-budget-shadow-v2` chạy tự động, dữ liệu không so được là UNKNOWN. Giá và budget cá nhân không đi vào ranking phục vụ vote. | Không có cờ budget. Kết quả hiển thị theo ranking chính. | Test parser, shadow và giới hạn provider. [Bằng chứng E2](recommendation_budget_shadow_evidence.md). | Coverage giá theo người, billing và ngưỡng/phê duyệt promotion. | Khi cần, lùi phiên bản ứng dụng/policy tương thích snapshot. |
+| E3 | Bán kính cố định quanh medoid trên baseline. `average-adaptive` dùng `average-radius-v1`, bán kính nhập là mức bắt đầu và có thể mở rộng. | `RECOMMENDATION_SEARCH_POLICY=medoid-fixed`. Pilot adaptive chờ duyệt. | Smoke medoid, E2E so ba policy và kiểm tra run đã lưu sau rollback. | Guardrail coverage, latency, cost và phê duyệt pilot. | Về `medoid-fixed`; giữ snapshot run cũ. |
+| E4 | Group fit/daylight chỉ shadow hoặc nội bộ pilot. Weather pilot cảnh báo trên kết quả phù hợp. `travelMode` qua manual/AI review, null hoặc chưa khai báo route bằng `TWO_WHEELER`. | Suitability/weather OFF. AI Suggest OFF trong smoke baseline, kiểm chứng riêng bằng Gemini fixture. Mode đã lưu vẫn có hiệu lực. | E2E mixed mode, weather snapshot, rollback E4, AI review/receipt và migration schema. | Duyệt từng pilot, coverage/SKU E4a và điều kiện dùng nguồn weather; đo live routing/chi phí nếu mở rộng pilot. | Tắt suitability/weather, giữ `travel_mode` khi lùi app. |
+| E5 | ETA theo giờ khởi hành dự kiến được hoãn. | Routes một lượt đánh giá chính, không gửi `departureTime`. `ROUTES_ROUTING_PREFERENCE=TRAFFIC_UNAWARE`. | Assertion payload trong E2E và probe tại 8.7. | Sai số ETA trên chuyến thật, top-K/fairness và guardrail chi phí/latency. | Tiếp tục pipeline hiện hành. |
+
+Engine version `recommendation-engine-v2`, feature schema `recommendation-features-e1a-v1`. Ranker hiện vẫn dùng strategy của run, mặc định `fair-pareto-v1`. Production config trong code là `recommendation-config-production-v2`, closing policy `closing-policy-off-v1`. Fixture chạy chế độ test thông thường dùng `recommendation-config-dev-v2`. Kết quả test, candidate release và release production được ghi riêng.
+
+#### Kiểm chứng và checklist bàn giao
+
+- [x] Chốt phạm vi và versions từ source. Hai shape recommendation và các semantics API được đối chiếu với [FE integration](fe-integration/fe-api-integration.md).
+- [x] Build, typecheck, compile FE types và kiểm tra whitespace pass. Unit 432/432, integration 49/49, E2E 103/103, không skip. Smoke production profile 2/2 luồng hoàn tất. Rollback E3 qua artifact local `127b353` kiểm chứng GET/rank/replay/vote/finalize; rollback E4 tắt hai pilot giữ nguyên kết quả đã lưu, exact retry/replay không gọi provider, vote còn hợp lệ khi vòng active và finalize bị từ chối sau reopen.
+- [x] PostgreSQL/PostGIS local mới áp dụng 36/36 migrations; integration kiểm tra hợp nhất taxonomy up/down/up, giữ preference và chặn rollback làm mất travel mode đã lưu.
+- [ ] Xác minh artifact, config và migration pending trên đúng database triển khai, cùng phê duyệt release/pilot và các ngưỡng vận hành. Chưa có bằng chứng môi trường đích cho đợt này.
+
+Lệnh, thống kê suite và môi trường kiểm chứng xem [Offline evaluation — Release smoke](recommendation_offline_evaluation.md#release-smoke-doc-13-mục-88).
+
+#### Schema, deploy và rollback
+
+1. Xác định artifact đang chạy, database thực sự mà API và CLI migration dùng, migration pending và bản sao lưu trước khi thay đổi. Có thể kiểm tra chỉ đọc `migrations`, `information_schema.columns` cho `activity_tags.e1_only`, `activity_tags.diverse_only`, `meetup_participants.travel_mode`, cùng ràng buộc enum trên PostgreSQL. Kết quả Neon lịch sử ghi 36/36 và các migration `1792370000000`, `1792380000000`, `1792390000000`, cột `travel_mode` nullable. Workflow Azure dùng PostgreSQL/Redis nội bộ do `compose.prod.yaml` ghim, vì vậy phải kiểm tra độc lập đích Azure.
+2. Workflow Azure hiện build image, chạy `migration:run:prod` rồi thay API. Nếu `1792380000000` còn pending và app cũ đọc hai cột rollout, phải chuyển traffic sang build tương thích trước khi drop hoặc dừng các instance cũ trong cửa sổ migration. `1792370000000` thêm tag ổn định; khi down, tag đã được preference tham chiếu có thể chặn xóa. `1792390000000` thêm cột nullable, app E4c cần schema có cột trước khi nhận traffic.
+3. Nếu phải rollback, dùng image tương thích và giữ schema khi có thể. App cũ đã bỏ phụ thuộc hai cột taxonomy có thể chạy khi đã drop. App còn đọc hai cột cần migration khôi phục metadata trước; down tái tạo seed đã biết, các tag tùy chỉnh cần đối chiếu riêng. Với vehicle, giữ cột khi rollback app; down chặn nếu có lựa chọn đã lưu. Kiểm tra saved runs qua GET/replay, vote/finalize theo vòng active, và tạo một run mới với config đã phục hồi. Không ghi đè snapshot hoặc tự vote/chốt run cũ.
+
+#### Theo dõi sau release
+
+Đo tỷ lệ thành công bằng success / (success + failure), phân nhóm lỗi provider theo outcome, p95 `recommendation_end_to_end_latency_ms`, `recommendation_provider_http_attempts_total`, `recommendation_provider_route_elements_dispatched_total`, tỷ lệ `recommendation_traffic_fallback_total`, tỷ lệ `RESULT_COUNT_BELOW_REQUESTED_K` trên run COMPLETED và kết quả `recommendation_replay_consistency_total`. Đối chiếu với log tổng hợp `recommendation_pipeline` và warning lưu trên run. Track lỗi weather riêng khi pilot hoạt động. Kiểm tra metric ingestion trên đích. Ngưỡng cảnh báo và cửa sổ so sánh do người chịu trách nhiệm release duyệt. Số đo fixture dùng cho hồi quy kỹ thuật; chi phí thực cần đối chiếu billing.
+
+#### Điểm bàn giao sang 9.1
+
+Mốc đối chiếu cho chọn/đổi giờ và cập nhật recommendation là pipeline đã kiểm chứng tại mục này. Dùng mốc này để bắt đầu thiết kế/phát triển 9.1 sau bàn giao kỹ thuật. E5 hoãn và gate pilot không chặn công việc độc lập ở 9.1. Release production vẫn theo các bước xác minh và phê duyệt ở trên.
+
+## 9. Gói mở rộng Meetup sau cải tiến engine
+
+Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao là 9.1–9.4 lịch hẹn và cập nhật gợi ý → 9.5 thông báo và nhắc lịch → 9.6 báo không tham gia sau khi chốt → 9.7 album riêng → 9.8 newsfeed → 9.9 video. Một meetup tiếp tục có một điểm hẹn chính. Xem [tóm tắt tính năng](23_meetup_scheduling_summary.md) và [phạm vi thiết kế FE](24_meetup_scheduling_fe_design.md).
+
+**Trạng thái** — Backend 9.1–9.2 có triển khai local. Tạo poll mặc định tắt. Vote giờ, chốt giờ và đóng sở thích sớm do 9.2 xử lý. Đổi giờ, cập nhật gợi ý và bắt đầu lại từ bình chọn giờ thuộc 9.3. Xếp sau bàn giao Mục 8. Mốc đầu vào là baseline đã kiểm chứng tại Mục 8.8, với E5 Deferred / Not promoted. Experiment chưa đạt gate tiếp tục theo chính sách fallback của Mục 8. Hạng mục này dùng pipeline đã được phép chạy, kể cả khi future ETA còn tắt.
+
+**Phân công đề xuất** — Backend Meetup phụ trách lịch, quyền, deadline, poll và lưu dữ liệu. Backend Recommendations phụ trách kiểm tra giờ trước khi tạo lượt, tính hiệu lực của run và đường chạy cập nhật gợi ý. FE thiết kế bằng dữ liệu mẫu theo [hướng dẫn giao diện](24_meetup_scheduling_fe_design.md), sau đó tích hợp theo hợp đồng đã kiểm chứng. Xem [nghiệp vụ](02_nghiep_vu_va_dac_ta.md#36-chọn-giờ-hẹn-và-cập-nhật-gợi-ý-địa-điểm) và [backlog PB-29/PB-35](04_product_backlog.md).
+
+### 9.1. Dữ liệu lịch và tương thích
+
+1. [x] Chốt hợp đồng tạo meetup theo hai nhánh. Một giờ lưu thẳng vào `scheduledAt`. Từ hai lựa chọn trở lên tạo poll trong cùng transaction và cho `scheduledAt` rỗng đến khi chốt giờ. Kiểm tra thời gian có múi giờ và so sánh theo thời điểm tuyệt đối.
+2. [x] Thêm migration theo mô hình `meetup_time_polls`, `meetup_time_options`, `meetup_time_votes`. Ràng buộc lựa chọn cùng poll, phiếu theo cặp thành viên và lựa chọn, và lựa chọn không trùng thời điểm trong poll. Phân biệt hạn bình chọn giờ, hạn preferences theo vòng, hạn mời và hạn vote địa điểm. Hai hạn đầu trùng trong vòng poll đầu tiên. Hạn bình chọn giờ sớm hơn mọi lựa chọn. Hạn nhận thành viên và hạn vote địa điểm được kiểm tra với giờ chính thức khi chốt/đổi giờ. Khi xung đột, host chỉnh các hạn liên quan trong cùng thao tác hoặc chọn giờ khác.
+3. [x] Kiểm kê nơi đọc `scheduledAt` trước khi bật nhánh nhiều giờ: danh sách, chi tiết, link preview, notification/event hiện có, truy vấn sắp tới/lịch sử, finish và public port cho Recommendations. Luồng đọc phải thể hiện rõ **đang chọn giờ**. Cập nhật độc giả trước khi cho ghi dữ liệu giờ rỗng. Giữ đường tương thích cho meetup cũ và client hiện tại hoặc giới hạn rollout theo năng lực client đã xác minh.
+
+4. [x] Lưu **hạn phản hồi preferences theo vòng**. Màn hình tạo mới yêu cầu một hạn cho cả hai nhánh. Với một giờ, hạn này chỉ đóng preferences. Với poll, dùng cùng thời điểm để khởi tạo hạn bình chọn giờ và hạn preferences vòng đầu. Hai quyền ghi được kiểm tra độc lập. Hạn phải còn ở tương lai với giờ server và sớm hơn giờ hẹn cố định hoặc lựa chọn poll sớm nhất. Hạn mời và hạn vote địa điểm giữ chức năng riêng. Meetup/client legacy thiếu hạn tiếp tục theo contract hiện tại trong rollout.
+5. [x] Công khai hạn của vòng và trạng thái sửa hiệu lực qua projection cho thành viên đủ quyền. Khi thời gian server đạt hạn, PUT mới và xác nhận AI mới bị chặn dù vòng chưa có run. Kiểm tra trong cùng transaction dùng khóa meetup với cập nhật preferences. Exact retry của receipt đã lưu vẫn phát lại kết quả cũ. Hết hạn không tự tạo run và không cần job chuyển trạng thái. Phân biệt hết hạn, kết thúc sớm và `LOCKED` do run.
+
+**Exit gate 9.1** — Migration và rollout/rollback thử trên dữ liệu trộn cũ/mới. Meetup cũ và luồng một giờ còn tương thích. Tạo poll và rollback cùng meetup nhất quán. Tất cả đường đọc xử lý meetup chưa có giờ, kể cả preview công khai, với cùng giới hạn dữ liệu cá nhân hiện có. Kiểm chứng hai nhánh tạo, biên đúng giờ, client omit cùng dữ liệu trộn và projection trạng thái khi hết hạn mà chưa có run.
+
+**Kết quả ngày 07/12/2026.** Gate kỹ thuật backend 9.1 đạt trên Docker local. Áp dụng 37/37 migrations, build/typecheck/FE types pass, 433 unit, 51 integration và 105 E2E pass, không skip. Test kiểm tra rollback toàn bộ khi ghi option lỗi, FK/unique, up/down/up và guard down khi có dữ liệu mới, deadline cạnh tranh với PUT dưới khóa, replay receipt sau hạn, create/read với cờ bật rồi tắt, preview/join link và run bị chặn với 0 Places/Routes calls. AI Suggest/confirmation trên meetup có poll giữ bảng phiếu giờ rỗng. Cổng phát hành Android và production vẫn nằm ở 9.4.
+
+**Lệnh kiểm chứng local.** Dùng PostgreSQL/PostGIS và Redis disposable qua Docker. Đặt `DATABASE_URL`, `DATABASE_DIRECT_URL` và `PREFERENCE_TEST_DATABASE_URL` về PostgreSQL local. Đặt `REDIS_URL` và `PREFERENCE_TEST_REDIS_URL` về Redis local. Chạy `npm run migration:run`, `npm run typecheck`, `npm run build`, `npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts`, `npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand` và `git diff --check`. Chạy integration rồi E2E khi dùng chung Redis. Nếu `.env` local chọn policy tâm trung bình, bật hard cap E0 và khai báo đủ giới hạn trước khi khởi động fixture. Fixture dùng HTTP Places/Routes và Gemini giả lập. Ca poll bật cờ trong test rồi tắt để kiểm tra dữ liệu đã lưu vẫn đọc được.
+
+**Migration và rollback 9.1.** Migration `1792400000000` thêm ba bảng và `preference_deadline_at`, mở nullable cho giờ meetup chưa chốt. Giữ dữ liệu giờ và run hiện có. Triển khai build đọc được giờ rỗng trước khi bật ghi poll. Trong đợt này giữ `MEETUP_TIME_POLL_CREATION_ENABLED=false`. Khi rollback vận hành, tắt ghi poll mới và giữ reader/schema có thể đọc dữ liệu đang chờ. Down migration chạy được khi chưa có poll, giờ rỗng hoặc deadline đã lưu; nếu có dữ liệu mới thì guard từ chối để bảo toàn dữ liệu. Không chạy down để lùi một app cũ trong lúc database còn meetup giờ rỗng.
+
+### 9.2. Bình chọn giờ và host chốt giờ
+
+1. [x] Cho thành viên `accepted` chọn, sửa hoặc bỏ lựa chọn trước hạn, kể cả người vào bằng link. Kiểm tra membership, thời gian trên server và ID lựa chọn trong transaction. Việc join và trả lời poll là hai thao tác độc lập. Phiếu giờ do thành viên chọn tường minh. Phần vote giờ trên FE không có AI Suggest và chỉ gửi thao tác poll qua luồng vote giờ.
+2. [x] Thêm thao tác host chốt một lựa chọn sau hạn. Cho chọn giờ hợp lệ còn ở tương lai khi số phản hồi bằng 0. Ghi `scheduledAt` và đóng poll cùng transaction. Trả trạng thái hết hạn nếu mọi lựa chọn đã qua. Đổi giờ sau khi chốt poll dùng thao tác sửa giờ, giữ lịch sử poll đã đóng.
+3. [x] Chặn mọi đường tạo run cần giờ hẹn trước khi mở vòng sở thích, giữ ngân sách hoặc gọi provider. Bảo vệ cả trường hợp client gọi API trực tiếp. Tạo lượt gợi ý là thao tác riêng do host chủ động sau khi có giờ.
+
+4. [x] Run mới chỉ bắt đầu khi đã có giờ hẹn chính thức và cửa sổ preferences đã hết hạn hoặc được host đóng sớm. Áp dụng trước khi giữ ngân sách/gọi provider, cùng khóa vòng hiện hành; giữ đường exact retry của run đã tạo. Với meetup legacy thiếu hạn, giữ điều kiện chạy hiện tại.
+5. [x] Thêm lệnh host **Kết thúc thu thập sớm** trước hạn, với xác nhận rõ rằng các thành viên mất quyền gửi hoặc chỉnh sửa preferences ngay. Kiểm tra quyền, lifecycle và `expectedRound` dưới khóa meetup. Khi poll còn mở, host gửi thêm `optionId` và có thể chỉnh `invitationDeadlineAt` hoặc `voteDeadlineAt` theo cùng quy tắc chốt giờ. Backend chốt giờ, đóng poll và đóng preferences trong cùng transaction. Khi đã có giờ chính thức, body chỉ có `expectedRound`. Lưu mốc đóng thực tế riêng với các hạn đã công bố. Hạn nhận thành viên và hạn vote địa điểm tiếp tục theo cấu hình hiện hành hoặc giá trị host chủ động chỉnh. Cả chốt giờ và đóng sớm tạo 0 run và 0 lời gọi provider. Host bấm **Tìm địa điểm** riêng.
+6. [x] Tại `now >= timePoll.deadlineAt`, poll chưa chốt dùng lệnh `finalize` thông thường. Retry kết hợp đúng thao tác, vòng, lựa chọn và các hạn gửi kèm vẫn trả quyết định đã lưu sau deadline. Request đổi quyết định bị từ chối. Request của vòng trước sau reopen trả `PREFERENCE_ROUND_MISMATCH`. Reopen thu tiếp sở thích với hạn mới và giữ giờ chính thức, lựa chọn, phiếu và lịch sử poll.
+
+**Exit gate 9.2** — E2E qua link và lời mời đích danh đạt. Các ca quyền, nhiều lựa chọn, sửa/xóa phản hồi, retry, đúng biên deadline, xung đột vote–chốt, hai thiết bị chốt đồng thời, không có phản hồi, và vào muộn trong hạn mời đều được kiểm chứng. Chặn tạo run trước khi chốt giờ với **0 lời gọi Places/Routes**. Chốt giờ cũng tạo **0 lời gọi** tự động. Kiểm chứng run trước hạn bị từ chối với 0 call; organizer đóng sớm rồi chạy được, participant không có quyền đóng, PUT/confirm cạnh tranh với thao tác đóng, retry cũ sau reopen và receipt đã commit. Diễn tập lỗi run sau đóng, giữ nguyên mốc hết hạn/đóng sớm trong dữ liệu.
+
+**Kết quả 07/12/2026.** Gate kỹ thuật 9.2 đạt trên PostgreSQL/PostGIS và Redis Docker local với Places/Routes/Gemini fixture. Build, typecheck và compile FE types pass. Unit 436, integration 53, E2E 106 pass, không skip. Kiểm tra phiếu qua link và lời mời, vào muộn, projection theo quyền, số phiếu khi membership đổi, tranh chấp vote/chốt, retry chốt, chốt khi không có phiếu và bảo toàn poll sau chốt. Early close kiểm tra PUT/AI confirmation đang chờ khóa, retry receipt, lưu mốc khi run lỗi, reopen và request cũ. Với poll còn mở, fixture E2E kiểm tra đóng cả hai cửa sổ, request cạnh tranh với vote, PUT và finalize, exact retry, conflict khi đổi quyết định và giờ chính thức trong snapshot của run tiếp theo. Unit kiểm tra retry sau hạn và request đến đúng biên deadline. Integration buộc lỗi ở lần ghi meetup sau khi ghi quyết định poll để kiểm tra rollback cả hai. Chốt giờ và đóng sớm không tạo run hay gọi provider. Một thao tác tìm sau chốt giờ tạo run với snapshot giờ đã chốt. Exact retry trả cùng run.
+
+**Lệnh tái lập.** Dùng cùng kết nối và lệnh local ở 9.1. Chạy integration trước E2E khi cùng dùng Redis. Migration local có 38/38 bản ghi. Kiểm thử integration chạy up/down/up khi chưa có quyết định và xác nhận down bị từ chối sau khi chốt. Demo Android và phát hành production thuộc 9.4.
+
+**Migration và rollback 9.2.** `1792410000000` thêm mốc đóng sớm trên meetup và thông tin chốt, khóa ngoại lựa chọn và dấu nhận dạng retry trên poll. Chốt và đóng sớm kết hợp dùng lại các cột của migration này. Down từ chối nếu đã có quyết định chốt hoặc mốc đóng sớm còn lưu. Giữ reader và guard 9.2 khi rollback bằng cách tắt nhánh tạo poll. App 9.1 chưa đọc được mốc đóng sớm, vì vậy lùi app trong lúc có vòng đóng sớm có thể mở lại quyền ghi. Giữ schema và build tương thích khi còn dữ liệu này. Tạo poll vẫn mặc định tắt.
+
+**Handoff FE.** Dùng hai khu vực riêng **Bình chọn giờ** và **Sở thích**, mỗi khu vực có thao tác lưu và retry riêng. Doc FE ghi contract HTTP, projection phiếu theo actor/tổng theo organizer, các trạng thái và cách tải lại sau mất response. [Hướng dẫn FE 9.2](fe-integration/fe-api-integration.md#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm)
+
+### 9.3. Lưu giờ mới, cập nhật gợi ý và bắt đầu lại
+
+**Trạng thái** — Backend và contract FE đã triển khai local. Mục này có hai lựa chọn độc lập cho host trước khi chốt địa điểm, trên cùng một `meetupId`. Demo Android và rollout thuộc 9.4.
+
+| Host chọn | Lịch và dữ liệu đầu vào | Khi nào chạy engine? |
+| --- | --- | --- |
+| **Cập nhật gợi ý** | Dùng giờ chính thức hiện tại hoặc giờ mới do host lưu. Có thể dùng lại input đã đóng hợp lệ, hoặc mở một vòng sở thích để sửa trên dữ liệu đã lưu. | Host bấm **Cập nhật gợi ý**. Nếu meetup chưa có run, nút vẫn là **Tìm địa điểm**. |
+| **Tạo mới** (bắt đầu lại từ bình chọn giờ) | Host mở poll mới với ít nhất hai lựa chọn tương lai và một hạn phản hồi chung. Thành viên vote lại và gửi input sở thích mới. | Host chốt giờ, cửa sổ sở thích đóng, rồi bấm **Tìm địa điểm**. Dùng cùng API tạo recommendation run như lần đầu. |
+
+#### 9.3a. Đổi giờ trực tiếp và cập nhật gợi ý
+
+1. [x] Thêm thao tác **Lưu giờ** dành cho organizer, tách khỏi sửa title/mô tả. Dưới khóa meetup dùng chung với vote/finalize, yêu cầu đã có giờ chính thức, meetup còn `inviting` hoặc `choosing`, giờ mới ở tương lai và các hạn tương thích. Thao tác vẫn khả dụng sau hạn mời. Có thể chỉnh hạn mời hoặc hạn vote địa điểm khi xung đột. Hạn vote địa điểm giữ semantics omit/giá trị/`null`. Cùng thời điểm tuyệt đối thì giữ revision. Khóa đổi giờ từ `selected` và các trạng thái đã đóng. Nếu PATCH legacy còn nhận `scheduledAt`, cho đi qua cùng quy tắc revision và giữ điều kiện của API cũ.
+2. [x] Lưu giờ và revision lịch trong cùng transaction. Run chụp cả giờ và revision. So revision trong GET và dưới khóa khi vote/chốt, kể cả `18:00 → 21:00 → 18:00` hay worker hoàn tất muộn. Lưu giờ tạo 0 run và 0 lời gọi provider. Giữ snapshot, phiếu theo `runId` và poll cũ. Run legacy thiếu revision áp dụng chính sách migration có chứng cứ. Run chưa xác minh vẫn đọc/replay lịch sử và bị chặn vote/chốt.
+3. [x] Khi host bấm **Cập nhật gợi ý**, dùng lại route tạo run. Đề xuất thêm dữ liệu nhận diện lệnh cập nhật và revision kỳ vọng. Retry đúng key/payload đọc run đã ghi kể cả khi lịch đổi tiếp. Dưới khóa, kiểm tra revision, quyền, input đã đóng và hạn vote địa điểm còn hiệu lực hoặc đã được bỏ. Nếu run trước còn `RUNNING`, chờ terminal hoặc recover quá hạn theo cơ chế hiện có. Nếu cần tăng vòng từ vòng đã khóa, thực hiện trong cùng transaction giữ chỗ run mới, dùng lại input đã đóng. Nếu host chủ động reopen để cho sửa, đặt hạn mới, giữ dữ liệu đã nhập và chờ hết hạn hoặc đóng sớm.
+4. [x] Pipeline bắt đầu từ tìm ứng viên với cùng meetup và giờ mới. Giữ policy đã phát hành cho opening, closing risk, weather, ETA, cap/retry/fallback theo Mục 8. Run mới có ID và phiếu địa điểm riêng. Lỗi provider giữ giờ đã lưu, giải phóng khóa run phù hợp và giữ mốc đóng sở thích để host có thể thử lại. Khi chưa có run, giữ luồng **Tìm địa điểm** hiện hành. E5 tiếp tục Deferred.
+
+#### 9.3b. Bắt đầu lại từ bình chọn giờ
+
+1. [x] Hiển thị nút **Tạo mới** cho organizer trong phần gợi ý của meetup. Nút mở form thiết lập đợt mới để host nhập các khung giờ và hạn phản hồi từ đầu. Khi host xác nhận, gọi lệnh mở đợt phản hồi mới trên meetup đã có giờ chính thức, còn trước khi chốt địa điểm. Tái sử dụng validation tạo poll của 9.1 và quy tắc chốt/đóng sớm của 9.2. Gửi ít nhất hai lựa chọn tương lai, hạn phản hồi chung, định danh retry và phiên bản kỳ vọng. Chốt shape HTTP/OpenAPI khi triển khai. Đề xuất cho MVP chờ run `RUNNING` hoàn thành hoặc recover quá hạn trước khi mở đợt, dùng lại cơ chế 9.2.
+2. [x] Mở đợt dưới khóa meetup trong một transaction. Tạo poll và vòng sở thích mới, chuyển lịch hiệu lực sang chờ chốt (`scheduledAt = null`), tăng revision và vô hiệu run cũ cho vote/finalize ngay sau commit. Meetup, thành viên, lời mời và lịch sử vẫn giữ cùng ID. Hai khu vực FE tiếp tục lưu độc lập. Lệnh mở đợt tạo 0 run và 0 lời gọi provider. Retry đúng key/payload trả đợt đã tạo, key cũ với payload khác trả conflict. Double-tap với key khác và cùng phiên bản kỳ vọng chỉ mở một đợt. Request của đợt cũ đến muộn không được mở tiếp, vote nhầm poll hay ghi vào sở thích mới.
+3. [x] Cho nhiều poll lịch sử trên cùng meetup và chỉ một poll của đợt hiện hành. Thay unique một poll/meetup bằng ràng buộc theo đợt, giữ FK option/vote cùng poll. Dùng một định danh đợt ổn định để phân biệt đợt mở qua **Tạo mới** với reopen sở thích trong cùng đợt. Tách input explicit theo đợt, gồm tag/level, budget, max travel và travel mode. Màn hình đợt mới bắt đầu với input meetup chưa nhập. Backend chỉ sử dụng explicit của đợt mới. Áp profile fallback cho tag theo contract lần đầu. Budget và max travel chưa khai báo giữ trống, phương tiện chưa khai báo dùng mặc định engine hiện hành. Giữ lịch sử input actor-only và ràng buộc xác nhận AI với đúng đợt. Giữ cơ chế latest receipt và kiểm tra draft/PUT theo đúng đợt/vòng. Chọn persistence tối thiểu đáp ứng lịch sử và privacy, tránh tạo workflow riêng.
+4. [x] Tái sử dụng vote giờ, finalize và close-early trên poll/vòng hiện hành. Gắn danh tính đợt vào các lệnh có thể đến muộn, gồm cả PUT sở thích, AI Suggest/confirm, vote giờ và chốt. Dữ liệu API của client cũ giữ hành vi trên meetup/vòng tương thích. Ở đợt mới, mutation thiếu định danh mà có thể ghi nhầm đợt phải bị từ chối với hướng tải lại rõ ràng. Receipt đã commit chỉ replay theo contract và không ghi sang đợt mới.
+5. [x] Sau khi chốt giờ mới và sở thích đã đóng, host chủ động gọi `POST …/recommendation-runs` hiện có. Run mới chỉ dùng lịch và input hiệu lực của đợt mới. Giới hạn tối đa một run hiệu lực mỗi meetup và một lần giữ chỗ đang chạy theo khóa meetup. Trong lúc đang thu lại có thể có 0 run hiệu lực. Phiếu giờ, sở thích lịch sử, run và phiếu quán cũ giữ riêng. Nếu tạo run lỗi, giữ giờ đã chốt và khôi phục khóa theo chính sách hiện hành.
+
+**Contract backend.** `PATCH …/schedule` lưu lịch và trả detail. `POST …/start-new` yêu cầu `Idempotency-Key` UUID v4, trả định danh poll và đợt đã mở. Khi đợt lớn hơn 1, vote/chốt giờ gửi `expectedCollectionCycle`, PUT và AI Suggest/confirm gửi thêm `expectedPreferenceRound`. Tạo run trên đợt mới dùng cả hai trường và `expectedScheduleRevision`. Nhánh cập nhật gửi ba trường đó cùng `refresh: true`. Mở poll mới dùng chung `MEETUP_TIME_POLL_CREATION_ENABLED`, mặc định tắt. [Contract FE](fe-integration/fe-api-integration.md#mục-93--đổi-giờ-cập-nhật-gợi-ý-và-tạo-mới)
+
+**Migration và rollback 9.3.** `1792420000000` backfill meetup revision 0, đợt 1 và poll cũ thuộc đợt 1. Run trước migration thiếu snapshot revision chỉ đọc/replay lịch sử. Tạo đợt mới chuyển input và latest receipt sang `meetup_preference_history` trong cùng transaction với poll và meetup. Rollback giữ schema nếu đã có revision mới hoặc dữ liệu nhiều đợt. Thứ tự triển khai và guard down nằm trong [handoff BE](11_backend_integration_handoff.md).
+
+**Exit gate 9.3** — Kiểm chứng cả hai lựa chọn trên PostgreSQL/Redis local với provider fixture. Nhánh cập nhật bao phủ chưa có run, run đã vote, run đang chạy, đổi lặp hoặc đổi về giờ ban đầu, deep link cũ, hạn vote địa điểm và ca quán đóng cửa khi đổi 18:00 sang 21:00. Nhánh bắt đầu lại bao phủ meetup giờ cố định và meetup có poll cũ, chốt sau hạn và đóng sớm, input explicit mới không lấy từ đợt cũ, fallback, lịch sử actor-only, draft/receipt cũ, request đến muộn và đúng poll. Cả hai cần chứng minh quyền host, race nhiều thiết bị với vote/chốt, exact retry/double-tap, rollback khi ghi lỗi, không có run hay lời gọi provider lúc lưu giờ/mở đợt, chỉ một run hiệu lực, snapshot đúng giờ/đợt và phiếu địa điểm tách theo run. Kiểm tra run mới lỗi vẫn giữ giờ đã chốt, cùng migration/backfill và rollback trên dữ liệu cũ/mới.
+
+**Bằng chứng local 07/12/2026.** Build, typecheck, compile FE types và `git diff --check` pass. PostgreSQL/Redis Docker với provider fixture chạy 436 unit, 54 integration và 109 E2E, không skip. Migration `1792420000000` lên thành công và integration kiểm tra up/down/up trước khi có dữ liệu versioned, guard down sau khi có revision/đợt mới, cùng rollback poll và lịch sử sở thích khi ghi lỗi. E2E kiểm chứng 0 provider calls khi lưu giờ/mở đợt, ABA, worker hoàn tất muộn, ca quán đóng 20:00, retry cùng run, phiếu tách theo run, cạnh tranh chốt địa điểm, hai cách chốt poll mới, replay AI receipt và giữ lịch khi run thất bại. Gate backend và contract FE đạt trên local. Demo UI Android và rollout vẫn ở 9.4.
+
+**Tái lập.** Dùng các kết nối Docker local như 9.1, áp migration bằng `npm run migration:run`. Chạy `npm run typecheck`, `npm run build`, `npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts`, `npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand` và `git diff --check`. Chạy integration và E2E tuần tự. Fixture HTTP bật nhánh poll trong phạm vi test.
+
+### 9.4. Bàn giao và phát hành
+
+1. [ ] Cập nhật OpenAPI, DBML, handoff BE, tài liệu FE integration và thông số backlog sau khi hợp đồng được triển khai, với dữ liệu thử và kịch bản rollback. Đưa trạng thái UI và bản copy vào review trên hai vai trò theo Doc 24.
+2. [ ] Chạy lint, build, unit, integration PostgreSQL và E2E bằng provider fixture. Demo hai luồng trên Android, bao gồm link mở, gợi ý hết hiệu lực, cập nhật theo giờ mới và thao tác **Tạo mới** với poll/vòng sở thích mới. Kiểm request/revision trong log để xác minh không phát sinh chi phí provider từ thao tác lưu giờ.
+3. [x] Diễn tập tắt nhánh tạo poll trong khi vẫn có meetup đang bình chọn. Giữ đường đọc và xử lý an toàn poll đã tồn tại. Bản backend yêu cầu giờ khác `null` chỉ có thể quay lại sau khi đã xử lý dữ liệu đang chờ theo phương án rollback đã thử.
+
+4. [ ] Kiểm thử FE hai luồng tạo mới cùng hạn phản hồi, màn hình có hai phần độc lập **Bình chọn giờ** và **Sở thích**, trạng thái lưu riêng, xác nhận đóng sớm và recovery sau reconnect. Phần sở thích hỗ trợ nhập tay và tùy chọn AI Suggest có review/confirm. Kiểm thử FE và API bảo đảm nhập hoặc xác nhận bản nháp AI không tạo phiếu giờ, kể cả khi nội dung có nhắc giờ. Giữ compatibility cho client/meetup chưa có hạn. Đồng bộ OpenAPI, FE types và mã lỗi theo API thực tế khi triển khai.
+
+**Exit gate 9.4 — Còn mở.** Cần demo Android trên hai vai trò, review copy/trạng thái và kiểm chứng đường reconnect/deep link trên build thực tế. Lint toàn repo cũng còn lỗi. Chỉ bật nhánh nhiều giờ sau khi bản Android được phát hành có thể đọc và xử lý đầy đủ meetup chưa có giờ.
+
+| Hạng mục | Phiên bản và môi trường | Kết quả / bằng chứng |
+| --- | --- | --- |
+| Baseline 9.1–9.3 | `5e06f8b`, `e1abde8`, `04d7711`; checkout `04d7711` với thay đổi 9.4 trong working tree | Đối chiếu contract thật: API 33, BE-33, vote/chốt giờ, đóng sớm, AI preference, đổi giờ, refresh và `POST …/start-new`. OpenAPI được tạo trong E2E và kiểm tra route, header và scope. DBML khớp schema hiện hành. |
+| Backend | PostgreSQL/PostGIS + Redis Docker; Places, Routes và Gemini fixture | Build, typecheck, compile FE types, `git diff --check`, 436 unit, 54 integration, 110 E2E pass. Dùng DB và số đếm fixture để xác nhận 0 run/0 Places–Routes calls cho Lưu giờ, Tạo mới, chốt và đóng sớm. E2E xác minh đúng snapshot giờ/revision/đợt/vòng, stale run và replay. |
+| Rollback bằng cờ | HTTP fixture trên Docker | Tạo poll rồi tắt cả đường mở poll lúc tạo meetup và `start-new`. Hai thao tác mở mới nhận `MEETUP_TIME_POLL_UNAVAILABLE`. Poll có sẵn giữ detail và preview `PENDING`, người mới vẫn tham gia qua link hợp lệ, vote và host chốt được. Luồng giờ cố định vẫn chạy recommendation. Integration kiểm tra guard down và bảo toàn dữ liệu. |
+| Schema DB Neon | `.env` theo datasource migration | `1792400000000` đã có. Áp `1792410000000` và `1792420000000` trong một transaction, 37 → 39 migration. Xác minh đủ 9 cột đối chiếu và 0 pending. Đây là mốc schema. Phát hành backend/Android và trạng thái runtime chưa được xác minh. |
+| Lint toàn repo | Chạy kiểm tra trên workspace, không auto-fix | Baseline trước thay đổi 9.4 có 1.931 lỗi và 76 cảnh báo. Gate lint vẫn mở. |
+| Android | Chưa tìm thấy checkout hoặc APK/AAB trong workspace, `adb devices` trống | Chờ artifact/checkout và thiết bị hoặc emulator. Checklist hai vai trò nằm trong [Doc 24](24_meetup_scheduling_fe_design.md#ma-trận-nghiệm-thu-android-94). |
+| Rollout | `.env.example` giữ cờ `false` | Cờ được đặt `false` riêng cho lần kiểm thử; fixture chuyển trạng thái trong ca rollback. Giữ nguyên `.env` hiện có. Demo Android, review UI và xác nhận build đã phát hành là điều kiện trước bước bật poll. |
+
+**Tái lập local.** Trỏ `DATABASE_URL`, `DATABASE_DIRECT_URL`, `PREFERENCE_TEST_DATABASE_URL`, `REDIS_URL` và `PREFERENCE_TEST_REDIS_URL` về Docker test. Đặt `MEETUP_TIME_POLL_CREATION_ENABLED=false` ở process test. Chạy `npm run migration:run`, `npx eslint "src/**/*.ts" "test/**/*.ts"`, `npm run typecheck`, `npm run build`, `npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts`, `npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand` và `git diff --check`. Chạy integration rồi E2E khi cùng dùng DB/Redis. Ca riêng dùng `recommendation-runs.e2e-spec.ts -t 'publishes the final scheduling routes|gates a new run on official time'` sau `--runInBand`. Quy trình phát hành và rollback nằm trong [handoff BE](11_backend_integration_handoff.md#bàn-giao-schema-và-rollout-lịch-meetup-94).
+
+### 9.5. Thông báo lịch và nhắc trước buổi gặp
+
+**Phụ thuộc** — 9.4, transactional outbox, BullMQ và FCM. Meetups phát sự kiện lịch theo thay đổi nghiệp vụ. Chat ghi delivery cùng transaction lưu tin nhắn. Backend phụ trách lập lịch nhắc, xử lý retry và gửi FCM.
+
+1. [x] Phát sự kiện sau commit cho giờ vừa chốt và giờ đã đổi. Nội dung phân biệt hai trường hợp. Payload deep link về chi tiết meetup. FE tải lại trạng thái hiện tại khi mở từ push. Tránh gửi thêm push cập nhật chung cho cùng một thao tác đổi giờ.
+2. [x] Sau khi chốt địa điểm, dùng outbox để đăng ký một job nhắc trước 30 phút theo `meetupId` và revision lịch. Nếu chốt trong cửa sổ 30 phút, dùng push chốt địa điểm và bỏ lần nhắc riêng. Đặt khóa và lưu trạng thái giao để retry/worker chạy đồng thời không chủ động gửi lại lần nhắc đã giao thành công.
+3. [x] Tại thời điểm gửi, đọc trạng thái meetup, giờ hiện tại, revision và danh sách `accepted`. Bỏ job khi revision đã cũ, meetup hủy/kết thúc, địa điểm chưa chốt hoặc giờ gặp đã qua. Loại người đã `left` hoặc bị loại. Dùng cơ chế đọc lại làm lớp bảo vệ khi job cũ vẫn còn trong queue.
+
+4. [x] Bổ sung push FCM cho **Chat meetup** và **Chat trực tiếp** bên cạnh Socket hiện có. Chat meetup gửi đến thành viên đang `accepted` và còn quyền đọc chat, trừ người gửi. Chat trực tiếp chỉ gửi đến người nhận còn quyền đọc cuộc trò chuyện. Socket vẫn đồng bộ tin nhắn cho người gửi theo contract cũ. Ghi push delivery trong cùng transaction lưu tin, dùng ID delivery riêng cho mỗi kênh và liên kết qua `messageId`. Retry cùng `clientMessageId` giữ cùng tin và delivery. Dùng lại Outbox Worker/BullMQ/FCM, kiểm quyền trước khi gửi để loại người đã rời hoặc mất quyền trong lúc chờ. Dùng nội dung thông báo chung và ID cần cho điều hướng. FE mở đúng chat, tải HTTP history và dedup theo `messageId` khi nhận cả hai kênh.
+
+**Bằng chứng backend.** `meetup.aggregate.spec.ts` và `meetup-outbox.spec.ts` kiểm tra biên 30 phút, chốt poll, đổi giờ theo API lịch và đường legacy, sửa hạn và hủy. `scheduling-push.integration-spec.ts` dùng PostgreSQL/Redis thật và FCM giả để kiểm tra rollback, một nhắc theo revision, enqueue thất bại và restart, claim cạnh tranh, lỗi một phần và token bị thu hồi. `chat-favorites-admin.integration-spec.ts` kiểm chứng rollback lưu tin và người rời bị loại khỏi fan-out. HTTP E2E kiểm tra outbox chốt giờ và retry của chat trực tiếp. Test dispatcher kiểm tra người nhận, ID điều hướng và payload tối thiểu.
+
+**Lệnh tái lập.** Trỏ `DATABASE_URL`, `DATABASE_DIRECT_URL`, `PREFERENCE_TEST_DATABASE_URL`, `REDIS_URL` và `PREFERENCE_TEST_REDIS_URL` về test local. Đặt `FIREBASE_ENABLED=false`, giữ mặc định `MEETUP_TIME_POLL_CREATION_ENABLED=false`; ca HTTP bật poll trong fixture. Nếu cấu hình tâm trung bình được dùng, bật cap E0 và khai báo các giới hạn hữu hạn. Chạy `npm run migration:run`, `npm run typecheck`, `npm run build`, `npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts`, `npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand` và `git diff --check`. Chạy hai suite dùng DB/Redis lần lượt. Có thể chạy riêng `npm run test:integration -- scheduling-push.integration-spec.ts`.
+
+**Kết quả ngày 08/12/2026.** Baseline `04d7711` và working tree 9.5. Typecheck ứng dụng, build, compile FE types và `git diff --check` đạt. Unit 445/445, integration 62/62, HTTP E2E 110/110. AppModule local khởi động với outbox worker ready và Firebase tắt. Fixture đặt cap E0: 8 Places attempts, 16 Routes attempts, 2.500 Routes elements, concurrency 1 và deadline 30 giây. Typecheck mở rộng toàn bộ source/test ghi nhận 120 lỗi ở mã cũ. ESLint chế độ kiểm tra ghi nhận 1.893 lỗi và 75 cảnh báo. Suite push local chạy riêng với `--detectOpenHandles` đạt 8/8.
+
+**Migration và release.** Migration `1792430000000` thêm thời điểm đến hạn và trạng thái giao theo thiết bị, đã áp dụng trên Neon. Migration `1792440000000` đổi tên bảng giao thành `notification_deliveries` và giữ các bản ghi, khóa, claim hiện có. Đã áp dụng `1792440000000` trên Neon `public`, xác minh tên mới, khóa chính, FK và 0 migration chờ. Kiểm chứng sau migration đạt unit 448/448, integration 64/64 và HTTP E2E 110/110. Integration gồm ca đổi tên hai chiều giữ ID vật lý của bảng, dữ liệu giao, claim, unique key và FK cascade. Suite push 10/10 kiểm tra BullMQ, gửi giả theo đúng người nhận, hai luồng Socket chat và retry nhắc lịch. Smoke Neon chạy `TrackPushDelivery` trên bảng đã đổi tên, kiểm tra kết quả từng thiết bị và xác nhận rollback toàn bộ dữ liệu thử. [Thứ tự release và rollback](11_backend_integration_handoff.md#bàn-giao-push-lịch-và-chat-95).
+
+**Exit gate 9.5 — còn mở.** Phát hành phụ thuộc 9.4 và kiểm chứng Android. Kiểm chứng push chốt giờ, đổi giờ và hủy mở đúng màn hình. Hai lần xử lý cùng sự kiện chỉ đăng ký một job. Job cũ bị bỏ qua khi lịch đổi hoặc meetup bị hủy/kết thúc. Ca chốt sát giờ dùng một push chốt địa điểm. Worker retry bình thường và không gửi cho thành viên đã rời tại thời điểm lấy người nhận. Khi 9.6 hoàn tất, xác minh lại ca rời sau khi chốt bằng E2E. Với chat, kiểm chứng realtime giữ hành vi hiện có, push meetup đến đúng thành viên hợp lệ trừ người gửi và push trực tiếp chỉ đến người nhận. Kiểm thử rollback lưu tin, retry gửi tin và retry worker, ca người nhận mất quyền trước khi giao, payload tối thiểu, mở đúng cuộc trò chuyện và dedup Socket/push trên FE.
+
+### 9.6. Báo không tham gia sau khi chốt địa điểm
+
+**Phụ thuộc** — 9.5, membership và quyền vị trí realtime hiện có. Backend Meetup sở hữu chuyển trạng thái. Backend vị trí và thông báo kiểm tra quyền theo membership mới.
+
+1. [ ] Mở thao tác tự rời cho thành viên `accepted` ở `selected`. Giữ các ràng buộc khác của host và các trạng thái đã đóng. Tái sử dụng `left`, `leftAt` và sự kiện thay đổi thành viên, với xử lý an toàn khi gửi lại lệnh. Giữ địa điểm và snapshot của lượt đã chốt.
+2. [ ] Sau commit, cập nhật số người cho host và thông báo trạng thái cho phiên của người rời. Thu hồi quyền đọc/gửi vị trí theo meetup, kể cả kết nối mở từ trước. App dừng gửi theo phiên meetup và xóa marker liên quan. Kiểm quyền phía server cho các yêu cầu và fanout tiếp theo. Chế độ chia sẻ với bạn bè tuân cài đặt riêng.
+3. [ ] Áp dụng `left` cho việc nhận nhắc lịch và quyền vào album theo tư cách thành viên. Luồng tham gia lại bằng link cũ tiếp tục bị chặn. Rà soát quyền chat/lịch sử theo chính sách hiện hành của từng tính năng.
+
+**Exit gate 9.6** — Android demo rời khi đã chốt và bản đồ đang mở. Host thấy số người giảm, địa điểm đã chọn giữ nguyên. Tài khoản đã rời không gửi/nhận vị trí theo meetup từ kết nối cũ hoặc mới, không nhận nhắc lịch và không vào lại bằng link cũ. Kiểm thử quyền của host, retry, kết thúc/hủy đồng thời và chia sẻ vị trí với bạn bè theo cài đặt riêng.
+
+### 9.7. Album Khoảnh khắc riêng theo meetup
+
+**Phụ thuộc** — 9.6, quyền thành viên, lịch sử meetup và storage riêng tư. Bàn giao album riêng trước khi mở newsfeed.
+
+1. [ ] Tạo `moment_posts` liên kết meetup và tác giả, lưu nội dung/caption, quyền xem và thời điểm đăng/xóa. Tạo `moment_attachments` cho từng tệp với thứ tự, loại, khóa lưu trữ và metadata. Bản đầu hỗ trợ bài chữ, nhiều ảnh hoặc cả hai. Dữ liệu bài được đọc từ tab Khoảnh khắc và từ lịch sử của meetup đã kết thúc.
+2. [ ] Thành viên `accepted` có quyền đọc/đăng, kể cả khi mở lại meetup đã kết thúc. Người đăng xóa bài của mình. Thành viên đã rời/bị loại mất quyền album theo membership. Kiểm quyền ở chi tiết bài, danh sách và trước khi cấp URL tài nguyên riêng tư có hạn.
+3. [ ] Đặt giới hạn số tệp, dung lượng và loại ảnh, kiểm tra phía server. Chỉ công bố bài khi toàn bộ tệp đã sẵn sàng. Xử lý retry mà không nhân đôi bài hoặc ảnh. Khi upload lỗi một phần hoặc bài bị xóa, dọn tệp bằng cơ chế có retry và ẩn bài đã xóa ngay khỏi các đường đọc.
+
+**Exit gate 9.7** — Demo bài chữ, bài nhiều ảnh, đăng lại sau lỗi, xóa bài và mở album từ lịch sử. Kiểm tra người ngoài, người chỉ được mời, người đã rời và người bị loại không đọc được bài hay xin URL mới. Upload lỗi giữa chừng không làm xuất hiện bài dở dang và tệp thừa được dọn. URL đã cấp hết hạn theo chính sách lưu trữ.
+
+### 9.8. Newsfeed và tương tác bạn bè
+
+**Phụ thuộc** — 9.7, friendship/block. Album và feed hiển thị cùng bài đăng.
+
+1. [ ] Mặc định bài chỉ dành cho thành viên meetup. Tác giả chọn theo từng bài nếu muốn mở rộng tới bạn bè của mình. Kiểm tra tình bạn hiện tại và quyền chặn ở feed, chi tiết bài, media và thao tác tương tác. Feed có phân trang ổn định. Bạn bè được xem bài chỉ thấy nội dung được chia sẻ, quyền mở meetup hoặc album vẫn kiểm tra riêng.
+2. [ ] Thêm `moment_reactions` và `moment_comments`. Một lượt thích mỗi tài khoản mỗi bài. Kiểm quyền khi đọc/ghi tương tác. Chia sẻ qua link bài dùng cùng quy tắc quyền khi người nhận mở link.
+3. [ ] Đồng bộ UI album/feed khi bài bị xóa hoặc quyền xem đổi. Xác định quyền xóa bình luận và điểm tiếp nhận báo cáo trước khi phát hành tương tác cho bạn bè.
+
+**Exit gate 9.8** — Cùng một bài xuất hiện đúng ở album và feed, like/comment nhất quán giữa hai màn hình. Bạn của tác giả xem được bài được mở rộng. Tài khoản ngoài phạm vi, bị chặn hoặc đã hủy kết bạn mất quyền tương ứng, kể cả khi mở link trực tiếp hoặc yêu cầu ảnh. Bài bị xóa hoặc thu hẹp quyền biến mất khỏi feed của người mất quyền.
+
+### 9.9. Video trong Khoảnh khắc
+
+**Phụ thuộc** — 9.8 và luồng nhiều tệp đã ổn định. Dùng lại mô hình attachment và kiểm quyền media của album/feed.
+
+1. [ ] Xác nhận hỗ trợ video ở storage. Thống nhất giới hạn số tệp, dung lượng, thời lượng và định dạng. Thiết kế thumbnail, trạng thái tải/đang xử lý/sẵn sàng/lỗi và cách thử lại.
+2. [ ] Cho bài chứa video hoặc kết hợp ảnh/video theo giới hạn. Chỉ công bố bài khi toàn bộ tệp sẵn sàng. Dọn video và thumbnail nếu bài bị xóa hoặc upload thất bại. Kiểm quyền khi phát và khi cấp URL media.
+3. [ ] Bàn giao contract FE sau khi BE triển khai từng mốc. Đính kèm fixture, kết quả kiểm thử quyền, giới hạn thực tế và cách tắt riêng video khi cần rollback.
+
+**Exit gate 9.9** — Android demo bài có nhiều tệp ảnh/video, phát video trong album và feed, thử lại sau mạng lỗi, từ chối tệp vượt giới hạn và xóa tài nguyên. Các gate quyền theo 9.7–9.8 vẫn đạt. Khi tắt video, album bài chữ và ảnh tiếp tục hoạt động theo kịch bản release đã kiểm thử.

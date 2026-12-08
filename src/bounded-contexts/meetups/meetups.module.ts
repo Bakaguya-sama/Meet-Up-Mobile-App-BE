@@ -14,12 +14,19 @@ import type { InviteeEligibilityPort } from './application/ports/invitee-eligibi
 import { PROFILE_PREFERENCE_FALLBACK } from './application/ports/profile-preference-fallback.port';
 import type { ProfilePreferenceFallbackPort } from './application/ports/profile-preference-fallback.port';
 import { MeetupMembershipReader } from './application/public/meetup-membership-reader';
+import { MeetupPreferenceRounds } from './application/public/meetup-preference-rounds';
 import { MeetupCandidateSearchReader } from './application/public/meetup-candidate-search-reader';
 import { MeetupPreferenceReader } from './application/public/meetup-preference-reader';
 import { MeetupScheduleReader } from './application/public/meetup-schedule-reader';
 import { GetMeetupDetailQuery } from './application/queries/get-meetup-detail.query';
 import { ListMeetupsQuery } from './application/queries/list-meetups.query';
 import { GetMeetupPreferencesSummaryQuery } from './application/queries/get-meetup-preferences-summary.query';
+import { ReplaceTimePollVotesUseCase } from './application/use-cases/replace-time-poll-votes.use-case';
+import { FinalizeTimePollUseCase } from './application/use-cases/finalize-time-poll.use-case';
+import { ClosePreferenceCollectionEarlyUseCase } from './application/use-cases/close-preference-collection-early.use-case';
+import { ChangeMeetupScheduleUseCase } from './application/use-cases/change-meetup-schedule.use-case';
+import { StartNewMeetupCollectionUseCase } from './application/use-cases/start-new-meetup-collection.use-case';
+import { MeetupSchedulingController } from './presentation/http/meetup-scheduling.controller';
 import { CreateMeetupUseCase } from './application/use-cases/create-meetup.use-case';
 import { UpdateMeetupUseCase } from './application/use-cases/update-meetup.use-case';
 import { InviteParticipantsUseCase } from './application/use-cases/invite-participants.use-case';
@@ -39,6 +46,8 @@ import { RevokeMeetupInviteLinkUseCase } from './application/use-cases/revoke-me
 import { InviteeEligibilityAdapter } from './infrastructure/adapters/invitee-eligibility.adapter';
 import { ProfilePreferenceFallbackAdapter } from './infrastructure/adapters/profile-preference-fallback.adapter';
 import { TypeOrmMeetupPreferenceReader } from './infrastructure/adapters/meetup-preference-reader.adapter';
+import { MeetupTimePollEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
+import { MeetupTimeOptionEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from './infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
 import { ParticipantEntity } from './infrastructure/persistence/typeorm/entities/participant.typeorm-entity';
 import { ParticipantPreferenceEntity } from './infrastructure/persistence/typeorm/entities/participant-preference.typeorm-entity';
@@ -89,6 +98,8 @@ import {
     RecommendationHistoryModule,
     TypeOrmModule.forFeature([
       MeetupEntity,
+      MeetupTimePollEntity,
+      MeetupTimeOptionEntity,
       ParticipantEntity,
       ParticipantPreferenceEntity,
       MeetupInviteLinkEntity,
@@ -97,11 +108,44 @@ import {
   ],
   controllers: [
     MeetupsController,
+    MeetupSchedulingController,
     MeetupInviteLinksController,
     MeetupInviteLinkPreviewController,
     MeetupInviteLinkAcceptController,
   ],
   providers: [
+    ...[
+      ReplaceTimePollVotesUseCase,
+      FinalizeTimePollUseCase,
+      ClosePreferenceCollectionEarlyUseCase,
+      ChangeMeetupScheduleUseCase,
+    ].map((useCase) => ({
+      provide: useCase,
+      useFactory: (store: MeetupStorePort) => new useCase(store),
+      inject: [MEETUP_STORE],
+    })),
+    {
+      provide: StartNewMeetupCollectionUseCase,
+      useFactory: (
+        store: MeetupStorePort,
+        recommendations: RecommendationVotingReader,
+        config: ConfigService,
+      ) =>
+        new StartNewMeetupCollectionUseCase(
+          store,
+          recommendations,
+          config.get<boolean>('MEETUP_TIME_POLL_CREATION_ENABLED') === true,
+        ),
+      inject: [MEETUP_STORE, RecommendationVotingReader, ConfigService],
+    },
+    {
+      provide: MeetupPreferenceRounds,
+      useFactory: (
+        store: MeetupStorePort,
+        profiles: ProfilePreferenceFallbackPort,
+      ) => new MeetupPreferenceRounds(store, profiles),
+      inject: [MEETUP_STORE, PROFILE_PREFERENCE_FALLBACK],
+    },
     { provide: PREFERENCE_DRAFT_STORE, useClass: RedisPreferenceDraftStore },
     { provide: PREFERENCE_AUDIO, useClass: PreferenceAudioAdapter },
     { provide: MEETUP_STORE, useClass: TypeOrmMeetupRepository },
@@ -115,7 +159,7 @@ import {
       useFactory: (
         uow: MeetupVotingUnitOfWork,
         recommendations: RecommendationVotingReader,
-      ) => new CastMeetupVoteUseCase(uow, recommendations),
+      ) => new CastMeetupVoteUseCase(uow, recommendations, true),
       inject: [MEETUP_VOTING_UNIT_OF_WORK, RecommendationVotingReader],
     },
     {
@@ -124,7 +168,7 @@ import {
         uow: MeetupVotingUnitOfWork,
         recommendations: RecommendationVotingReader,
         winner: VoteWinnerDomainService,
-      ) => new FinalizeMeetupUseCase(uow, recommendations, winner),
+      ) => new FinalizeMeetupUseCase(uow, recommendations, winner, true),
       inject: [
         MEETUP_VOTING_UNIT_OF_WORK,
         RecommendationVotingReader,
@@ -220,14 +264,28 @@ import {
       useFactory: (store: MeetupInviteLinkStorePort) => new useCase(store),
       inject: [MEETUP_INVITE_LINK_STORE],
     })),
-    ...[CreateMeetupUseCase, InviteParticipantsUseCase].map((useCase) => ({
-      provide: useCase,
+    {
+      provide: CreateMeetupUseCase,
       useFactory: (
         store: MeetupStorePort,
         eligibility: InviteeEligibilityPort,
-      ) => new useCase(store, eligibility),
+        config: ConfigService,
+      ) =>
+        new CreateMeetupUseCase(
+          store,
+          eligibility,
+          config.get<boolean>('MEETUP_TIME_POLL_CREATION_ENABLED') === true,
+        ),
+      inject: [MEETUP_STORE, INVITEE_ELIGIBILITY, ConfigService],
+    },
+    {
+      provide: InviteParticipantsUseCase,
+      useFactory: (
+        store: MeetupStorePort,
+        eligibility: InviteeEligibilityPort,
+      ) => new InviteParticipantsUseCase(store, eligibility),
       inject: [MEETUP_STORE, INVITEE_ELIGIBILITY],
-    })),
+    },
     ...[GetMeetupMemberPreferenceUseCase, GetMeetupPreferencesSummaryQuery].map(
       (useCase) => ({
         provide: useCase,
@@ -278,6 +336,7 @@ import {
     })),
   ],
   exports: [
+    MeetupPreferenceRounds,
     MeetupMembershipReader,
     MeetupPreferenceReader,
     MeetupCandidateSearchReader,
