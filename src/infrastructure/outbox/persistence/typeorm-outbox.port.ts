@@ -15,7 +15,11 @@ export class TypeOrmTransactionalOutbox implements OutboxPort {
 
   async add(
     event: IntegrationEvent,
-    delivery: { destination: OutboxDestination; recipientIds?: string[] },
+    delivery: {
+      destination: OutboxDestination;
+      recipientIds?: string[];
+      deliverAfter?: Date;
+    },
   ): Promise<void> {
     const outboxEvent = new OutboxEventTypeOrmEntity();
     outboxEvent.id = event.eventId;
@@ -29,6 +33,19 @@ export class TypeOrmTransactionalOutbox implements OutboxPort {
     outboxEvent.lastError = null;
     outboxEvent.deliveredAt = null;
     outboxEvent.createdAt = new Date();
+    outboxEvent.deliverAfter = delivery.deliverAfter ?? outboxEvent.createdAt;
+
+    if (event.eventName === 'MeetupReminderDue.v1') {
+      await this.manager
+        .createQueryBuilder()
+        .insert()
+        .into(OutboxEventTypeOrmEntity)
+        .values({ ...outboxEvent, payload: () => ':reminderPayload' })
+        .setParameter('reminderPayload', JSON.stringify(event))
+        .orIgnore()
+        .execute();
+      return;
+    }
 
     await this.manager
       .getRepository(OutboxEventTypeOrmEntity)

@@ -92,19 +92,25 @@ export class TypeOrmDirectChatStore implements DirectChatStore {
             { id: conversation.id },
             { lastMessageId: message.id, lastMessageAt: message.sentAt },
           );
-        await new TypeOrmTransactionalOutbox(manager).add(
+        const outbox = new TypeOrmTransactionalOutbox(manager);
+        const event = {
+          eventId: message.id,
+          eventName: 'DirectChatMessageCreated.v1' as const,
+          occurredAt: message.sentAt.toISOString(),
+          conversationId: conversation.id,
+          messageId: message.id,
+          senderUserId: message.senderUserId,
+          recipientUserId: message.recipientUserId,
+        };
+        await outbox.add(event, {
+          destination: 'realtime',
+          recipientIds: [message.senderUserId, message.recipientUserId],
+        });
+        await outbox.add(
+          { ...event, eventId: randomUUID() },
           {
-            eventId: message.id,
-            eventName: 'DirectChatMessageCreated.v1',
-            occurredAt: message.sentAt.toISOString(),
-            conversationId: conversation.id,
-            messageId: message.id,
-            senderUserId: message.senderUserId,
-            recipientUserId: message.recipientUserId,
-          },
-          {
-            destination: 'realtime',
-            recipientIds: [message.senderUserId, message.recipientUserId],
+            destination: 'push',
+            recipientIds: [message.recipientUserId],
           },
         );
         return persisted;
@@ -182,8 +188,16 @@ export class TypeOrmDirectChatStore implements DirectChatStore {
     return this.hydrate(rows.reverse(), input.actorId, input.peerId);
   }
 
-  async hasConversation(actorId: string, peerId: string): Promise<boolean> {
-    return (await this.findConversation(actorId, peerId)) !== null;
+  async hasConversation(
+    actorId: string,
+    peerId: string,
+    conversationId?: string,
+  ): Promise<boolean> {
+    const conversation = await this.findConversation(actorId, peerId);
+    return (
+      conversation !== null &&
+      (conversationId === undefined || conversation.id === conversationId)
+    );
   }
 
   private async findConversation(actorId: string, peerId: string) {

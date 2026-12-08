@@ -344,6 +344,19 @@ Privacy: `memberEtas` có thể hiển thị cho mọi accepted participant; `vi
 
 ## 7. Chat, notifications, admin và system
 
+### Push lịch và chat (9.5)
+
+| `data.type` | Trường điều hướng | Khi người dùng bấm |
+| --- | --- | --- |
+| `meetup.time_confirmed`, `meetup.schedule_changed`, `meetup.reminder` | `meetupId`, `notificationId` | Mở chi tiết meetup rồi gọi `GET /api/v1/meetups/:meetupId`. |
+| `meetup.cancelled`, `meetup.finalized` | `meetupId`; kiểu chốt có thêm `placeId` theo contract cũ | Mở chi tiết và đọc trạng thái hiện tại. |
+| `chat.meetup_message` | `meetupId`, `conversationId`, `messageId`, `notificationId` | Mở chat meetup và tải `GET /api/v1/meetups/:meetupId/chat/messages`. |
+| `chat.direct_message` | `peerId`, `conversationId`, `messageId`, `notificationId` | Mở chat với người gửi và tải `GET /api/v1/chats/direct/:peerId/messages`. |
+
+Push chỉ báo có hoạt động mới. Khi mở từ thông báo cũ hoặc sau reconnect, dùng quyền và trạng thái trong response HTTP hiện tại. Nếu session hết hạn, khôi phục đăng nhập trước khi tải. Nếu mất quyền hoặc tài nguyên đã biến mất, hiển thị trạng thái phù hợp và dừng điều hướng sâu.
+
+Foreground đang xem đúng chat có thể để Socket cập nhật hoặc đồng bộ history và bỏ banner lặp. Background/cold start chuyển theo các ID trong bảng. Dùng `messageId` làm khóa hợp nhất tin và tránh hiển thị trùng khi Socket, push và history cùng về. Dùng `notificationId` để chống lặp thông báo mới khi được cung cấp. Socket vẫn có event cho thiết bị khác của người gửi. Push chat meetup gửi cho thành viên đang `accepted` đủ quyền trừ người gửi; push trực tiếp chỉ gửi người nhận đủ quyền. [Contract push và điều kiện phát hành](../outbox_event/notifications_api.md#outbox-và-fcm)
+
 | STT | Nhóm          | Tên             | Method + Endpoint                                     | Auth                           | Input                                                                                                                              | Response                                        | Error                                                                                | Mục đích                                        |
 | --- | ------------- | --------------- | ----------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------- |
 | 64  | Meetup chat   | List messages   | `GET /api/v1/meetups/:meetupId/chat/messages`         | Bearer member/former           | **Query:** `before?` ISO và `beforeId?` UUID phải đi cùng; `limit?`1..100<br>Type: `ChatMessagePageParams`                         | `200 MeetupChatMessageResponse[]`               | `400 – INVALID_INPUT`<br>`403 – CHAT_FORBIDDEN`                                      | Late member xem full history; former tới leftAt |

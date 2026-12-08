@@ -1,6 +1,9 @@
 export const INTEGRATION_EVENT_NAMES = [
   'MeetupCreated.v1',
   'MeetupUpdated.v1',
+  'MeetupTimeConfirmed.v1',
+  'MeetupScheduleChanged.v1',
+  'MeetupReminderDue.v1',
   'MeetupCancelled.v1',
   'MeetupFinished.v1',
   'MeetupMemberChanged.v1',
@@ -44,6 +47,10 @@ export type MeetupLifecycleV1 = EventMetadata<
 > & {
   meetupId: string;
 };
+
+export type MeetupScheduleNotificationV1 = EventMetadata<
+  'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1' | 'MeetupReminderDue.v1'
+> & { meetupId: string; scheduleRevision: number; scheduledAt: string };
 
 export type PreferenceUpdatedV1 = EventMetadata<'PreferenceUpdated.v1'> & {
   meetupId: string;
@@ -110,6 +117,7 @@ export type NearbyFriendDetectedV1 =
 export type IntegrationEvent =
   | MeetupCreatedV1
   | MeetupLifecycleV1
+  | MeetupScheduleNotificationV1
   | MeetupMemberChangedV1
   | PreferenceUpdatedV1
   | LocationUpdatedV1
@@ -166,6 +174,16 @@ export function isIntegrationEvent(value: unknown): value is IntegrationEvent {
         value.inviteeIds.every(
           (id) => typeof id === 'string' && UUID_PATTERN.test(id),
         )
+      );
+    case 'MeetupTimeConfirmed.v1':
+    case 'MeetupScheduleChanged.v1':
+    case 'MeetupReminderDue.v1':
+      return (
+        hasStrings(value, 'meetupId', 'scheduledAt') &&
+        !Number.isNaN(Date.parse(String(value.scheduledAt))) &&
+        typeof value.scheduleRevision === 'number' &&
+        Number.isSafeInteger(value.scheduleRevision) &&
+        value.scheduleRevision >= 0
       );
     case 'MeetupUpdated.v1':
     case 'MeetupCancelled.v1':

@@ -1,4 +1,6 @@
 import { SetMeetupMemberPreferenceUseCase } from '../src/bounded-contexts/meetups/application/use-cases/set-meetup-member-preference.use-case';
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
@@ -102,12 +104,17 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
         VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
     }).initialize();
     await db.runMigrations();
-    // Prove phase 9.2 is reversible before inserting fixtures.
+    // Prove the notification and poll migrations are reversible before inserting fixtures.
+    await db.undoLastMigration(); // notification delivery table rename
+    await db.undoLastMigration();
+    await db.undoLastMigration();
     await db.undoLastMigration();
     await db.runMigrations();
     store = new TypeOrmMeetupRepository(db);
@@ -213,6 +220,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => { meetup.leave(bob, new Date()); });
       expect((await store.findVisible(id, alice))?.timePollVotes?.counts).toEqual({});
       expect(await db.query('SELECT option_id FROM meetup_time_votes WHERE poll_id = $1', [timePoll!.id])).toHaveLength(2);
+      await db.undoLastMigration(); // notification delivery table rename
+      await db.undoLastMigration(); // scheduled outbox delivery
       await db.undoLastMigration(); // versioned schedules and collections
       await db.undoLastMigration(); // phase 9.2 has no closed data
       try {
@@ -228,11 +237,29 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => {
         meetup.finalizeTimePoll(alice, { optionId: timePoll!.options[0].id, requestHash: 'a'.repeat(64) }, new Date());
       });
-      await expect(db.undoLastMigration()).rejects.toThrow('Versioned scheduling data exists');
-      expect((await store.findVisible(id, alice))?.timePoll).toMatchObject({ chosenOptionId: timePoll!.options[0].id });
-      expect((await store.findById(id))?.scheduledAt?.getTime()).toBe(timePoll!.options[0].scheduledAt.getTime());
+      await db.undoLastMigration(); // notification delivery table rename
+      try {
+        await expect(db.undoLastMigration()).rejects.toThrow(
+          'Scheduling or chat delivery data exists',
+        );
+      } finally {
+        await db.runMigrations();
+      }
+      expect((await store.findVisible(id, alice))?.timePoll).toMatchObject({
+        chosenOptionId: timePoll!.options[0].id,
+      });
+      expect((await store.findById(id))?.scheduledAt?.getTime()).toBe(
+        timePoll!.options[0].scheduledAt.getTime(),
+      );
     } finally {
-      await db.query('DELETE FROM meetup_sessions WHERE id IN ($1, $2)', [id, fixedId]);
+      await db.query(
+        "DELETE FROM outbox_events WHERE payload->>'meetupId' = $1",
+        [id],
+      );
+      await db.query('DELETE FROM meetup_sessions WHERE id IN ($1, $2)', [
+        id,
+        fixedId,
+      ]);
     }
   });
 
@@ -310,6 +337,10 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         timePoll: { chosenOptionId: option.id, closedAt: at },
       });
     } finally {
+      await db.query(
+        "DELETE FROM outbox_events WHERE payload->>'meetupId' = $1",
+        [id],
+      );
       await db.query('DELETE FROM meetup_sessions WHERE id = $1', [id]);
     }
   });
@@ -344,7 +375,16 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       expect((await store.findById(id))?.participants.find((member) => member.userId === alice)?.budgetVnd).toBe(5000);
       await restart();
       expect(await store.findById(id)).toMatchObject({ collectionCycle: 2, scheduledAt: null });
-      await expect(db.undoLastMigration()).rejects.toThrow('Versioned scheduling data exists');
+      const runner = db.createQueryRunner();
+      await runner.startTransaction();
+      try {
+        await expect(
+          new VersionMeetupSchedulesAndCollections1792420000000().down(runner),
+        ).rejects.toThrow('Versioned scheduling data exists');
+      } finally {
+        await runner.rollbackTransaction();
+        await runner.release();
+      }
       expect(await db.query("SELECT input->>'budgetVnd' AS budget FROM meetup_preference_history WHERE meetup_id = $1 AND participant_id = $2",
         [id, state.participants[0].id])).toEqual([{ budget: '5000' }]);
     } finally {
@@ -402,6 +442,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const current = await catalog();
     expect(current).toHaveLength(29);
     expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
+    await db.undoLastMigration(); // notification delivery table rename
+    await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
@@ -502,6 +544,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // notification delivery table rename
+    await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
@@ -528,6 +572,8 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // notification delivery table rename
+      await db.undoLastMigration(); // scheduled outbox delivery
       await db.undoLastMigration(); // versioned schedules and collections
       await db.undoLastMigration(); // finalized time polls
       await db.undoLastMigration(); // meetup schedule polls

@@ -625,28 +625,6 @@
     created_at timestamptz [not null]
   }
 
-  Table notification_deliveries {
-    id uuid [pk]
-    recipient_user_id uuid [not null]
-    device_id uuid
-    notification_campaign_id uuid
-    meetup_id uuid
-    notification_event varchar(50) [not null] // e.g. meetup_invitation, place_selected, nearby_friend
-    title varchar(150) [not null]
-    body varchar(500) [not null]
-    data_json jsonb
-  delivery_status varchar(30) [not null, default: 'pending'] // pending, sent, failed
-    sent_at timestamptz
-    read_at timestamptz
-    failure_reason varchar(500)
-    created_at timestamptz [not null]
-
-    Indexes {
-      (recipient_user_id, read_at)
-      (meetup_id, notification_event)
-    }
-  }
-
   Table outbox_events {
     id uuid [pk]
     event_name varchar(100) [not null]
@@ -658,13 +636,28 @@
     attempt_count integer [not null, default: 0]
     last_error varchar(500)
     delivered_at timestamptz
+    deliver_after timestamptz [not null, default: `now()`]
     created_at timestamptz [not null]
 
     Indexes {
       (status, created_at)
     }
 
-    Note: 'Written in the same transaction as a domain change. A worker publishes it to Socket.IO, FCM or other consumers.'
+    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision.'
+  }
+
+  Table notification_deliveries {
+    outbox_event_id uuid [not null, ref: > outbox_events.id]
+    device_id uuid [not null]
+    status varchar(16) [not null] // pending, delivered, disabled, invalid_token
+    claim_id uuid
+    claim_until timestamptz
+
+    Indexes {
+      (outbox_event_id, device_id) [pk]
+    }
+
+    Note: 'Per-device FCM delivery and claim state. Renamed in 1792440000000. Outbox deletion cascades; device revocation preserves the result.'
   }
 
   Table recommendation_impressions {
@@ -802,10 +795,6 @@
   Ref: chat_messages.id < chat_conversations.last_message_id
   Ref: user_accounts.id < device_tokens.user_account_id
   Ref: user_accounts.id < notification_campaigns.created_by_user_id
-  Ref: user_accounts.id < notification_deliveries.recipient_user_id
-  Ref: device_tokens.id < notification_deliveries.device_id
-  Ref: notification_campaigns.id < notification_deliveries.notification_campaign_id
-  Ref: meetup_sessions.id < notification_deliveries.meetup_id
   Ref: user_accounts.id < user_reports.reporter_id
   Ref: user_accounts.id < user_reports.reported_user_id
   Ref: user_accounts.id < user_reports.handled_by_id

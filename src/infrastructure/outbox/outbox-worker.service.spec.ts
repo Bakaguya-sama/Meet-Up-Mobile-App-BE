@@ -4,6 +4,7 @@ const event = {
   id: '7bfc82cb-a0fa-488c-9ed4-870e7393ba15',
   eventName: 'MeetupFinalized.v1' as const,
   destination: 'push' as const,
+  attemptCount: 0,
   recipientIds: ['4e0f9f54-6f06-453d-bc0c-4e63fe80cf13'],
   payload: {
     eventId: '7bfc82cb-a0fa-488c-9ed4-870e7393ba15',
@@ -21,7 +22,7 @@ describe('OutboxWorkerService delivery', () => {
   let repository: { findOneBy: jest.Mock; update: jest.Mock };
   let dispatcher: { dispatch: jest.Mock };
   let worker: {
-    deliver(eventId: string, attemptNumber: number): Promise<void>;
+    deliver(eventId: string): Promise<void>;
   };
 
   beforeEach(() => {
@@ -40,7 +41,7 @@ describe('OutboxWorkerService delivery', () => {
   it('does not send a duplicate event that was already delivered', async () => {
     repository.findOneBy.mockResolvedValue({ ...event, status: 'delivered' });
 
-    await worker.deliver(event.id, 2);
+    await worker.deliver(event.id);
 
     expect(dispatcher.dispatch).not.toHaveBeenCalled();
     expect(repository.update).not.toHaveBeenCalled();
@@ -52,15 +53,38 @@ describe('OutboxWorkerService delivery', () => {
       new Error('Push notification delivery failed'),
     );
 
-    await expect(worker.deliver(event.id, 1)).rejects.toThrow(
+    await expect(worker.deliver(event.id)).rejects.toThrow(
       'Push notification delivery failed',
     );
 
-    expect(repository.update).toHaveBeenCalledWith(event.id, {
+    expect(repository.update).toHaveBeenCalledWith(
+      { id: event.id, status: 'pending' },
+      {
+        status: 'pending',
+        attemptCount: 1,
+        lastError: 'Push notification delivery failed',
+      },
+    );
+  });
+
+  it('retains the provider retry cap after a new queue job is created', async () => {
+    repository.findOneBy.mockResolvedValue({
+      ...event,
       status: 'pending',
-      attemptCount: 1,
-      lastError: 'Push notification delivery failed',
+      attemptCount: 4,
     });
+    dispatcher.dispatch.mockRejectedValue(
+      new Error('Push notification delivery failed'),
+    );
+    await worker.deliver(event.id);
+    expect(repository.update).toHaveBeenCalledWith(
+      { id: event.id, status: 'pending' },
+      {
+        status: 'failed',
+        attemptCount: 5,
+        lastError: 'Push notification delivery failed',
+      },
+    );
   });
 
   it('does not repeat the RecommendationReady side effect after delivery is recorded', async () => {
@@ -82,11 +106,11 @@ describe('OutboxWorkerService delivery', () => {
     };
     repository.findOneBy.mockResolvedValueOnce({ ...ready, status: 'pending' });
 
-    await worker.deliver(ready.id, 1);
+    await worker.deliver(ready.id);
 
     expect(dispatcher.dispatch).toHaveBeenCalledTimes(1);
     expect(repository.update).toHaveBeenCalledWith(
-      ready.id,
+      { id: ready.id, status: 'pending' },
       expect.objectContaining({ status: 'delivered' }),
     );
 
@@ -94,7 +118,7 @@ describe('OutboxWorkerService delivery', () => {
       ...ready,
       status: 'delivered',
     });
-    await worker.deliver(ready.id, 2);
+    await worker.deliver(ready.id);
     expect(dispatcher.dispatch).toHaveBeenCalledTimes(1);
   });
 });

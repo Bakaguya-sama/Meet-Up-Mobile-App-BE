@@ -1,3 +1,5 @@
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
@@ -146,6 +148,8 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
         VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         CreateMeetupInviteLinks1792120000000,
         AddPublicHandleToUserAccounts1792130000000,

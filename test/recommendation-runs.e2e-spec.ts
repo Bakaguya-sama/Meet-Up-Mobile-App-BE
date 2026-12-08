@@ -772,8 +772,25 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       const confirmed = attempts.find((result) => result.status === 200)!;
       const selected = confirmed.body.timePoll.chosenOptionId as string;
       await finalize({ optionId: selected, voteDeadlineAt: null }).expect(200);
-      await finalize({ optionId: selected, voteDeadlineAt: time(70) }).expect(409);
-      await request(app.getHttpServer()).get(pollPath).set('Authorization', authorization).expect(200)
+      await finalize({ optionId: selected, voteDeadlineAt: time(70) }).expect(
+        409,
+      );
+      const confirmationPushes = await db.query<
+        { payload: { scheduledAt: string } }[]
+      >(
+        `
+        SELECT payload FROM outbox_events WHERE payload->>'meetupId' = $1
+          AND event_name = 'MeetupTimeConfirmed.v1' AND destination = 'push'`,
+        [pollMeetupId],
+      );
+      expect(confirmationPushes).toHaveLength(1);
+      expect(confirmationPushes[0].payload.scheduledAt).toBe(
+        (confirmed.body as { scheduledAt: string }).scheduledAt,
+      );
+      await request(app.getHttpServer())
+        .get(pollPath)
+        .set('Authorization', authorization)
+        .expect(200)
         .expect(({ body }) => {
           expect(body.scheduledAt).toEqual(confirmed.body.scheduledAt);
           expect(body.timePoll).toMatchObject({ status: 'FINALIZED', chosenOptionId: selected });
@@ -924,6 +941,19 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       await close(decision).expect(200, closed.body);
       await close({ ...decision, optionId: second.id }).expect(409);
       await close({ ...decision, voteDeadlineAt: time(60) }).expect(409);
+      const confirmationPushes = await db.query<
+        { payload: { scheduledAt: string }; recipient_ids: string[] }[]
+      >(
+        `
+        SELECT payload, recipient_ids FROM outbox_events WHERE payload->>'meetupId' = $1
+          AND event_name = 'MeetupTimeConfirmed.v1' AND destination = 'push'`,
+        [id],
+      );
+      expect(confirmationPushes).toHaveLength(1);
+      expect(confirmationPushes[0].payload.scheduledAt).toBe(
+        (first as { scheduledAt: string }).scheduledAt,
+      );
+      expect(confirmationPushes[0].recipient_ids).toEqual([memberId]);
       await request(app.getHttpServer()).get(path).set('Authorization', host).expect(200)
         .expect(({ body }) => expect(body).toMatchObject({
           scheduledAt: first.scheduledAt, invitationDeadlineAt: inviteDeadline, voteDeadlineAt: null,

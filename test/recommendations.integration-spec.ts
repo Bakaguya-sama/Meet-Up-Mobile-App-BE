@@ -1,3 +1,5 @@
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
@@ -131,6 +133,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
         VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
         AddRecommendationTrafficWeatherContext1792160000000,
@@ -175,6 +179,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
         'weather_evidence',
       ]),
     );
+    await db.undoLastMigration(); // notification delivery table rename
+    await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls
@@ -290,6 +296,8 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
   it('preserves pre-round meetup and recommendation rows across down/up', async () => {
     const historical = run({ preferenceFingerprint: 'a'.repeat(64) });
     await repository.create(historical);
+    await db.undoLastMigration(); // notification delivery table rename
+    await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
     await db.undoLastMigration(); // finalized time polls
     await db.undoLastMigration(); // meetup schedule polls

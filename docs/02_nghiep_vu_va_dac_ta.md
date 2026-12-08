@@ -123,7 +123,7 @@ Quyền mặc định là **Chỉ thành viên meetup**. Khi có newsfeed, tác 
 | BR-26 | QR hồ sơ chỉ mở preview tối thiểu rồi dùng luồng gửi friend request hiện có; không tự kết bạn khi scan. `public_handle` unique/nullable ở `user_accounts`; preview và request QR dùng handle hoặc QR session token, không trả/nhận internal user ID. QR tạm thời dùng token entropy cao và Redis TTL. Cả hai loại đều áp dụng luật self/duplicate/block/rate-limit của friendship và không chứa email, số điện thoại, tọa độ hoặc access token. |
 | BR-27 | Kế hoạch sau cải tiến engine. Poll và quyền tham gia là hai việc độc lập. Chỉ thành viên `accepted` được trả lời trước hạn. Host chốt một lựa chọn còn ở tương lai sau hạn, kể cả khi chưa có phản hồi. Chỉ tạo recommendation run khi có giờ hẹn chính thức. |
 | BR-28 | Kế hoạch sau cải tiến engine. Thao tác đổi giờ riêng của host được phép trước khi chốt địa điểm, kể cả khi đã hết hạn mời. Các hạn phải phù hợp với giờ mới. Lưu giờ làm lượt cũ hết hiệu lực ngay, kể cả lượt đang chạy. Host chủ động tạo run mới qua **Cập nhật gợi ý** hoặc **Tìm địa điểm** sau đợt bắt đầu lại. Giữ phiếu cũ theo lượt để xem lại. Quy tắc sửa thông tin khác theo BR-07. |
-| BR-29 | Kế hoạch sau cải tiến engine. Thông báo giờ đã chốt/đổi gửi sau commit. Lần nhắc theo phiên bản lịch chỉ gửi khi meetup vẫn có địa điểm đã chốt và giờ gặp còn ở tương lai. Chỉ gửi cho thành viên `accepted` tại thời điểm lấy người nhận. |
+| BR-29 | Thông báo chốt hoặc đổi giờ gửi sau commit. Khi chốt quán trước mốc 30 phút, tạo một lần nhắc theo phiên bản lịch. Chỉ giao khi meetup vẫn `selected`, có địa điểm, giờ còn ở tương lai và người nhận vẫn `accepted`. |
 | BR-30 | Kế hoạch sau cải tiến engine. Thành viên `accepted` có thể tự rời meetup ở `selected`. Áp dụng lại trạng thái `left` và thời điểm rời. Quyền đọc/gửi vị trí theo meetup bị thu hồi và địa điểm cuối giữ nguyên. Link cũ không cấp lại quyền tham gia cho người đã rời. |
 | BR-31 | Kế hoạch sau cải tiến engine. Quyền album được kiểm tra theo membership dù meetup đã kết thúc. Chỉ tác giả xóa bài của mình. Bài nhiều tệp chỉ xuất hiện khi tất cả tệp sẵn sàng. |
 | BR-32 | Kế hoạch sau cải tiến engine. Newsfeed, bình luận, lượt thích, link bài và media đều kiểm tra quyền theo bài và trạng thái tình bạn/chặn hiện tại. Chia sẻ link không mở rộng đối tượng xem. Mỗi người có tối đa một lượt thích trên một bài. |
@@ -320,7 +320,7 @@ Sau khi có kết quả, API vote/finalize trả `runId` và candidate được 
 
 ### UC-20 Nhận thông báo và nhắc giờ hẹn
 
-**Luồng chính** — Khi host chốt hoặc đổi giờ, thành viên mở push vào chi tiết có giờ mới. Khi đã chốt quán, app nhắc trước buổi gặp. Meetup hủy, kết thúc hoặc job có phiên bản lịch cũ thì bỏ lần nhắc.
+**Luồng chính** — Khi host chốt hoặc đổi giờ, thành viên mở push vào chi tiết để tải lịch hiện hành. Khi host chốt quán trước mốc 30 phút, backend lên lịch nhắc một lần; chốt đúng mốc hoặc sát hơn chỉ dùng push chốt quán. Worker đọc lại giờ, revision, trạng thái và thành viên trước khi gửi. Nếu meetup đã hủy, kết thúc hoặc lịch đã cũ, worker bỏ qua. Push chat mở đúng cuộc trò chuyện và áp quyền đọc hiện hành khi tải lịch sử.
 
 ### UC-21 Báo không tham gia sau khi chốt
 

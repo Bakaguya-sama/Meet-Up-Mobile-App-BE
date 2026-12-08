@@ -8,7 +8,11 @@ export async function writeMeetupEvents(
   outbox: OutboxPort,
 ): Promise<void> {
   const state = meetup.snapshot();
-  for (const event of meetup.pendingEvents()) {
+  const events = meetup.pendingEvents();
+  const scheduleChanged = events.some(
+    (event) => event.name === 'MeetupScheduleChanged',
+  );
+  for (const event of events) {
     const metadata = {
       eventId: randomUUID(),
       meetupId: event.meetupId,
@@ -16,6 +20,18 @@ export async function writeMeetupEvents(
     };
     let integration: IntegrationEvent;
     switch (event.name) {
+      case 'MeetupTimeConfirmed':
+      case 'MeetupScheduleChanged': {
+        if (!state.scheduledAt)
+          throw new Error('Schedule notification requires an official time');
+        integration = {
+          ...metadata,
+          eventName: `${event.name}.v1`,
+          scheduledAt: state.scheduledAt.toISOString(),
+          scheduleRevision: state.scheduleRevision ?? 0,
+        };
+        break;
+      }
       case 'MeetupCreated':
         integration = {
           ...metadata,
@@ -60,7 +76,9 @@ export async function writeMeetupEvents(
     });
     if (
       event.name === 'MeetupCreated' ||
-      event.name === 'MeetupUpdated' ||
+      (event.name === 'MeetupUpdated' && !scheduleChanged) ||
+      event.name === 'MeetupTimeConfirmed' ||
+      event.name === 'MeetupScheduleChanged' ||
       event.name === 'MeetupCancelled' ||
       event.name === 'MeetupFinalized' ||
       (event.name === 'MeetupMemberChanged' &&
@@ -77,6 +95,23 @@ export async function writeMeetupEvents(
               : event.recipientIds.filter((id) => id !== state.organizerId),
         },
       );
+    }
+    if (integration.eventName === 'MeetupFinalized.v1') {
+      const deliverAfter = new Date(
+        Date.parse(integration.scheduledAt) - 30 * 60_000,
+      );
+      if (event.occurredAt < deliverAfter) {
+        await outbox.add(
+          {
+            ...metadata,
+            eventId: randomUUID(),
+            eventName: 'MeetupReminderDue.v1',
+            scheduledAt: integration.scheduledAt,
+            scheduleRevision: state.scheduleRevision ?? 0,
+          },
+          { destination: 'push', deliverAfter },
+        );
+      }
     }
   }
 }

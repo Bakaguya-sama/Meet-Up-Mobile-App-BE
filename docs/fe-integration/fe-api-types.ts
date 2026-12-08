@@ -905,6 +905,14 @@ export interface DirectChatMessageResponse {
 
 // ---------------------------------------------------------------------------
 // Notifications / admin / health
+
+/** FCM data for schedule and chat in §9.5. Fetch current HTTP state on open. */
+export type SchedulingAndChatPushData =
+  | { type: 'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder'; meetupId: UUID; notificationId: UUID }
+  | { type: 'meetup.cancelled'; meetupId: UUID }
+  | { type: 'meetup.finalized'; meetupId: UUID; placeId: UUID }
+  | { type: 'chat.meetup_message'; meetupId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID }
+  | { type: 'chat.direct_message'; peerId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID };
 // ---------------------------------------------------------------------------
 
 export interface RegisterDeviceTokenRequest {
@@ -990,6 +998,8 @@ export interface RealtimeError {
 export type IntegrationEventName =
   | 'MeetupCreated.v1'
   | 'MeetupUpdated.v1'
+  | 'MeetupTimeConfirmed.v1'
+  | 'MeetupScheduleChanged.v1'
   | 'MeetupCancelled.v1'
   | 'MeetupFinished.v1'
   | 'MeetupMemberChanged.v1'
@@ -1020,6 +1030,11 @@ export interface MeetupLifecycleV1 extends EventMetadata<
   | 'PreferenceCollectionChanged.v1'
 > {
   meetupId: UUID;
+}
+export interface MeetupScheduleEventV1 extends EventMetadata<'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1'> {
+  meetupId: UUID;
+  scheduledAt: ISODateTime;
+  scheduleRevision: number;
 }
 export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {
   meetupId: UUID;
@@ -1075,6 +1090,7 @@ export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMes
 export type IntegrationEvent =
   | MeetupCreatedV1
   | MeetupLifecycleV1
+  | MeetupScheduleEventV1
   | MeetupMemberChangedV1
   | PreferenceUpdatedV1
   | LocationUpdatedV1

@@ -50,6 +50,16 @@ Thiết kế trên Android cho các vai trò host, thành viên và bạn bè c�
 | **Newsfeed**       | Thiết kế tab **Bảng tin**, thẻ bài dùng chung với album, chi tiết bình luận, nút thích và chia sẻ link bài. Khi tạo bài, mặc định **Chỉ thành viên meetup**, tùy chọn **Thành viên và bạn bè của tôi**. Với người xem là bạn bè, tránh hiện chi tiết riêng của meetup. Dựng ca người nhận link thiếu quyền, tác giả xóa bài hoặc đổi đối tượng xem. |
 | **Video**          | Mở rộng bộ chọn tệp hỗn hợp, thumbnail, tiến độ tải/đang xử lý, trình phát và lỗi video. Dùng số liệu mẫu khi prototype giới hạn tệp. Thông số phát hành theo bàn giao BE.                                                                                                                                                                          |
 
+**Push chat 9.5.** Khi bấm push, mở chat meetup hoặc chat trực tiếp tương ứng rồi tải lịch sử. Kiểm thử người gửi không nhận push, chat meetup chỉ báo cho thành viên hợp lệ và chat trực tiếp chỉ báo cho người nhận. Cùng `messageId` từ Socket và push chỉ cập nhật tin nhắn một lần. Với push chốt giờ, đổi giờ, hủy, chốt quán hoặc nhắc giờ, mở chi tiết từ `meetupId` và tải trạng thái hiện tại. Nghiệm thu cả foreground, background và cold start, thông báo cũ hoặc khi vừa mất quyền. [Hợp đồng FE](fe-integration/fe-api-integration.md#push-lịch-và-chat-95)
+
+| Ca Android 9.5 | Bằng chứng nghiệm thu |
+| --- | --- |
+| Chốt hoặc đổi giờ, hủy, nhắc | Bấm push ở background và cold start. Detail hiển thị giờ và trạng thái mới nhất kể cả khi bấm thông báo cũ. |
+| Chat meetup | Thành viên nhận đúng thông báo, thiết bị khác của người gửi vẫn đồng bộ qua Socket. Mở đúng chat và xử lý trường hợp mất quyền trước lúc bấm. |
+| Chat trực tiếp | Chỉ người nhận có push. `peerId` mở chat với người gửi, một tin chỉ xuất hiện một lần khi nhận qua cả Socket, push và lịch sử. |
+
+Nghiệm thu đang chờ bản Android và thiết bị hoặc emulator; sử dụng fixture và lưu bằng chứng hai vai trò. Ca rời sau khi chốt quán được lặp lại ở 9.6.
+
 ## Luồng prototype cần bàn giao
 
 1. **Hẹn ngay** → nhận link → tham gia → host bấm **Tìm địa điểm**.

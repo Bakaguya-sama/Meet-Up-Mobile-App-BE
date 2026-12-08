@@ -56,6 +56,11 @@ describe('Meetup aggregate', () => {
     expect(() => meetup.finalizeTimePoll('alice', { optionId: 'two', requestHash: 'different' }, deadlineAt))
       .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
     expect(meetup.snapshot().scheduledAt?.getTime()).toBe(scheduledAt.getTime());
+    expect(
+      meetup
+        .pendingEvents()
+        .filter(({ name }) => name === 'MeetupTimeConfirmed'),
+    ).toHaveLength(1);
   });
 
   it('closes both windows before the poll deadline and rejects an old round after reopen', () => {
@@ -75,6 +80,11 @@ describe('Meetup aggregate', () => {
       .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
     expect(() => meetup.finalizeTimePoll('alice', { ...early, requestHash: 'regular' }, deadlineAt))
       .toThrow(code('MEETUP_TIME_POLL_FINALIZED'));
+    expect(
+      meetup
+        .pendingEvents()
+        .filter(({ name }) => name === 'MeetupTimeConfirmed'),
+    ).toHaveLength(1);
     expect(meetup.snapshot()).toMatchObject({
       scheduledAt, preferenceDeadlineAt: deadlineAt, preferenceClosedAt: now,
       timePoll: { chosenOptionId: 'one', closedAt: now, deadlineAt },

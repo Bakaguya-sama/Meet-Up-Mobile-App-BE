@@ -1,3 +1,5 @@
+import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
+import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
 import { VersionMeetupSchedulesAndCollections1792420000000 } from '../src/infrastructure/database/migrations/1792420000000-version-meetup-schedules-and-collections';
 import { FinalizeMeetupTimePolls1792410000000 } from '../src/infrastructure/database/migrations/1792410000000-finalize-meetup-time-polls';
 import { AddMeetupSchedulePolls1792400000000 } from '../src/infrastructure/database/migrations/1792400000000-add-meetup-schedule-polls';
@@ -158,6 +160,8 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
         AddMeetupSchedulePolls1792400000000,
         FinalizeMeetupTimePolls1792410000000,
         VersionMeetupSchedulesAndCollections1792420000000,
+        ScheduleOutboxPushDelivery1792430000000,
+        RenameNotificationDeliveries1792440000000,
         CreateRecommendationResults1792110000000,
         AddRecommendationTrafficWeatherContext1792160000000,
         AddRecommendationStaticDurationMetric1792170000000,
@@ -387,7 +391,27 @@ describe('BE-11, BE-19 and BE-20 HTTP over PostgreSQL', () => {
       .set(auth(memberId))
       .send({ clientMessageId, text: 'ignored retry content' })
       .expect(201);
-    expect(responseString(retried, 'id')).toBe(responseString(created, 'id'));
+    const messageId = responseString(created, 'id');
+    expect(responseString(retried, 'id')).toBe(messageId);
+    const deliveries: Array<{
+      id: string;
+      destination: string;
+      recipient_ids: string[];
+      payload: Record<string, unknown>;
+    }> = await db.query(
+      `SELECT id, destination, recipient_ids, payload FROM outbox_events WHERE payload->>'messageId' = $1 ORDER BY destination`,
+      [messageId],
+    );
+    expect(deliveries.map(({ destination }) => destination)).toEqual([
+      'push',
+      'realtime',
+    ]);
+    expect(deliveries[0].recipient_ids).toEqual([otherMemberId]);
+    expect(deliveries[1].recipient_ids).toEqual(
+      expect.arrayContaining([memberId, otherMemberId]),
+    );
+    expect(deliveries[0].id).not.toBe(deliveries[1].id);
+    expect(deliveries[0].payload).not.toHaveProperty('textContent');
     await request(app.getHttpServer())
       .get(`/api/v1/chats/direct/${memberId}/messages`)
       .set(auth(otherMemberId))

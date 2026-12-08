@@ -149,6 +149,8 @@ export type MeetupEvent = {
   name:
     | 'MeetupCreated'
     | 'MeetupUpdated'
+    | 'MeetupTimeConfirmed'
+    | 'MeetupScheduleChanged'
     | 'MeetupCancelled'
     | 'MeetupFinished'
     | 'MeetupFinalized'
@@ -354,10 +356,12 @@ export class Meetup {
       );
     }
     const details = validateDetails({ ...this.state, ...patch }, now);
-    if (details.scheduledAt?.getTime() !== this.state.scheduledAt?.getTime())
-      this.advanceScheduleRevision();
+    const scheduleChanged =
+      details.scheduledAt?.getTime() !== this.state.scheduledAt?.getTime();
+    if (scheduleChanged) this.advanceScheduleRevision();
     Object.assign(this.state, details);
     this.record('MeetupUpdated', now);
+    if (scheduleChanged) this.record('MeetupScheduleChanged', now);
   }
 
   assertScheduleRevision(expected: number | undefined): void {
@@ -418,6 +422,7 @@ export class Meetup {
     }
     this.applySchedule(scheduledAt, deadlines, now);
     this.record('MeetupUpdated', now);
+    if (!sameTime) this.record('MeetupScheduleChanged', now);
     return true;
   }
 
@@ -848,6 +853,7 @@ export class Meetup {
     poll.chosenOptionId = choice.id;
     poll.closedAt = new Date(now);
     poll.finalizationRequestHash = input.requestHash;
+    this.record('MeetupTimeConfirmed', now);
   }
 
   private applySchedule(

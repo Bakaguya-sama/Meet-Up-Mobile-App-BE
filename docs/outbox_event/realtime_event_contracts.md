@@ -30,6 +30,7 @@
 
 ### Direct chat
 
+- 9.5 bổ sung push cho chat meetup đến thành viên còn quyền đọc, trừ người gửi, và cho chat trực tiếp chỉ đến người nhận hợp lệ. Giữ nguyên recipient và payload Socket. Push có ID delivery riêng và liên kết với Socket qua `messageId`. [Contract push](notifications_api.md#outbox-và-fcm)
 - `direct:chat-message` là realtime delivery của `DirectChatMessageCreated.v1` trong outbox sau khi message đã commit, phát đến `user:{senderUserId}` và `user:{recipientUserId}`. Payload reference gồm `messageId`, `conversationId`, `senderUserId`, `recipientUserId`; `eventId = message.id`. Mobile lấy content/attachment URL qua HTTP.
 - HTTP send và PostgreSQL trigger đều yêu cầu friendship `accepted`. Sau unfriend/block, không gửi mới nhưng hai participant của conversation đã tồn tại vẫn đọc lịch sử qua `GET /api/v1/chats/direct/:peerId/messages`; không có event mới để fan-out.
 
@@ -48,6 +49,8 @@ Room chỉ là routing. Gateway ở BE-06 vẫn phải xác thực JWT khi hands
 | `MeetupInviteLinkAccepted.v1` | `meetupId`, `participantId`, `inviteLinkId`                                 |
 | `MeetupChatMessageCreated.v1` | `conversationId`, `messageId`, `meetupId`, `senderUserId`                   |
 | `DirectChatMessageCreated.v1` | `conversationId`, `messageId`, `senderUserId`, `recipientUserId`            |
+| `MeetupTimeConfirmed.v1`, `MeetupScheduleChanged.v1` | `meetupId`, `scheduledAt`, `scheduleRevision`; realtime và push có ID delivery riêng. |
+| `MeetupReminderDue.v1` | Push-only. Worker đọc lại quyền và trạng thái từ Meetups. |
 | `NearbyFriendDetected.v1` | `friendId`; push-only, recipient nằm trong metadata outbox                    |
 
 `LocationUpdated.v1` chỉ truyền trạng thái location đã được project cho người xem; event contract không có trường tọa độ.
@@ -87,7 +90,7 @@ Updates are throttled: at least ten seconds since the previous fan-out or at lea
 
 ## Firebase trong giai đoạn này
 
-`FIREBASE_ENABLED=false` là mặc định nên local development và contract test dùng `PushNotificationAdapter`, không cần service-account và không thể gửi push ra ngoài. Khi BE-07 hiện thực device-token store/FCM adapter, bật cờ này và cung cấp đủ `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` từ secret manager.
+`FIREBASE_ENABLED=false` là mặc định. Adapter FCM trả `disabled` khi test với cấu hình này. Test luồng retry dùng FCM giả. Bản phát hành dùng `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` và `FIREBASE_PRIVATE_KEY` từ secret manager theo [quy trình bàn giao 9.5](../11_backend_integration_handoff.md#bàn-giao-push-lịch-và-chat-95).
 
 ## BE-05: latest location
 

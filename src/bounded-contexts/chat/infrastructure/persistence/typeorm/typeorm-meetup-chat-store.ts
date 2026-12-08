@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox/persistence/typeorm-outbox.port';
@@ -58,21 +59,30 @@ export class TypeOrmMeetupChatStore implements MeetupChatStore {
           .andWhere('member.leftAt IS NULL')
           .orderBy('member.userId', 'ASC')
           .getMany();
-        await new TypeOrmTransactionalOutbox(manager).add(
-          {
-            eventId: message.id,
-            eventName: 'MeetupChatMessageCreated.v1',
-            occurredAt: message.sentAt.toISOString(),
-            conversationId: conversation.id,
-            messageId: message.id,
-            meetupId: message.meetupId,
-            senderUserId: message.senderUserId,
-          },
-          {
-            destination: 'realtime',
-            recipientIds: recipients.map((recipient) => recipient.userId),
-          },
+        const outbox = new TypeOrmTransactionalOutbox(manager);
+        const event = {
+          eventId: message.id,
+          eventName: 'MeetupChatMessageCreated.v1' as const,
+          occurredAt: message.sentAt.toISOString(),
+          conversationId: conversation.id,
+          messageId: message.id,
+          meetupId: message.meetupId,
+          senderUserId: message.senderUserId,
+        };
+        const recipientIds = recipients.map((recipient) => recipient.userId);
+        await outbox.add(event, { destination: 'realtime', recipientIds });
+        const pushRecipients = recipientIds.filter(
+          (id) => id !== message.senderUserId,
         );
+        if (pushRecipients.length) {
+          await outbox.add(
+            { ...event, eventId: randomUUID() },
+            {
+              destination: 'push',
+              recipientIds: pushRecipients,
+            },
+          );
+        }
         return { ...message, conversationId: conversation.id };
       });
     } catch (error) {
