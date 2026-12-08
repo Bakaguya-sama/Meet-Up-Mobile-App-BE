@@ -235,6 +235,12 @@ Backend 9.3 dùng trạng thái `PENDING` cho meetup bắt đầu lại từ bì
 
 Migration `1792420000000` thêm revision lịch, đợt phản hồi, snapshot của run và lưu input theo đợt. Backfill mặc định meetup revision `0`, đợt `1` và poll cũ đợt `1`. Run cũ thiếu snapshot revision tiếp tục đọc/replay, còn thao tác quyết định cần run mới. Triển khai schema trước backend tương thích. Chỉ đưa thao tác 9.3 vào FE khi các instance đều kiểm revision lịch và đợt. Giữ `MEETUP_TIME_POLL_CREATION_ENABLED=false` đến khi client đọc được trạng thái chờ giờ. Rollback bằng bản backend hiểu schema 9.3 và tắt mở poll mới. Down migration từ chối khi đã có revision mới hoặc lịch sử đợt để bảo toàn dữ liệu.
 
+### Bàn giao schema và rollout lịch meetup 9.4
+
+- Đã kiểm tra DB Neon lấy từ `.env`. `1792400000000` đã có. Áp `1792410000000` và `1792420000000` trong một transaction, từ 37 lên 39 migration. Kiểm tra sau commit thấy không còn pending và đủ 9 cột đối chiếu cho khóa sở thích, chốt poll, revision, đợt, snapshot và receipt. Diễn tập down chỉ trên Docker local.
+- Trình tự phát hành: schema → tất cả backend instance đọc được `PENDING`, revision và đợt mới với cờ tạo poll tắt → Android hỗ trợ đọc meetup chưa có giờ và toàn bộ luồng lịch → xác nhận demo/rollback → quyết định bật cờ riêng. `.env.example` đặt `false`. Cấu hình `.env` hiện có giá trị `true` trước đợt này, nên phép thử chạy với biến môi trường `false`; trạng thái runtime đã deploy chưa được xác minh.
+- Rollback ưu tiên tắt ghi poll mới và giữ backend/schema có khả năng xử lý poll đã tồn tại. Sau khi tắt, chạy lại kiểm tra preview, join, vote/chốt, lịch sử run và luồng một giờ. Nếu muốn lùi về build chỉ chấp nhận giờ khác null, kiểm kê meetup `PENDING`, mốc đóng sớm và các đợt/versioned trước. Hoàn tất hoặc xử lý chúng theo quy trình nghiệp vụ đã duyệt. Down guard bảo vệ dữ liệu; không ép giờ giả hoặc xóa lịch sử để qua guard.
+
 ## Bàn giao push lịch và chat (9.5)
 
 - Migration `1792430000000` thêm `outbox_events.deliver_after`, index cho pending đến hạn, unique reminder theo meetup/revision và bảng `outbox_device_deliveries`. Migration này đã được áp dụng và kiểm tra trên Neon schema `public`.

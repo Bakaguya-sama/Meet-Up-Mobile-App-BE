@@ -322,6 +322,10 @@ Sau **Tạo mới**, vote giờ và `finalize` gửi `expectedCollectionCycle`. 
 
 Giữ cùng key và body khi retry mở đợt hoặc tạo run. Mở đợt replay trả đúng đợt đã tạo, sau đó FE lấy detail hiện hành để tránh mở nhầm màn hình lịch sử. `IDEMPOTENCY_KEY_REUSED` báo body đã đổi. Với `MEETUP_SCHEDULE_REVISION_MISMATCH`, `MEETUP_COLLECTION_CYCLE_MISMATCH` hay `PREFERENCE_ROUND_MISMATCH`, tải lại detail trước khi xác nhận một thao tác mới. Chỉ bật vote/chốt quán cho run `COMPLETED` và `CURRENT_CONTEXT`. Deep link cũ vẫn đọc run lịch sử. [Kế hoạch 9.3](../13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
 
+#### Mục 9.4 — Kiểm tra tích hợp Android
+
+Dùng đúng route `POST /api/v1/meetups/:meetupId/start-new`. Đọc meetup detail qua API dù luồng tạo poll đang tắt, vì cờ chỉ chặn thao tác mở poll mới. Meetup đã `PENDING` vẫn có thể vào qua link hợp lệ, vote và chốt theo hạn. Client cũ dùng nhánh giờ cố định và có thể omit hạn sở thích. Kiểm tra UI hai tài khoản theo [ma trận nghiệm thu Android](../24_meetup_scheduling_fe_design.md#ma-trận-nghiệm-thu-android-94).
+
 ## 6. Recommendations và favorites
 
 | STT | Nhóm             | Tên                | Method + Endpoint                                                           | Auth                        | Input                                                                                                                                                                                         | Response                                 | Error                                                                                                                                                                              | Mục đích                                                                                                      |

@@ -60,6 +60,19 @@ Thiết kế trên Android cho các vai trò host, thành viên và bạn bè c�
 
 Nghiệm thu đang chờ bản Android và thiết bị hoặc emulator; sử dụng fixture và lưu bằng chứng hai vai trò. Ca rời sau khi chốt quán được lặp lại ở 9.6.
 
+## Ma trận nghiệm thu Android 9.4
+
+Trạng thái hiện tại: chờ checkout hoặc bản cài Android và thiết bị/emulator. Các ca sau dùng dữ liệu fixture, hai tài khoản organizer và participant, và cùng backend test. Khi chạy, ghi build Android, backend commit, môi trường, thiết bị, kết quả và liên kết ảnh/video hoặc log đã ẩn thông tin nhạy cảm.
+
+| Ca | Organizer | Participant và bằng chứng cần lưu |
+| --- | --- | --- |
+| Hẹn một giờ | Tạo có hạn sở thích, đóng sớm hoặc đợi hết hạn, tìm và chốt quán | Mở link, nhập sở thích, vote quán. Lặp với request legacy omit hạn. |
+| Poll giờ | Chốt sau hạn và thử đóng sớm trên poll khác | Vote nhiều giờ, bỏ chọn, lưu sở thích ở khu vực riêng. Kiểm tra loading, lỗi và retry từng phần. |
+| AI và reconnect | Đóng cửa sổ sở thích trong khi thành viên đang mở draft | Thử “Mình rảnh 19:30 và thích ăn pizza”; review/PUT chỉ lưu sở thích. Tải lại sau mất mạng, kiểm tra draft cũ và exact retry receipt. |
+| Đổi lịch và cập nhật | Lưu giờ mới, sau đó bấm Cập nhật gợi ý | Deep link cũ vẫn xem được. Vote/chốt trên cũ bị khóa. Run mới có phiếu riêng. |
+| Tạo mới | Form trống, mở poll mới, chốt giờ và bấm Tìm địa điểm | Cùng meetup ID, hiển thị Đang chọn giờ, poll và sở thích mới. Thử màn hình cũ và reconnect. |
+| Tắt tạo poll | Thử tạo poll và Tạo mới sau khi tắt | Poll đã mở vẫn đọc, mở link, vote và chốt được. Kiểm tra client giờ cố định. |
+
 ## Luồng prototype cần bàn giao
 
 1. **Hẹn ngay** → nhận link → tham gia → host bấm **Tìm địa điểm**.

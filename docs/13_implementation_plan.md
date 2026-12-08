@@ -1606,11 +1606,23 @@ Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao l�
 
 1. [ ] Cập nhật OpenAPI, DBML, handoff BE, tài liệu FE integration và thông số backlog sau khi hợp đồng được triển khai, với dữ liệu thử và kịch bản rollback. Đưa trạng thái UI và bản copy vào review trên hai vai trò theo Doc 24.
 2. [ ] Chạy lint, build, unit, integration PostgreSQL và E2E bằng provider fixture. Demo hai luồng trên Android, bao gồm link mở, gợi ý hết hiệu lực, cập nhật theo giờ mới và thao tác **Tạo mới** với poll/vòng sở thích mới. Kiểm request/revision trong log để xác minh không phát sinh chi phí provider từ thao tác lưu giờ.
-3. [ ] Diễn tập tắt nhánh tạo poll trong khi vẫn có meetup đang bình chọn. Giữ đường đọc và xử lý an toàn poll đã tồn tại. Bản backend yêu cầu giờ khác `null` chỉ có thể quay lại sau khi đã xử lý dữ liệu đang chờ theo phương án rollback đã thử.
+3. [x] Diễn tập tắt nhánh tạo poll trong khi vẫn có meetup đang bình chọn. Giữ đường đọc và xử lý an toàn poll đã tồn tại. Bản backend yêu cầu giờ khác `null` chỉ có thể quay lại sau khi đã xử lý dữ liệu đang chờ theo phương án rollback đã thử.
 
 4. [ ] Kiểm thử FE hai luồng tạo mới cùng hạn phản hồi, màn hình có hai phần độc lập **Bình chọn giờ** và **Sở thích**, trạng thái lưu riêng, xác nhận đóng sớm và recovery sau reconnect. Phần sở thích hỗ trợ nhập tay và tùy chọn AI Suggest có review/confirm. Kiểm thử FE và API bảo đảm nhập hoặc xác nhận bản nháp AI không tạo phiếu giờ, kể cả khi nội dung có nhắc giờ. Giữ compatibility cho client/meetup chưa có hạn. Đồng bộ OpenAPI, FE types và mã lỗi theo API thực tế khi triển khai.
 
-**Exit gate 9.4** — Đạt các gate 9.1–9.3, có bằng chứng Android và rollback. Chỉ bật nhánh nhiều giờ khi các màn hình được phát hành để đọc và xử lý đầy đủ meetup chưa có giờ.
+**Exit gate 9.4 — Còn mở.** Cần demo Android trên hai vai trò, review copy/trạng thái và kiểm chứng đường reconnect/deep link trên build thực tế. Lint toàn repo cũng còn lỗi. Chỉ bật nhánh nhiều giờ sau khi bản Android được phát hành có thể đọc và xử lý đầy đủ meetup chưa có giờ.
+
+| Hạng mục | Phiên bản và môi trường | Kết quả / bằng chứng |
+| --- | --- | --- |
+| Baseline 9.1–9.3 | `5e06f8b`, `e1abde8`, `04d7711`; checkout `04d7711` với thay đổi 9.4 trong working tree | Đối chiếu contract thật: API 33, BE-33, vote/chốt giờ, đóng sớm, AI preference, đổi giờ, refresh và `POST …/start-new`. OpenAPI được tạo trong E2E và kiểm tra route, header và scope. DBML khớp schema hiện hành. |
+| Backend | PostgreSQL/PostGIS + Redis Docker; Places, Routes và Gemini fixture | Build, typecheck, compile FE types, `git diff --check`, 436 unit, 54 integration, 110 E2E pass. Dùng DB và số đếm fixture để xác nhận 0 run/0 Places–Routes calls cho Lưu giờ, Tạo mới, chốt và đóng sớm. E2E xác minh đúng snapshot giờ/revision/đợt/vòng, stale run và replay. |
+| Rollback bằng cờ | HTTP fixture trên Docker | Tạo poll rồi tắt cả đường mở poll lúc tạo meetup và `start-new`. Hai thao tác mở mới nhận `MEETUP_TIME_POLL_UNAVAILABLE`. Poll có sẵn giữ detail và preview `PENDING`, người mới vẫn tham gia qua link hợp lệ, vote và host chốt được. Luồng giờ cố định vẫn chạy recommendation. Integration kiểm tra guard down và bảo toàn dữ liệu. |
+| Schema DB Neon | `.env` theo datasource migration | `1792400000000` đã có. Áp `1792410000000` và `1792420000000` trong một transaction, 37 → 39 migration. Xác minh đủ 9 cột đối chiếu và 0 pending. Đây là mốc schema. Phát hành backend/Android và trạng thái runtime chưa được xác minh. |
+| Lint toàn repo | Chạy kiểm tra trên workspace, không auto-fix | Baseline trước thay đổi 9.4 có 1.931 lỗi và 76 cảnh báo. Gate lint vẫn mở. |
+| Android | Chưa tìm thấy checkout hoặc APK/AAB trong workspace, `adb devices` trống | Chờ artifact/checkout và thiết bị hoặc emulator. Checklist hai vai trò nằm trong [Doc 24](24_meetup_scheduling_fe_design.md#ma-trận-nghiệm-thu-android-94). |
+| Rollout | `.env.example` giữ cờ `false` | Cờ được đặt `false` riêng cho lần kiểm thử; fixture chuyển trạng thái trong ca rollback. Giữ nguyên `.env` hiện có. Demo Android, review UI và xác nhận build đã phát hành là điều kiện trước bước bật poll. |
+
+**Tái lập local.** Trỏ `DATABASE_URL`, `DATABASE_DIRECT_URL`, `PREFERENCE_TEST_DATABASE_URL`, `REDIS_URL` và `PREFERENCE_TEST_REDIS_URL` về Docker test. Đặt `MEETUP_TIME_POLL_CREATION_ENABLED=false` ở process test. Chạy `npm run migration:run`, `npx eslint "src/**/*.ts" "test/**/*.ts"`, `npm run typecheck`, `npm run build`, `npx tsc --noEmit --strict --skipLibCheck docs/fe-integration/fe-api-types.ts`, `npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand` và `git diff --check`. Chạy integration rồi E2E khi cùng dùng DB/Redis. Ca riêng dùng `recommendation-runs.e2e-spec.ts -t 'publishes the final scheduling routes|gates a new run on official time'` sau `--runInBand`. Quy trình phát hành và rollback nằm trong [handoff BE](11_backend_integration_handoff.md#bàn-giao-schema-và-rollout-lịch-meetup-94).
 
 ### 9.5. Thông báo lịch và nhắc trước buổi gặp
 

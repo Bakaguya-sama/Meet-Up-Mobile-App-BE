@@ -384,6 +384,7 @@ export interface MeetupTimePollResponse {
 
 export interface ReplaceTimePollVotesRequest {
   optionIds: UUID[];
+  /** Required when detail reports collectionCycle > 1. */
   expectedCollectionCycle?: number;
 }
 export type ReplaceTimePollVotesResponse = Pick<
@@ -434,6 +435,7 @@ export interface StartNewMeetupCollectionRequest {
   preferenceDeadlineAt: ISODateTime;
 }
 export interface StartNewMeetupCollectionHeaders {
+  /** UUID v4. Keep the same key and request on retry. */
   'Idempotency-Key': UUID;
 }
 export interface StartNewMeetupCollectionResponse {
