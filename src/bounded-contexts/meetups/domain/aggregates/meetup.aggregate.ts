@@ -586,8 +586,6 @@ export class Meetup {
   }
 
   leave(actorId: string, now: Date): void {
-    this.assertVisible(actorId);
-    this.assertEditable();
     if (actorId === this.state.organizerId)
       throw new MeetupError(
         'MEETUP_FORBIDDEN',
@@ -595,7 +593,18 @@ export class Meetup {
       );
     const participant = this.state.participants.find(
       (p) => p.userId === actorId,
-    )!;
+    );
+    if (participant?.status === 'left') return;
+    this.assertVisible(actorId);
+    // Retried leave requests remain successful even if the meetup was closed
+    // after the original request committed.
+    if (!participant)
+      throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
+    if (!['inviting', 'choosing', 'selected'].includes(this.state.status))
+      throw new MeetupError(
+        'MEETUP_NOT_EDITABLE',
+        'Members can only leave an open meetup',
+      );
     if (participant.status !== 'accepted')
       throw new MeetupError(
         'MEETUP_MEMBER_CONFLICT',
