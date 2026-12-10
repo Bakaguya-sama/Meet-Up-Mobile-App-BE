@@ -222,6 +222,7 @@ export interface RecommendationRunView extends RecommendationRunResult {
 }
 
 export interface RecommendationPublicResult {
+  recommendationPlaceId: string;
   rank: number;
   canonicalCandidateKey: string;
   candidate: Pick<
@@ -230,6 +231,8 @@ export interface RecommendationPublicResult {
     | 'provider'
     | 'providerPlaceId'
     | 'name'
+    | 'latitude'
+    | 'longitude'
     | 'rating0To5'
     | 'userRatingCount'
   >;

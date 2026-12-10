@@ -165,27 +165,51 @@ export class TypeOrmRecommendationRunRepository implements RecommendationRunStor
   }
 
   private async findOne(where: FindOptionsWhere<RecommendationRunEntity>) {
-    const row = await this.manager
+    const manager = this.manager;
+    const row = await manager
       .getRepository(RecommendationRunEntity)
-      .findOne({
-        where,
-        relations: { candidates: true, memberFeatures: true, places: true },
-        order: {
-          candidates: { finalRank: 'ASC', canonicalCandidateKey: 'ASC' },
-          memberFeatures: {
-            canonicalCandidateKey: 'ASC',
-            participantId: 'ASC',
-          },
-        },
+      .findOne({ where });
+    if (!row) return null;
+
+    const loadCandidates = () =>
+      manager.getRepository(RecommendationCandidateEntity).find({
+        where: { runId: row.id },
+        order: { finalRank: 'ASC', canonicalCandidateKey: 'ASC' },
       });
-    return row
-      ? {
-          ...toDomain(row),
-          candidates: (row.candidates ?? []).map(toCandidate),
-          memberFeatures: (row.memberFeatures ?? []).map(cloneMemberFeature),
-          places: (row.places ?? []).map(clonePlace),
-        }
-      : null;
+    const loadMemberFeatures = () =>
+      manager.getRepository(RecommendationMemberFeatureEntity).find({
+        where: { runId: row.id },
+        order: { canonicalCandidateKey: 'ASC', participantId: 'ASC' },
+      });
+    const loadPlaces = () =>
+      manager.getRepository(RecommendationPlaceEntity).find({
+        where: { runId: row.id },
+        order: { rank: 'ASC' },
+      });
+
+    let candidates: RecommendationCandidateEntity[];
+    let memberFeatures: RecommendationMemberFeatureEntity[];
+    let places: RecommendationPlaceEntity[];
+
+    if (preferenceTransaction.getStore()) {
+      // Avoid concurrent queries on the single QueryRunner inside a Postgres transaction.
+      candidates = await loadCandidates();
+      memberFeatures = await loadMemberFeatures();
+      places = await loadPlaces();
+    } else {
+      [candidates, memberFeatures, places] = await Promise.all([
+        loadCandidates(),
+        loadMemberFeatures(),
+        loadPlaces(),
+      ]);
+    }
+
+    return {
+      ...toDomain(row),
+      candidates: candidates.map(toCandidate),
+      memberFeatures: memberFeatures.map(cloneMemberFeature),
+      places: places.map(clonePlace),
+    };
   }
 }
 

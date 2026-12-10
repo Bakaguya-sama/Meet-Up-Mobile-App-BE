@@ -9,10 +9,11 @@ export class GetLatestLocationQuery {
   ) {}
 
   async execute(input: ReadLocationAccess) {
-    const sample = await this.locations.get(
-      input.ownerId,
-      input.scope === 'meetup' ? input.meetupId : undefined,
-    );
+    const sample =
+      input.scope === 'meetup' && input.meetupId
+        ? ((await this.locations.get(input.ownerId, input.meetupId)) ??
+          (await this.locations.get(input.ownerId)))
+        : await this.locations.get(input.ownerId, undefined);
     if (!sample) return null;
     return this.access.projectForViewer(input, sample);
   }

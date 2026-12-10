@@ -711,6 +711,8 @@ export interface RecommendationResultResponse {
     canonicalCandidateKey: string;
     providerPlaceId: string;
     name: string;
+    latitude: number;
+    longitude: number;
   };
   memberEtas: Array<{ participantId: UUID; etaSeconds: number }>;
   weatherWarning?: {

@@ -51,4 +51,21 @@ describe('GetLatestLocationQuery', () => {
 
     expect(get).toHaveBeenCalledWith('owner-id', undefined);
   });
+
+  it('falls back to general user live location when meetup-scoped key is absent', async () => {
+    get.mockResolvedValueOnce(null).mockResolvedValueOnce(sample);
+    const input = {
+      ownerId: 'owner-id',
+      viewerId: 'viewer-id',
+      scope: 'meetup' as const,
+      meetupId: 'meetup-a',
+    };
+
+    const result = await query.execute(input);
+
+    expect(get).toHaveBeenNthCalledWith(1, 'owner-id', 'meetup-a');
+    expect(get).toHaveBeenNthCalledWith(2, 'owner-id');
+    expect(projectForViewer).toHaveBeenCalledWith(input, sample);
+    expect(result).toEqual({ ...sample, isApproximate: false });
+  });
 });

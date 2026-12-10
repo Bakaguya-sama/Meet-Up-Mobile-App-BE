@@ -455,6 +455,7 @@ function recommendationRunSchema(): Extract<
         items: {
           type: 'object',
           required: [
+            'recommendationPlaceId',
             'rank',
             'avgEtaSeconds',
             'maxEtaSeconds',
@@ -464,6 +465,7 @@ function recommendationRunSchema(): Extract<
             'explanation',
           ],
           properties: {
+            recommendationPlaceId: { type: 'string', format: 'uuid' },
             rank: { type: 'integer' },
             avgEtaSeconds: { type: 'number' },
             maxEtaSeconds: { type: 'number' },
@@ -476,11 +478,19 @@ function recommendationRunSchema(): Extract<
             openingEvidence: { type: 'object', nullable: true },
             candidate: {
               type: 'object',
-              required: ['canonicalCandidateKey', 'providerPlaceId', 'name'],
+              required: [
+                'canonicalCandidateKey',
+                'providerPlaceId',
+                'name',
+                'latitude',
+                'longitude',
+              ],
               properties: {
                 canonicalCandidateKey: { type: 'string' },
                 providerPlaceId: { type: 'string' },
                 name: { type: 'string' },
+                latitude: { type: 'number' },
+                longitude: { type: 'number' },
               },
             },
             memberEtas: {
