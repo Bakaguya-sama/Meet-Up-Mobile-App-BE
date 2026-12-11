@@ -1648,7 +1648,7 @@ Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao l�
 
 **Phụ thuộc** — 9.5, membership và quyền vị trí realtime hiện có. Backend Meetup sở hữu chuyển trạng thái. Backend vị trí và thông báo kiểm tra quyền theo membership mới.
 
-1. [ ] Mở thao tác tự rời cho thành viên `accepted` ở `selected`. Giữ các ràng buộc khác của host và các trạng thái đã đóng. Tái sử dụng `left`, `leftAt` và sự kiện thay đổi thành viên, với xử lý an toàn khi gửi lại lệnh. Giữ địa điểm và snapshot của lượt đã chốt.
+1. [x] Mở thao tác tự rời cho thành viên `accepted` ở `selected`. Giữ các ràng buộc khác của host và các trạng thái đã đóng. Tái sử dụng `left`, `leftAt` và sự kiện thay đổi thành viên, với xử lý an toàn khi gửi lại lệnh. Giữ địa điểm và snapshot của lượt đã chốt.
 2. [ ] Sau commit, cập nhật số người cho host và thông báo trạng thái cho phiên của người rời. Thu hồi quyền đọc/gửi vị trí theo meetup, kể cả kết nối mở từ trước. App dừng gửi theo phiên meetup và xóa marker liên quan. Kiểm quyền phía server cho các yêu cầu và fanout tiếp theo. Chế độ chia sẻ với bạn bè tuân cài đặt riêng.
 3. [ ] Áp dụng `left` cho việc nhận nhắc lịch và quyền vào album theo tư cách thành viên. Luồng tham gia lại bằng link cũ tiếp tục bị chặn. Rà soát quyền chat/lịch sử theo chính sách hiện hành của từng tính năng.
 
