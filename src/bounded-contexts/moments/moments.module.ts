@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { FriendsModule } from '../friends/friends.module';
 import { MeetupsModule } from '../meetups/meetups.module';
 import { AuthModule } from '../auth/auth.module';
@@ -8,7 +9,12 @@ import { TypeOrmMomentsPersistence } from './infrastructure/persistence/typeorm/
 import { MomentsController } from './presentation/http/moments.controller';
 
 @Module({
-  imports: [AuthModule, FriendsModule, MeetupsModule],
+  imports: [
+    AuthModule,
+    FriendsModule,
+    MeetupsModule,
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 5 }]),
+  ],
   controllers: [MomentsController],
   providers: [
     MomentsService,

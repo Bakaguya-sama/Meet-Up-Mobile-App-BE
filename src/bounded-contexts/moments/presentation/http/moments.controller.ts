@@ -27,6 +27,7 @@ import {
   Min,
 } from 'class-validator';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser } from '../../../../presentation/http/decorators/current-user.decorator';
 import { Roles } from '../../../../presentation/http/decorators/roles.decorator';
@@ -84,6 +85,8 @@ export class MomentsController {
   }
 
   @Post('meetups/:meetupId/moments')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {

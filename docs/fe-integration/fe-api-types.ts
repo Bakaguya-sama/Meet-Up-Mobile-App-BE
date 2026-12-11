@@ -864,6 +864,93 @@ export interface FavoritePlaceResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Meetup Moments (album / feed)
+// ---------------------------------------------------------------------------
+
+export type MomentAudience = 'members' | 'friends';
+export type MomentAttachmentKind = 'photo' | 'video';
+
+export interface MomentCapabilitiesResponse {
+  maxAttachments: number;
+  maxPhotoBytes: number;
+  maxVideoBytes: number;
+  maxTotalBytes: number;
+  maxVideoDurationSeconds: number;
+  videoEnabled: boolean;
+  supportedPhotoTypes: Array<'image/jpeg' | 'image/png' | 'image/webp'>;
+  supportedVideoTypes: Array<'video/mp4' | 'video/webm'>;
+  mediaUrlTtlSeconds: number;
+}
+
+/** Multipart POST /meetups/:meetupId/moments. Keep clientRequestId on retry. */
+export interface CreateMomentRequest {
+  clientRequestId: UUID;
+  content?: string;
+  audience?: MomentAudience;
+  files?: File[];
+}
+
+export interface MomentAuthorResponse {
+  id: UUID;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface MomentAttachmentResponse {
+  id: UUID;
+  position: number;
+  kind: MomentAttachmentKind;
+  mimeType: string;
+  bytes: number;
+  durationSeconds: number | null;
+  thumbnailAvailable: boolean;
+}
+
+export interface MomentPostResponse {
+  id: UUID;
+  author: MomentAuthorResponse | null;
+  content: string | null;
+  audience: MomentAudience;
+  createdAt: ISODateTime;
+  likeCount: number;
+  commentCount: number;
+  likedByMe?: boolean;
+  attachments: MomentAttachmentResponse[];
+}
+
+export interface MomentPageResponse {
+  items: MomentPostResponse[];
+  nextCursor: string | null;
+}
+
+export interface CreateMomentCommentRequest {
+  content: string;
+}
+
+export interface MomentCommentResponse {
+  id: UUID;
+  postId: UUID;
+  authorId: UUID;
+  content: string;
+  createdAt: ISODateTime;
+  author: MomentAuthorResponse | null;
+}
+
+export interface MomentCommentPageResponse {
+  items: MomentCommentResponse[];
+  nextCursor: string | null;
+}
+
+export interface MomentMediaUrlResponse {
+  url: string;
+  expiresAt: ISODateTime;
+}
+
+export interface DeletedResponse {
+  deleted: true;
+}
+
+// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 

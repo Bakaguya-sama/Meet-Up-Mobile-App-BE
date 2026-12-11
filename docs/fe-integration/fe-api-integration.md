@@ -1,6 +1,6 @@
 # Tài liệu tích hợp API cho Frontend
 
-Nguồn chuẩn: 16 file controller, 18 controller class, 80 HTTP route decorators, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
+Nguồn chuẩn: 18 file controller, 20 controller class, 97 HTTP route decorators, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
 
 ## 1. Quy ước chung
 
@@ -377,6 +377,44 @@ Foreground đang xem đúng chat có thể để Socket cập nhật hoặc đ�
 
 Chat attachment response chứa `downloadUrl` signed có hạn và `expiresAt`; FE không persist URL. Outbox/realtime không chứa text/file metadata, vì vậy phải fetch REST resource sau event.
 
+#### Mục 9.6–9.9 — Rời meetup, Khoảnh khắc, newsfeed và video
+
+Tất cả API dưới đây dùng `Authorization: Bearer <accessToken>` với tài khoản user và trả `Cache-Control: no-store`. TypeScript contracts nằm trong [`fe-api-types.ts`](./fe-api-types.ts). Backend contract chi tiết: [`25_moments_backend_contract.md`](../25_moments_backend_contract.md).
+
+##### 9.6 — Rời meetup sau khi đã chốt địa điểm
+
+`POST /api/v1/meetups/:meetupId/leave` trả `200 MeetupDetailResponse`. Thành viên `accepted` có thể rời ở trạng thái `inviting`, `choosing` hoặc `selected`; organizer không thể tự rời và meetup đã đóng không nhận lệnh rời mới. Gửi lại lệnh sau khi đã rời là an toàn, kể cả meetup đã đóng; response vẫn là detail hiện tại. Địa điểm và snapshot recommendation không đổi.
+
+Sau commit, `MeetupMemberChanged.v1` được gửi vào user room của organizer và người rời, với `membershipStatus: "left"`. FE nên refetch `GET /api/v1/meetups/:meetupId` để cập nhật danh sách và số người; không tự giảm số người lặp lại khi nhận event trùng. App dừng gửi location theo meetup và xóa marker meetup khỏi màn hình. Server từ chối publish mới và lọc người rời khỏi location fanout trên cả kết nối cũ lẫn mới. Chia sẻ vị trí theo quyền bạn bè là luồng độc lập. Reminder worker lấy lại danh sách `accepted` ngay trước khi gửi nên loại người đã rời. Invite link cũ không cho tài khoản `left` tham gia lại. Quyền chat/historic chat tiếp tục theo contract hiện hành của chat.
+
+##### 9.7–9.8 — Album meetup và newsfeed bạn bè
+
+| Method | Endpoint | Contract |
+| --- | --- | --- |
+| `GET` | `/api/v1/meetups/:meetupId/moments?cursor=&limit=20` | Album phân trang; cần membership `accepted`, gồm meetup `selected` hoặc `finished`. |
+| `POST` | `/api/v1/meetups/:meetupId/moments` | Multipart `clientRequestId` (UUID, bắt buộc), `content?` (tối đa 2000), `audience?` (`members` mặc định hoặc `friends`), `files[]?`. |
+| `GET` | `/api/v1/moments/feed?cursor=&limit=20` | Bài `friends` của bạn bè hiện còn accepted. |
+| `GET` | `/api/v1/moments/:postId` | Chi tiết link trực tiếp, áp dụng cùng quyền như album/feed. |
+| `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" | "friends" }`; chỉ tác giả đang là thành viên accepted đổi được. |
+| `DELETE` | `/api/v1/moments/:postId` | Tác giả xóa mềm bài; media được đưa vào hàng cleanup có retry. |
+| `PUT` / `DELETE` | `/api/v1/moments/:postId/like` | Like/unlike idempotent; response là `MomentPostResponse` đã cập nhật. |
+| `GET` / `POST` | `/api/v1/moments/:postId/comments` | Comment phân trang hoặc tạo comment 1–1000 ký tự. |
+| `DELETE` | `/api/v1/moments/comments/:commentId` | Commenter hoặc tác giả bài được xóa comment. |
+
+Bài mặc định chỉ dành cho thành viên meetup. Feed bạn bè chỉ cấp quyền nếu friendship hiện vẫn accepted; block/unfriend làm mất quyền ở feed, detail, comment, like và media. Bài trong feed không trả `meetupId` hay chi tiết meetup; quyền xem album vẫn kiểm tra riêng. Người ngoài, người chỉ được mời, người đã rời hoặc bị loại không được đọc album hay xin media URL. Backend hiện không có API báo cáo bài/comment.
+
+##### 9.9 — Video trong Khoảnh khắc
+
+Đọc `GET /api/v1/moments/capabilities` trước khi hiển thị chọn video. `videoEnabled` mặc định `false`; video chỉ hoạt động khi deployment bật `MOMENTS_VIDEO_ENABLED=true`. Video dùng cùng endpoint tạo Moment ở trên, không upload qua endpoint ảnh dùng chung `/api/v1/media/uploads`.
+
+Giới hạn: tối đa 5 tệp/bài; JPEG/PNG/WebP tối đa 10 MiB mỗi ảnh; MP4/WebM tối đa 20 MiB mỗi video và 60 giây; tổng tối đa 50 MiB. Backend kiểm tra MIME, đuôi và chữ ký file. Tệp được gửi theo thứ tự FE muốn hiển thị. Upload và tạo poster xử lý đồng bộ; bài chỉ xuất hiện khi tất cả tệp sẵn sàng. Không có API polling trạng thái upload/processing. FE hiển thị tiến độ upload local; nếu mất response, retry nguyên body và cùng `clientRequestId`. Retry của bài đã commit trả lại bài cũ; dùng lại ID với nội dung khác nhận `409`.
+
+Attachment chỉ trả metadata và không lộ storage key/provider URL. Dùng `GET /api/v1/moments/attachments/:attachmentId/url` để lấy URL phát/tải có hạn 5 phút (`MomentMediaUrlResponse`); xin URL mới khi hết hạn. Poster video lấy từ `GET /api/v1/moments/attachments/:attachmentId/thumbnail`, response là JPEG bytes. Hai endpoint kiểm tra lại quyền hiện tại mỗi lần gọi. Khi video tắt hoặc upload video lỗi, bài chữ/ảnh vẫn dùng các endpoint Moments bình thường. API throttler giới hạn tạo Moment 5 request/60 giây.
+
+`400` thường là file/type/limit không hợp lệ hoặc video đang tắt; `403` là thiếu quyền album/đăng; `404` dùng cho bài/media không tồn tại hoặc không còn quyền xem; `409` là `clientRequestId` đã dùng cho nội dung khác; `503` là storage/thumbnail tạm thời không khả dụng. Nếu upload lỗi giữa chừng, không có bài dở dang và backend đưa các tệp đã upload vào cleanup retry.
+
+**Giới hạn bàn giao:** backend API và rollback flag đã có; Android demo phát video trong album/feed, retry qua lỗi mạng và kiểm tra UI vẫn là exit gate FE/device, chưa thể xác nhận chỉ từ repo backend. Khi video vẫn tắt, bài chữ và ảnh tiếp tục hoạt động.
+
 ## 8. Socket.IO realtime
 
 - Namespace: `/realtime`.
@@ -418,7 +456,7 @@ Tài liệu và `fe-api-types.ts` theo code/DTO/use case, không theo phần Swa
 
 ## 11. Đối chiếu số lượng
 
-- Source có **16** file controller, **18** controller class và **80** HTTP route decorators.
+- Source có **18** file controller, **20** controller class và **97** HTTP route decorators. Mục 9.6–9.9 bên trên bổ sung contract Moments; bảng endpoint chính và phần mở rộng được đối chiếu riêng theo controller hiện tại.
 - Bảng chính giữ các STT hiện có. Ba endpoint lịch 9.2 được liệt kê trong [mục riêng](#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm).
 - Socket client events: **3**; server event channels/contracts được liệt kê riêng.
 

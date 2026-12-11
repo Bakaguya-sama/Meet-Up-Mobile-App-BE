@@ -99,7 +99,9 @@ export class MomentsService
       maxVideoBytes: MAX_VIDEO_BYTES,
       maxTotalBytes: MAX_TOTAL_BYTES,
       maxVideoDurationSeconds: MAX_VIDEO_SECONDS,
-      videoEnabled: this.config.get<boolean>('moments.videoEnabled') ?? true,
+      // Keep the capability endpoint and create path fail-closed when a
+      // deployment has not loaded the feature flag.
+      videoEnabled: this.config.get<boolean>('moments.videoEnabled') ?? false,
       supportedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'],
       supportedVideoTypes: ['video/mp4', 'video/webm'],
       mediaUrlTtlSeconds: URL_TTL_SECONDS,
@@ -142,6 +144,7 @@ export class MomentsService
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify({
+          meetupId,
           content,
           audience,
           files: validated.map((f) => [f.mimeType, f.size, f.fingerprint]),
@@ -174,12 +177,18 @@ export class MomentsService
     let postId = randomUUID();
     try {
       for (const [position, item] of validated.entries()) {
-        const file = await this.storage.upload({
-          buffer: item.file.buffer,
-          fileName: item.file.originalName,
-          resourceType: item.resourceType,
-          key: `moments/${actorId}/${clientRequestId}/${uploadAttemptId}/${position}-${item.fingerprint}`,
-        });
+        let file: StoredFile;
+        try {
+          file = await this.storage.upload({
+            buffer: item.file.buffer,
+            fileName: item.file.originalName,
+            resourceType: item.resourceType,
+            key: `moments/${actorId}/${clientRequestId}/${uploadAttemptId}/${position}-${item.fingerprint}`,
+          });
+        } catch (error) {
+          if (error instanceof ServiceUnavailableException) throw error;
+          throw new ServiceUnavailableException('Moment media upload failed');
+        }
         if (
           item.kind === 'video' &&
           (!file.durationSeconds || file.durationSeconds > MAX_VIDEO_SECONDS)
@@ -518,15 +527,41 @@ export class MomentsService
       throw new ServiceUnavailableException(
         'Moment thumbnail format is invalid',
       );
+    const maxThumbnailBytes = 2 * 1024 * 1024;
     const declaredSize = Number(response.headers.get('content-length') ?? 0);
-    if (declaredSize > 2 * 1024 * 1024)
+    if (declaredSize > maxThumbnailBytes)
       throw new ServiceUnavailableException(
         'Moment thumbnail exceeded its size limit',
       );
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > 2 * 1024 * 1024)
+    if (!response.body)
+      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxThumbnailBytes) {
+          void reader.cancel().catch(() => undefined);
+          throw new ServiceUnavailableException(
+            'Moment thumbnail exceeded its size limit',
+          );
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
+    const actualType = await fileTypeFromBuffer(bytes);
+    if (!actualType || actualType.mime !== 'image/jpeg')
       throw new ServiceUnavailableException(
-        'Moment thumbnail exceeded its size limit',
+        'Moment thumbnail format is invalid',
       );
     return bytes;
   }
