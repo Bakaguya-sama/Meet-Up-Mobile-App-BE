@@ -432,6 +432,26 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     return count === ids.length;
   }
 
+  async areAcceptedInMomentMeetup(
+    meetupId: string,
+    userIds: string[],
+  ): Promise<boolean> {
+    const ids = [...new Set(userIds)];
+    if (!ids.length) return false;
+    const count = await this.dataSource
+      .getRepository(ParticipantEntity)
+      .createQueryBuilder('participant')
+      .innerJoin(MeetupEntity, 'meetup', 'meetup.id = participant.meetupId')
+      .where('meetup.id = :meetupId', { meetupId })
+      .andWhere('meetup.status IN (:...statuses)', {
+        statuses: ['selected', 'finished'],
+      })
+      .andWhere('participant.userId IN (:...ids)', { ids })
+      .andWhere('participant.status = :accepted', { accepted: 'accepted' })
+      .getCount();
+    return count === ids.length;
+  }
+
   async findAcceptedParticipantId(
     meetupId: string,
     userId: string,

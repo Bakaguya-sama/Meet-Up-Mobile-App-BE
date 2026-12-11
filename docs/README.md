@@ -33,6 +33,7 @@ Các tài liệu dùng thuật ngữ tiếng Việt khi có thể. Những tên 
 | `22_places_budget_ai_preferences.md` | Dataset OSM và khảo sát mẫu Google Places, budget từng participant, AI draft text/audio, xác nhận và telemetry privacy-safe. |
 | [Tóm tắt mở rộng Meetup](23_meetup_scheduling_summary.md) | Hai cách hẹn giờ, quy tắc cập nhật gợi ý, nhắc lịch, báo bận và chia sẻ khoảnh khắc. |
 | [Thiết kế giao diện mở rộng Meetup](24_meetup_scheduling_fe_design.md) | Màn hình, trạng thái và prototype FE, từ lịch hẹn tới album, newsfeed và video. |
+| [Backend contract mở rộng Meetup](25_moments_backend_contract.md) | API, quyền truy cập, giới hạn media và trạng thái triển khai BE cho 9.6–9.9. |
 
 ## Cách dùng nhanh
 

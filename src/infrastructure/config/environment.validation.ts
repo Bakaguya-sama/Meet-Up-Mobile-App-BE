@@ -86,6 +86,10 @@ const environmentSchema = Joi.object({
     otherwise: Joi.number().integer().min(1).max(100000).required(),
   }),
   GOOGLE_MAPS_API_KEY: Joi.string().allow('').optional(),
+  MOMENTS_VIDEO_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
   AI_EXPLANATION_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')

@@ -1,4 +1,4 @@
-export type FileResourceType = 'image' | 'raw';
+export type FileResourceType = 'image' | 'video' | 'raw';
 
 export interface StoredFile {
   provider: 'cloudinary';
@@ -8,6 +8,8 @@ export interface StoredFile {
   bytes: number;
   deliveryType?: 'authenticated' | 'upload';
   secureUrl?: string;
+  durationSeconds?: number | null;
+  thumbnailUrl?: string | null;
 }
 
 export interface FileStoragePort {

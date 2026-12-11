@@ -107,6 +107,9 @@ export const configuration = () => ({
   files: {
     rootFolder: process.env.FILE_STORAGE_ROOT_FOLDER ?? 'mobile-meetup',
   },
+  moments: {
+    videoEnabled: process.env.MOMENTS_VIDEO_ENABLED === 'true',
+  },
   chat: {
     mediaFolder: process.env.CHAT_MEDIA_FOLDER ?? 'chat',
   },

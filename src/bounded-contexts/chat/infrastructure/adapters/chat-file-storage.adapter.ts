@@ -23,6 +23,8 @@ export class ChatFileStorageAdapter implements ChatMediaStoragePort {
       resourceType: input.resourceType,
       key: input.storageKey,
     });
+    if (file.resourceType === 'video')
+      throw new Error('Chat media does not support video uploads');
     return {
       storageProvider: file.provider,
       storageKey: file.key,
