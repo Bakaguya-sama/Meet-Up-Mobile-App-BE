@@ -585,7 +585,7 @@ export class Meetup {
     this.recordMember(participant, now);
   }
 
-  leave(actorId: string, now: Date): void {
+  leave(actorId: string, now: Date): boolean {
     if (actorId === this.state.organizerId)
       throw new MeetupError(
         'MEETUP_FORBIDDEN',
@@ -594,7 +594,7 @@ export class Meetup {
     const participant = this.state.participants.find(
       (p) => p.userId === actorId,
     );
-    if (participant?.status === 'left') return;
+    if (participant?.status === 'left') return false;
     this.assertVisible(actorId);
     // Retried leave requests remain successful even if the meetup was closed
     // after the original request committed.
@@ -613,6 +613,7 @@ export class Meetup {
     participant.status = 'left';
     participant.leftAt = new Date(now);
     this.recordMember(participant, now);
+    return true;
   }
 
   remove(actorId: string, userId: string, now: Date): void {
