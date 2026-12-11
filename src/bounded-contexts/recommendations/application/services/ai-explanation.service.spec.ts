@@ -179,4 +179,39 @@ describe('AiExplanationService', () => {
     });
     expect(provider.generate).not.toHaveBeenCalled();
   });
+
+  it('uses separate cache keys and passes requested language for vi vs en', async () => {
+    provider.generate
+      .mockResolvedValueOnce({
+        text: 'Đây là lựa chọn hàng đầu.',
+        factKeys: ['avgEtaSeconds'],
+      })
+      .mockResolvedValueOnce({
+        text: 'This is the top result.',
+        factKeys: ['avgEtaSeconds'],
+      });
+    const service = new AiExplanationService(provider, cache, {
+      enabled: true,
+      ttlSeconds: 86_400,
+      model: 'gemini-2.5-flash-lite',
+    });
+
+    await expect(service.explain(run, place, 'vi')).resolves.toMatchObject({
+      text: 'Đây là lựa chọn hàng đầu.',
+      source: 'ai',
+    });
+    await expect(service.explain(run, place, 'en')).resolves.toMatchObject({
+      text: 'This is the top result.',
+      source: 'ai',
+    });
+
+    const keys = cache.get.mock.calls.map(([key]) => key);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(provider.generate.mock.calls[0]?.[0].systemInstruction).toContain(
+      'Write text in Vietnamese.',
+    );
+    expect(provider.generate.mock.calls[1]?.[0].systemInstruction).toContain(
+      'Write text in English.',
+    );
+  });
 });

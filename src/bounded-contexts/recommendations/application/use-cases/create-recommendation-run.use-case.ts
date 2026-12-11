@@ -80,6 +80,7 @@ import {
 } from '../services/weather-policy';
 import type { WeatherContextPort } from '../ports/weather-context.port';
 import { MeetupMembershipReader } from '../../../meetups/application/public/meetup-membership-reader';
+import type { MeetupVoteReader } from '../../../meetups/application/public/meetup-vote-reader';
 import { RecommendationObservabilityService } from '../services/recommendation-observability.service';
 
 import {
@@ -118,6 +119,7 @@ export class CreateRecommendationRunUseCase {
     private readonly travelShadowEnabled = false,
     private readonly searchPolicy: RecommendationSearchPolicy = 'medoid-fixed',
     private readonly placeSuitabilityEnabled = false,
+    private readonly votes?: MeetupVoteReader,
   ) {}
 
   async execute(
@@ -1047,7 +1049,10 @@ export class CreateRecommendationRunUseCase {
     const status = this.freshness
       ? await this.freshness.status(run)
       : 'CURRENT_CONTEXT';
-    return presentForViewer(participantId, run, status);
+    const voteSummary = this.votes
+      ? await this.votes.getRunVoteSummary(run.meetupId, run.id, participantId)
+      : undefined;
+    return presentForViewer(participantId, run, status, voteSummary);
   }
 
   private assertIdempotent(

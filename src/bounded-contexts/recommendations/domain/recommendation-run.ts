@@ -223,6 +223,7 @@ export interface RecommendationRunView extends RecommendationRunResult {
 
 export interface RecommendationPublicResult {
   recommendationPlaceId: string;
+  voteCount: number;
   rank: number;
   canonicalCandidateKey: string;
   candidate: Pick<
@@ -267,6 +268,7 @@ export interface RecommendationPublicView extends Omit<
   | 'roundPreferenceSnapshot'
 > {
   contextStatus: RecommendationContextStatus;
+  myVoteRecommendationPlaceId: string | null;
   results: RecommendationPublicResult[];
   searchRadius?: RecommendationSearchRadius;
 }

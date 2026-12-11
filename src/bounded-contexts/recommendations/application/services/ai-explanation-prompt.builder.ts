@@ -4,6 +4,17 @@ export const AI_EXPLANATION_PROMPT_VERSIONS = ['v1'] as const;
 export type AiExplanationPromptVersion =
   (typeof AI_EXPLANATION_PROMPT_VERSIONS)[number];
 
+export type AiExplanationLanguage = 'vi' | 'en';
+
+export function normalizeAiExplanationLanguage(
+  raw?: string,
+): AiExplanationLanguage {
+  if (typeof raw === 'string' && raw.trim().toLowerCase().startsWith('vi')) {
+    return 'vi';
+  }
+  return 'en';
+}
+
 export interface AiExplanationPromptFacts {
   rank: number;
   summaryCode: string;
@@ -14,6 +25,7 @@ export interface AiExplanationPromptFacts {
     source: string;
   }>;
   warnings: string[];
+  language?: AiExplanationLanguage;
 }
 
 /**
@@ -25,10 +37,20 @@ export class AiExplanationPromptBuilder {
 
   build(input: AiExplanationPromptFacts): AiExplanationPrompt {
     const allowedFactKeys = input.facts.map((fact) => fact.key);
+    const languageName =
+      input.language === 'vi'
+        ? 'Vietnamese'
+        : input.language === 'en'
+          ? 'English'
+          : undefined;
+    const baseInstruction = systemInstructionFor(this.version);
     return {
-      systemInstruction: systemInstructionFor(this.version),
+      systemInstruction: languageName
+        ? `${baseInstruction} Write text in ${languageName}.`
+        : baseInstruction,
       userPrompt: JSON.stringify({
         promptVersion: this.version,
+        ...(languageName ? { language: languageName } : {}),
         rank: input.rank,
         summaryCode: input.summaryCode,
         facts: input.facts,
