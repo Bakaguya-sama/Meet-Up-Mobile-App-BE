@@ -6,6 +6,8 @@ export interface StoredFile {
   resourceType: FileResourceType;
   format: string;
   bytes: number;
+  deliveryType?: 'authenticated' | 'upload';
+  secureUrl?: string;
 }
 
 export interface FileStoragePort {
@@ -14,6 +16,7 @@ export interface FileStoragePort {
     fileName: string;
     resourceType: FileResourceType;
     key: string;
+    deliveryType?: 'authenticated' | 'upload';
   }): Promise<StoredFile>;
   createPrivateDownloadUrl(input: StoredFile, expiresAt: Date): Promise<string>;
   delete(input: StoredFile): Promise<void>;

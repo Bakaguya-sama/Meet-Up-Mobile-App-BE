@@ -27,6 +27,7 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
     fileName: string;
     resourceType: 'image' | 'raw';
     key: string;
+    deliveryType?: 'authenticated' | 'upload';
   }): Promise<StoredFile> {
     this.assertEnabled();
     const semanticKey =
@@ -38,12 +39,13 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
       public_id: string;
       format: string;
       bytes: number;
+      secure_url: string;
     }>((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
           public_id: publicId,
           resource_type: input.resourceType,
-          type: 'authenticated',
+          type: input.deliveryType ?? 'authenticated',
           filename_override: input.fileName,
           use_filename: false,
           unique_filename: false,
@@ -64,6 +66,8 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
       resourceType: input.resourceType,
       format: response.format,
       bytes: response.bytes,
+      deliveryType: input.deliveryType ?? 'authenticated',
+      ...(input.deliveryType === 'upload' && { secureUrl: response.secure_url }),
     };
   }
   async createPrivateDownloadUrl(
@@ -73,7 +77,7 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
     this.assertEnabled();
     return cloudinary.utils.private_download_url(input.key, input.format, {
       resource_type: input.resourceType,
-      type: 'authenticated',
+      type: input.deliveryType ?? 'authenticated',
       expires_at: Math.floor(expiresAt.getTime() / 1000),
       attachment: input.resourceType === 'raw',
     });
@@ -82,7 +86,7 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
     if (this.enabled)
       await cloudinary.uploader.destroy(input.key, {
         resource_type: input.resourceType,
-        type: 'authenticated',
+        type: input.deliveryType ?? 'authenticated',
         invalidate: true,
       });
   }
