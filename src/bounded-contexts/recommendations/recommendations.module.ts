@@ -76,6 +76,7 @@ import { ListFavoritePlacesUseCase } from './application/use-cases/list-favorite
 import { RemoveFavoritePlaceUseCase } from './application/use-cases/remove-favorite-place.use-case';
 import { FavoritePlacesController } from './presentation/http/favorite-places.controller';
 import { MeetupMembershipReader } from '../meetups/application/public/meetup-membership-reader';
+import { MeetupVoteReader } from '../meetups/application/public/meetup-vote-reader';
 import { RecommendationImpressionEntity } from './infrastructure/persistence/typeorm/entities/recommendation-impression.typeorm-entity';
 import { RecommendationFeedbackEventEntity } from './infrastructure/persistence/typeorm/entities/recommendation-feedback-event.typeorm-entity';
 import { RecordRecommendationFeedbackUseCase } from './application/use-cases/record-recommendation-feedback.use-case';
@@ -374,6 +375,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         observability: RecommendationObservabilityService,
         rounds: MeetupPreferenceRounds,
         roundService: RecommendationRoundService,
+        votes: MeetupVoteReader,
       ) =>
         new CreateRecommendationRunUseCase(
           store,
@@ -406,6 +408,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           config.get<boolean>('recommendationE1.travelShadow') === true,
           config.get<RecommendationSearchPolicy>('recommendationSearchPolicy'),
           config.get<boolean>('recommendationPlaceSuitability') === true,
+          votes,
         ),
       inject: [
         RECOMMENDATION_RUN_STORE,
@@ -423,6 +426,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         RecommendationObservabilityService,
         MeetupPreferenceRounds,
         RecommendationRoundService,
+        MeetupVoteReader,
       ],
     },
     {
@@ -453,13 +457,21 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
         freshness: RecommendationRunFreshnessGuard,
         memberships: MeetupMembershipReader,
         service: RecommendationRoundService,
+        votes: MeetupVoteReader,
       ) =>
-        new GetRecommendationRunUseCase(store, freshness, memberships, service),
+        new GetRecommendationRunUseCase(
+          store,
+          freshness,
+          memberships,
+          service,
+          votes,
+        ),
       inject: [
         RECOMMENDATION_RUN_STORE,
         RecommendationRunFreshnessGuard,
         MeetupMembershipReader,
         RecommendationRoundService,
+        MeetupVoteReader,
       ],
     },
     {

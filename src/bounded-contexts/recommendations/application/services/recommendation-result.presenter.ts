@@ -3,11 +3,13 @@ import type {
   RecommendationRunResult,
 } from '../../domain/recommendation-run';
 import type { RecommendationContextStatus } from '../../domain/temporal-context';
+import type { RunVoteSummary } from '../../../meetups/application/public/meetup-vote-reader';
 
 export function presentForViewer(
   actorId: string,
   run: RecommendationRunResult,
   contextStatus: RecommendationContextStatus,
+  voteSummary?: RunVoteSummary,
 ): RecommendationPublicView {
   const candidateById = new Map(
     run.candidates.map((candidate) => [candidate.id, candidate]),
@@ -29,6 +31,7 @@ export function presentForViewer(
       }
       return {
         recommendationPlaceId: place.id,
+        voteCount: voteSummary?.countsByPlaceId[place.id.toLowerCase()] ?? 0,
         rank: place.rank,
         canonicalCandidateKey: place.canonicalCandidateKey,
         candidate: {
@@ -89,6 +92,8 @@ export function presentForViewer(
   return {
     ...metadata,
     contextStatus,
+    myVoteRecommendationPlaceId:
+      voteSummary?.myVoteRecommendationPlaceId ?? null,
     results,
     ...(searchRadius && { searchRadius: { ...searchRadius } }),
   };

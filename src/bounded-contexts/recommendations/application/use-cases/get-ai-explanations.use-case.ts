@@ -2,6 +2,7 @@ import { MeetupMembershipReader } from '../../../meetups/application/public/meet
 import { RecommendationError } from '../../domain/recommendation.error';
 import type { RecommendationRunStore } from '../ports/recommendation-run-store.port';
 import { AiExplanationService } from '../services/ai-explanation.service';
+import { normalizeAiExplanationLanguage } from '../services/ai-explanation-prompt.builder';
 
 export class GetAiExplanationsUseCase {
   constructor(
@@ -10,7 +11,12 @@ export class GetAiExplanationsUseCase {
     private readonly explanations: AiExplanationService,
   ) {}
 
-  async execute(actorId: string, meetupId: string, runId: string) {
+  async execute(
+    actorId: string,
+    meetupId: string,
+    runId: string,
+    rawLanguage?: string,
+  ) {
     const participantId = await this.memberships.findAcceptedParticipantId(
       meetupId,
       actorId,
@@ -29,6 +35,9 @@ export class GetAiExplanationsUseCase {
         'RECOMMENDATION_RUN_NOT_FOUND',
         'Completed recommendation run not found',
       );
+    const language = rawLanguage
+      ? normalizeAiExplanationLanguage(rawLanguage)
+      : undefined;
     const items = await Promise.all(
       run.places
         .filter((place) => place.rank <= (run.effectiveK ?? 0))
@@ -36,7 +45,7 @@ export class GetAiExplanationsUseCase {
         .map(async (place) => ({
           rank: place.rank,
           canonicalCandidateKey: place.canonicalCandidateKey,
-          explanation: await this.explanations.explain(run, place),
+          explanation: await this.explanations.explain(run, place, language),
         })),
     );
     return { runId: run.id, items };

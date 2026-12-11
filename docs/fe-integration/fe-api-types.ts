@@ -701,6 +701,8 @@ export interface RecommendationExplanationResponse {
 }
 
 export interface RecommendationResultResponse {
+  recommendationPlaceId?: UUID;
+  voteCount?: number;
   rank: number;
   avgEtaSeconds: number;
   maxEtaSeconds: number;
@@ -761,6 +763,7 @@ export interface RecommendationRunResponse {
   weatherPolicyRequested: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
   weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
   contextStatus: ContextStatus;
+  myVoteRecommendationPlaceId?: UUID | null;
   warnings: string[];
   /** One displayed result is valid. Existing vote and explicit finalization rules apply. */
   results: RecommendationResultResponse[];
