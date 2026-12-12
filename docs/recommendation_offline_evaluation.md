@@ -115,7 +115,6 @@ $env:RECOMMENDATION_SEARCH_POLICY = 'medoid-fixed'
 $env:ROUTES_ROUTING_PREFERENCE = 'TRAFFIC_UNAWARE'
 $env:RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED = 'false'
 $env:RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED = 'false'
-$env:RECOMMENDATION_WEATHER_WARNINGS_ENABLED = 'false'
 $env:RECOMMENDATION_PROVIDER_BUDGET_ENABLED = 'true'
 $env:RECOMMENDATION_PLACES_HTTP_ATTEMPTS = '8'
 $env:RECOMMENDATION_ROUTES_HTTP_ATTEMPTS = '12'
@@ -125,7 +124,7 @@ $env:RECOMMENDATION_PROVIDER_DEADLINE_MS = '30000'
 npm run test:meetup:random -- --mode mock --production-config --runs 2 --seed 42 --min-members 2 --max-members 2
 ```
 
-Seed 42 cố định input, dùng một legacy request và một `group_preferences`. Xem `index.json` và các stage trong thư mục `.tmp/meetup-smoke/seed-42-*/` vừa được in. Mỗi flow đi từ tạo meetup đến finish có organizer finalize. Dữ liệu fixture và provider accounting kiểm tra hành vi release, với live coverage, latency production, billing và E5 nằm ngoài kết quả smoke.
+Seed 42 cố định input, dùng một legacy request và một `group_preferences`. Chế độ mock gửi `filters.weatherPolicy: "OFF"` để chạy baseline không gọi Open-Meteo. Xem `index.json` và các stage trong thư mục `.tmp/meetup-smoke/seed-42-*/` vừa được in. Mỗi flow đi từ tạo meetup đến finish có organizer finalize. Dữ liệu fixture và provider accounting kiểm tra hành vi release, với live coverage, latency production, billing và E5 nằm ngoài kết quả smoke.
 
 Kết quả 05/12/2026, artifact local `.tmp/meetup-smoke/seed-42-b9e06c69/index.json`, 2/2 meetup `finished` (15 bước HTTP mỗi flow). Cả hai response xác nhận `recommendation-config-production-v2`, `closing-policy-off-v1`, `TRAFFIC_UNAWARE`, weather OFF và provider budget suffix `8.12.300.1.30000`.
 

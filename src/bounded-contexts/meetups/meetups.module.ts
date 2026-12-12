@@ -18,6 +18,7 @@ import { MeetupPreferenceRounds } from './application/public/meetup-preference-r
 import { MeetupCandidateSearchReader } from './application/public/meetup-candidate-search-reader';
 import { MeetupPreferenceReader } from './application/public/meetup-preference-reader';
 import { MeetupScheduleReader } from './application/public/meetup-schedule-reader';
+import { MeetupVoteReader } from './application/public/meetup-vote-reader';
 import { GetMeetupDetailQuery } from './application/queries/get-meetup-detail.query';
 import { ListMeetupsQuery } from './application/queries/list-meetups.query';
 import { GetMeetupPreferencesSummaryQuery } from './application/queries/get-meetup-preferences-summary.query';
@@ -46,6 +47,7 @@ import { RevokeMeetupInviteLinkUseCase } from './application/use-cases/revoke-me
 import { InviteeEligibilityAdapter } from './infrastructure/adapters/invitee-eligibility.adapter';
 import { ProfilePreferenceFallbackAdapter } from './infrastructure/adapters/profile-preference-fallback.adapter';
 import { TypeOrmMeetupPreferenceReader } from './infrastructure/adapters/meetup-preference-reader.adapter';
+import { TypeOrmMeetupVoteReader } from './infrastructure/adapters/meetup-vote-reader.adapter';
 import { MeetupTimePollEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-poll.typeorm-entity';
 import { MeetupTimeOptionEntity } from './infrastructure/persistence/typeorm/entities/meetup-time-option.typeorm-entity';
 import { MeetupEntity } from './infrastructure/persistence/typeorm/entities/meetup.typeorm-entity';
@@ -334,6 +336,8 @@ import {
       useFactory: (store: MeetupStorePort) => new useCase(store),
       inject: [MEETUP_STORE],
     })),
+    TypeOrmMeetupVoteReader,
+    { provide: MeetupVoteReader, useExisting: TypeOrmMeetupVoteReader },
   ],
   exports: [
     MeetupPreferenceRounds,
@@ -341,6 +345,7 @@ import {
     MeetupPreferenceReader,
     MeetupCandidateSearchReader,
     MeetupScheduleReader,
+    MeetupVoteReader,
   ],
 })
 export class MeetupsModule {}

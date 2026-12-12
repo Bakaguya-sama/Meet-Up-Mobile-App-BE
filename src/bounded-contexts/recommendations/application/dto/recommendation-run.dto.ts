@@ -16,6 +16,10 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import {
+  WEATHER_POLICIES,
+  type WeatherPolicy,
+} from '../../domain/recommendation-run';
 
 export class RecommendationFiltersRequest {
   @IsOptional()
@@ -28,6 +32,10 @@ export class RecommendationFiltersRequest {
 
   @IsIn(['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'])
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsIn(WEATHER_POLICIES)
+  weatherPolicy?: WeatherPolicy;
 
   @IsInt()
   @Min(1)

@@ -38,6 +38,29 @@ describe('presentForViewer', () => {
       presentForViewer('participant', run, 'CURRENT_CONTEXT'),
     ).toThrow('Persisted recommendation result is inconsistent');
   });
+
+  it('includes default zero voteCounts and attaches provided run vote summary', () => {
+    const run = fixture();
+    const emptyVotesView = presentForViewer(
+      'participant',
+      run,
+      'CURRENT_CONTEXT',
+    );
+    expect(emptyVotesView.myVoteRecommendationPlaceId).toBeNull();
+    expect(emptyVotesView.results.map((r) => r.voteCount)).toEqual([0, 0]);
+
+    const withVotesView = presentForViewer(
+      'participant',
+      run,
+      'CURRENT_CONTEXT',
+      {
+        countsByPlaceId: { 'place-b': 2 },
+        myVoteRecommendationPlaceId: 'place-b',
+      },
+    );
+    expect(withVotesView.myVoteRecommendationPlaceId).toBe('place-b');
+    expect(withVotesView.results.map((r) => r.voteCount)).toEqual([0, 2]);
+  });
 });
 
 function fixture(): RecommendationRunResult {

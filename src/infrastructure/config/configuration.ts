@@ -63,8 +63,6 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
-  recommendationWeatherWarnings:
-    process.env.RECOMMENDATION_WEATHER_WARNINGS_ENABLED === 'true',
   recommendationPlaceSuitability:
     process.env.RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED === 'true',
   recommendationSearchPolicy:
@@ -107,6 +105,9 @@ export const configuration = () => ({
   files: {
     rootFolder: process.env.FILE_STORAGE_ROOT_FOLDER ?? 'mobile-meetup',
   },
+  moments: {
+    videoEnabled: process.env.MOMENTS_VIDEO_ENABLED === 'true',
+  },
   chat: {
     mediaFolder: process.env.CHAT_MEDIA_FOLDER ?? 'chat',
   },
@@ -124,6 +125,10 @@ export const configuration = () => ({
       clientID: process.env.GOOGLE_CLIENT_ID,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
       callbackURL: process.env.GOOGLE_CALLBACK_URL,
+      mobileClientIds: (process.env.GOOGLE_MOBILE_CLIENT_IDS ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean),
     },
   },
 });

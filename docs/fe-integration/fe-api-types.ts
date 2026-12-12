@@ -12,6 +12,7 @@ export interface ApiErrorResponse {
   message: string;
   path?: string;
   errors?: unknown[];
+  details?: { publicReason?: string };
 }
 
 export interface OffsetPage<T> {
@@ -50,6 +51,7 @@ export interface UserProfileResponse {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  role: UserRole;
   preferences?: UserPreferenceResponse | null;
 }
 
@@ -74,6 +76,12 @@ export interface RegisterRequest {
 export interface LoginRequest {
   email: string;
   password: string;
+  deviceName?: string;
+}
+
+/** POST /api/v1/auth/google/id-token; send the ID token from native Google Sign-In. */
+export interface GoogleIdTokenLoginRequest {
+  idToken: string;
   deviceName?: string;
 }
 
@@ -165,7 +173,12 @@ export interface LocationPermissionResponse {
 // Friends / QR
 // ---------------------------------------------------------------------------
 
-export type FriendshipStatus = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipStatus =
+  | 'pending'
+  | 'accepted'
+  | 'rejected'
+  | 'unfriended'
+  | 'blocked';
 
 export interface FriendshipResponse {
   id: UUID;
@@ -624,6 +637,7 @@ export interface AcceptMeetupInviteResponse {
 export type OpeningFilter =
   'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 export type ContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
+export type WeatherPolicy = 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
 
 interface RecommendationRunRequestBase {
   requestId?: UUID;
@@ -632,6 +646,8 @@ interface RecommendationRunRequestBase {
 
 interface RecommendationRunFilters {
   openingFilter: OpeningFilter;
+  /** Omit to use WARN_ONLY on a new run. Preserve omission on retry. */
+  weatherPolicy?: WeatherPolicy;
   /** Fixed for medoid search, initial radius for adaptive group search. */
   radiusMeters: number;
 }
@@ -701,6 +717,8 @@ export interface RecommendationExplanationResponse {
 }
 
 export interface RecommendationResultResponse {
+  recommendationPlaceId?: UUID;
+  voteCount?: number;
   rank: number;
   avgEtaSeconds: number;
   maxEtaSeconds: number;
@@ -715,6 +733,7 @@ export interface RecommendationResultResponse {
     longitude: number;
   };
   memberEtas: Array<{ participantId: UUID; etaSeconds: number }>;
+  /** Present when the server has a rain warning for this result. */
   weatherWarning?: {
     code: 'POSSIBLE_RAIN';
     forecastWindow: { startsAt: ISODateTime; endsAt: ISODateTime };
@@ -758,9 +777,12 @@ export interface RecommendationRunResponse {
   featureSchemaVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
   routingPreferenceEffective: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  weatherPolicyRequested: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-  weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  /** Requested or default policy saved when the run was created. */
+  weatherPolicyRequested: WeatherPolicy;
+  /** Applied policy. FILTER_OUTDOOR can relax to WARN_ONLY. */
+  weatherPolicyEffective: WeatherPolicy;
   contextStatus: ContextStatus;
+  myVoteRecommendationPlaceId?: UUID | null;
   warnings: string[];
   /** One displayed result is valid. Existing vote and explicit finalization rules apply. */
   results: RecommendationResultResponse[];
@@ -861,6 +883,93 @@ export interface FavoritePlaceResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Meetup Moments (album / feed)
+// ---------------------------------------------------------------------------
+
+export type MomentAudience = 'members' | 'friends';
+export type MomentAttachmentKind = 'photo' | 'video';
+
+export interface MomentCapabilitiesResponse {
+  maxAttachments: number;
+  maxPhotoBytes: number;
+  maxVideoBytes: number;
+  maxTotalBytes: number;
+  maxVideoDurationSeconds: number;
+  videoEnabled: boolean;
+  supportedPhotoTypes: Array<'image/jpeg' | 'image/png' | 'image/webp'>;
+  supportedVideoTypes: Array<'video/mp4' | 'video/webm'>;
+  mediaUrlTtlSeconds: number;
+}
+
+/** Multipart POST /meetups/:meetupId/moments. Keep clientRequestId on retry. */
+export interface CreateMomentRequest {
+  clientRequestId: UUID;
+  content?: string;
+  audience?: MomentAudience;
+  files?: File[];
+}
+
+export interface MomentAuthorResponse {
+  id: UUID;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface MomentAttachmentResponse {
+  id: UUID;
+  position: number;
+  kind: MomentAttachmentKind;
+  mimeType: string;
+  bytes: number;
+  durationSeconds: number | null;
+  thumbnailAvailable: boolean;
+}
+
+export interface MomentPostResponse {
+  id: UUID;
+  author: MomentAuthorResponse | null;
+  content: string | null;
+  audience: MomentAudience;
+  createdAt: ISODateTime;
+  likeCount: number;
+  commentCount: number;
+  likedByMe?: boolean;
+  attachments: MomentAttachmentResponse[];
+}
+
+export interface MomentPageResponse {
+  items: MomentPostResponse[];
+  nextCursor: string | null;
+}
+
+export interface CreateMomentCommentRequest {
+  content: string;
+}
+
+export interface MomentCommentResponse {
+  id: UUID;
+  postId: UUID;
+  authorId: UUID;
+  content: string;
+  createdAt: ISODateTime;
+  author: MomentAuthorResponse | null;
+}
+
+export interface MomentCommentPageResponse {
+  items: MomentCommentResponse[];
+  nextCursor: string | null;
+}
+
+export interface MomentMediaUrlResponse {
+  url: string;
+  expiresAt: ISODateTime;
+}
+
+export interface DeletedResponse {
+  deleted: true;
+}
+
+// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 
@@ -929,7 +1038,10 @@ export interface DeviceTokenMutationResponse {
 }
 
 export interface AdminAccountLockRequest {
-  reason: string;
+  /** Private admin note. Never returned to the affected user. */
+  reason?: string;
+  /** Optional user-facing explanation returned only in ACCOUNT_LOCKED details. */
+  publicMessage?: string;
 }
 /** Exact extra account fields are not documented by the controller. */
 export interface AdminAccountLockResponse {

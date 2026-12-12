@@ -1,6 +1,7 @@
 import { FriendshipError } from '../errors/friendship.error';
 
-export type FriendshipStatus = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipStatus =
+  'pending' | 'accepted' | 'rejected' | 'unfriended' | 'blocked';
 
 export interface FriendshipState {
   id: string;
@@ -68,6 +69,27 @@ export class Friendship {
     this.state.updatedAt = now;
   }
 
+  requestAgain(actorId: string, now: Date): void {
+    const actor = actorId.toLowerCase();
+    if (actor !== this.state.userAId && actor !== this.state.userBId)
+      throw new FriendshipError('FRIENDSHIP_NOT_FOUND', 'Friendship not found');
+    if (this.state.status === 'rejected' && actor === this.state.requestedById)
+      throw new FriendshipError(
+        'FRIENDSHIP_RETRY_NOT_ALLOWED',
+        'Only the person who rejected the request can initiate a new request',
+      );
+    if (!['rejected', 'unfriended'].includes(this.state.status))
+      throw new FriendshipError(
+        'FRIENDSHIP_ALREADY_EXISTS',
+        'A friendship or friend request already exists for this pair',
+      );
+    this.state.requestedById = actor;
+    this.state.status = 'pending';
+    this.state.requestedAt = new Date(now);
+    this.state.respondedAt = null;
+    this.state.updatedAt = new Date(now);
+  }
+
   /** Either participant can remove an accepted friendship. */
   unfriend(actorId: string, now: Date) {
     const actor = actorId.toLowerCase();
@@ -80,7 +102,7 @@ export class Friendship {
         'Only accepted friendships can be removed',
       );
     }
-    this.state.status = 'rejected';
+    this.state.status = 'unfriended';
     this.state.respondedAt = now;
     this.state.updatedAt = now;
   }

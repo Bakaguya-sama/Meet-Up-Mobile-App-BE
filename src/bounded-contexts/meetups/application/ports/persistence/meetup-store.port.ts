@@ -81,6 +81,10 @@ export interface MeetupStorePort {
     meetupId: string,
     userIds: string[],
   ): Promise<boolean>;
+  areAcceptedInMomentMeetup(
+    meetupId: string,
+    userIds: string[],
+  ): Promise<boolean>;
   /** The participant id is the stable foreign key used by recommendation features. */
   findAcceptedParticipantId(
     meetupId: string,

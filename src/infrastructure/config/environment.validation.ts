@@ -56,6 +56,7 @@ const environmentSchema = Joi.object({
     then: Joi.string().allow('').optional(),
     otherwise: Joi.string().uri().required(),
   }),
+  GOOGLE_MOBILE_CLIENT_IDS: Joi.string().allow('').optional(),
   DATABASE_URL: Joi.when('NODE_ENV', {
     is: 'test',
     then: Joi.string().allow('').optional(),
@@ -86,6 +87,10 @@ const environmentSchema = Joi.object({
     otherwise: Joi.number().integer().min(1).max(100000).required(),
   }),
   GOOGLE_MAPS_API_KEY: Joi.string().allow('').optional(),
+  MOMENTS_VIDEO_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
   AI_EXPLANATION_ENABLED: Joi.boolean()
     .truthy('true')
     .falsy('false')
@@ -147,7 +152,6 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
-  RECOMMENDATION_WEATHER_WARNINGS_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_SEARCH_POLICY: Joi.string()
     .valid('medoid-fixed', 'average-fixed', 'average-adaptive')

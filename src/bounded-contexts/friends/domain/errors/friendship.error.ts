@@ -3,6 +3,7 @@ import { DomainError } from '../../../../shared-kernel/domain/domain-error';
 export type FriendshipErrorCode =
   | 'SELF_FRIENDSHIP'
   | 'FRIENDSHIP_ALREADY_EXISTS'
+  | 'FRIENDSHIP_RETRY_NOT_ALLOWED'
   | 'FRIENDSHIP_NOT_PENDING'
   | 'FRIENDSHIP_NOT_FOUND'
   | 'FRIENDSHIP_RESPONSE_FORBIDDEN'

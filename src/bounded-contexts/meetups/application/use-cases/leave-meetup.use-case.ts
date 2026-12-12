@@ -6,7 +6,9 @@ export class LeaveMeetupUseCase {
   async execute(actorId: string, meetupId: string) {
     const state = await this.store.updateLocked(
       meetupId.toLowerCase(),
-      (meetup) => meetup.leave(actorId.toLowerCase(), new Date()),
+      (meetup) => {
+        if (!meetup.leave(actorId.toLowerCase(), new Date())) return false;
+      },
     );
     return toMeetupDetail(state, actorId);
   }

@@ -9,6 +9,7 @@ import { JwtTokens } from '../../infrastructure/jwt/jwt-tokens.service';
 import { JwtInfrastructureModule } from '../../infrastructure/jwt/jwt-infrastructure.module';
 import { ACCESS_TOKEN_VALIDATOR } from '../../shared-kernel/application/access-token-validator.port';
 import { GoogleStrategy } from './infrastructure/adapters/google.strategy';
+import { GoogleIdTokenVerifier } from './infrastructure/adapters/google-id-token-verifier.service';
 import { AUTH_TOKENS } from './application/ports/auth-tokens.port';
 import type { AuthTokens } from './application/ports/auth-tokens.port';
 import { AUTH_UNIT_OF_WORK } from './application/ports/auth-unit-of-work.port';
@@ -211,6 +212,7 @@ import {
     },
     AccessTokenStrategy,
     GoogleStrategy,
+    GoogleIdTokenVerifier,
     AccessTokenGuard,
     RolesGuard,
   ],

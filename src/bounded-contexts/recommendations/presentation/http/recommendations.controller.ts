@@ -10,6 +10,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,6 +21,7 @@ import {
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
   type ApiResponseOptions,
@@ -39,6 +41,7 @@ import {
 } from '../../application/dto/recommendation-feedback.dto';
 import { ReplayRecommendationRunUseCase } from '../../application/use-cases/replay-recommendation-run.use-case';
 import { GetAiExplanationsUseCase } from '../../application/use-cases/get-ai-explanations.use-case';
+import { WEATHER_POLICIES } from '../../domain/recommendation-run';
 
 class ReopenPreferenceCollectionRequest {
   @IsInt()
@@ -235,6 +238,11 @@ export class RecommendationsController {
               type: 'string',
               enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
             },
+            weatherPolicy: {
+              type: 'string',
+              enum: [...WEATHER_POLICIES],
+              default: 'WARN_ONLY',
+            },
             radiusMeters: {
               type: 'integer',
               minimum: 1,
@@ -334,6 +342,7 @@ export class RecommendationsController {
     summary:
       'Get privacy-safe AI wording or deterministic fallback for a completed run',
   })
+  @ApiQuery({ name: 'language', required: false, enum: ['vi', 'en'] })
   @ApiOkResponse({
     schema: {
       type: 'object',
@@ -370,8 +379,16 @@ export class RecommendationsController {
     @CurrentUser('id') actorId: string,
     @Param('meetupId', new ParseUUIDPipe()) meetupId: string,
     @Param('runId', new ParseUUIDPipe()) runId: string,
+    @Query('language') language?: string,
+    @Query('locale') locale?: string,
+    @Headers('accept-language') acceptLanguage?: string,
   ) {
-    return this.aiExplanations.execute(actorId, meetupId, runId);
+    return this.aiExplanations.execute(
+      actorId,
+      meetupId,
+      runId,
+      language ?? locale ?? acceptLanguage,
+    );
   }
 }
 
@@ -439,17 +456,22 @@ function recommendationRunSchema(): Extract<
       },
       weatherPolicyRequested: {
         type: 'string',
-        enum: ['OFF', 'WARN_ONLY', 'FILTER_OUTDOOR'],
+        enum: [...WEATHER_POLICIES],
       },
       weatherPolicyEffective: {
         type: 'string',
-        enum: ['OFF', 'WARN_ONLY', 'FILTER_OUTDOOR'],
+        enum: [...WEATHER_POLICIES],
       },
       contextStatus: {
         type: 'string',
         enum: ['CURRENT_CONTEXT', 'STALE_CONTEXT'],
       },
       warnings: { type: 'array', items: { type: 'string' } },
+      myVoteRecommendationPlaceId: {
+        type: 'string',
+        format: 'uuid',
+        nullable: true,
+      },
       results: {
         type: 'array',
         items: {
@@ -466,6 +488,7 @@ function recommendationRunSchema(): Extract<
           ],
           properties: {
             recommendationPlaceId: { type: 'string', format: 'uuid' },
+            voteCount: { type: 'integer', minimum: 0 },
             rank: { type: 'integer' },
             avgEtaSeconds: { type: 'number' },
             maxEtaSeconds: { type: 'number' },

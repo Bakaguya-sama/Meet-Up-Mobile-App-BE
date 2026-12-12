@@ -25,8 +25,9 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
   async upload(input: {
     buffer: Buffer;
     fileName: string;
-    resourceType: 'image' | 'raw';
+    resourceType: 'image' | 'video' | 'raw';
     key: string;
+    deliveryType?: 'authenticated' | 'upload';
   }): Promise<StoredFile> {
     this.assertEnabled();
     const semanticKey =
@@ -38,16 +39,31 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
       public_id: string;
       format: string;
       bytes: number;
+      secure_url: string;
+      duration?: number;
+      eager?: Array<{ secure_url?: string; format?: string; status?: string }>;
     }>((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
           public_id: publicId,
           resource_type: input.resourceType,
-          type: 'authenticated',
+          type: input.deliveryType ?? 'authenticated',
           filename_override: input.fileName,
           use_filename: false,
           unique_filename: false,
           overwrite: true,
+          ...(input.resourceType === 'video' && {
+            eager: [
+              {
+                start_offset: '0',
+                width: 640,
+                height: 360,
+                crop: 'fill',
+                format: 'jpg',
+              },
+            ],
+            eager_async: false,
+          }),
         },
         (error, value) =>
           error
@@ -64,6 +80,17 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
       resourceType: input.resourceType,
       format: response.format,
       bytes: response.bytes,
+      deliveryType: input.deliveryType ?? 'authenticated',
+      ...(input.deliveryType === 'upload' && { secureUrl: response.secure_url }),
+      ...(response.duration !== undefined && {
+        durationSeconds: response.duration,
+      }),
+      ...(input.resourceType === 'video' && {
+        thumbnailUrl:
+          response.eager?.find(
+            (item) => item.format === 'jpg' && item.secure_url,
+          )?.secure_url ?? null,
+      }),
     };
   }
   async createPrivateDownloadUrl(
@@ -73,7 +100,7 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
     this.assertEnabled();
     return cloudinary.utils.private_download_url(input.key, input.format, {
       resource_type: input.resourceType,
-      type: 'authenticated',
+      type: input.deliveryType ?? 'authenticated',
       expires_at: Math.floor(expiresAt.getTime() / 1000),
       attachment: input.resourceType === 'raw',
     });
@@ -82,7 +109,7 @@ export class CloudinaryFileStorageAdapter implements FileStoragePort {
     if (this.enabled)
       await cloudinary.uploader.destroy(input.key, {
         resource_type: input.resourceType,
-        type: 'authenticated',
+        type: input.deliveryType ?? 'authenticated',
         invalidate: true,
       });
   }

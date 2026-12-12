@@ -28,6 +28,7 @@ describe('SaveUserPreferenceUseCase', () => {
       avatarUrl: null,
       isLocked: false,
       lockedReason: null,
+      lockedPublicMessage: null,
       lastLoginAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),

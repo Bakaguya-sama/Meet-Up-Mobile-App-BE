@@ -22,6 +22,7 @@ export class AuthenticateAccessUseCase {
       return {
         ...account.publicProfile(),
         sessionId: claims.sid,
+        role: account.getRole(),
         roles: account.getRole() === 'admin' ? ['user', 'admin'] : ['user'],
       };
     });

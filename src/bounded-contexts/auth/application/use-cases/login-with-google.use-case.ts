@@ -56,6 +56,7 @@ export class LoginWithGoogleUseCase {
           avatarUrl: input.avatarUrl || null,
           isLocked: false,
           lockedReason: null,
+          lockedPublicMessage: null,
           lastLoginAt: null,
           createdAt: now,
           updatedAt: now,

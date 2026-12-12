@@ -40,6 +40,7 @@ export class RegisterAccountUseCase {
         avatarUrl: null,
         isLocked: false,
         lockedReason: null,
+        lockedPublicMessage: null,
         lastLoginAt: null,
         createdAt: now,
         updatedAt: now,

@@ -1,5 +1,6 @@
 import { applyWeatherPolicy } from './weather-policy';
 import type { EligibleCandidate } from './candidate-filter';
+import type { WeatherForecast } from '../ports/weather-context.port';
 
 const candidates: EligibleCandidate[] = [
   {
@@ -10,9 +11,13 @@ const candidates: EligibleCandidate[] = [
     latitude: 10,
     longitude: 106,
     providerTypes: ['park'],
-    sourceCategories: ['cafe'],
+    sourceCategory: 'park',
+    sourcePage: 1,
+    sourceCategories: ['park'],
     sourcePages: [1],
     normalizedTags: [],
+    distanceFromSearchCenterMeters: 0,
+    matchedRequiredCategories: ['park'],
   },
   {
     canonicalCandidateKey: 'indoor',
@@ -22,11 +27,23 @@ const candidates: EligibleCandidate[] = [
     latitude: 10,
     longitude: 106,
     providerTypes: ['cafe'],
+    sourceCategory: 'cafe',
+    sourcePage: 1,
     sourceCategories: ['cafe'],
     sourcePages: [1],
     normalizedTags: [],
+    distanceFromSearchCenterMeters: 0,
+    matchedRequiredCategories: ['cafe'],
   },
 ];
+
+const available = (probability: number, mm: number): WeatherForecast => ({
+  availability: 'AVAILABLE',
+  provider: 'fake',
+  precipitationProbability: probability,
+  precipitationMm: mm,
+});
+
 describe('applyWeatherPolicy', () => {
   const date = new Date('2026-11-10T10:00:00.000Z');
   it('does not call a provider when OFF', async () => {
@@ -35,49 +52,49 @@ describe('applyWeatherPolicy', () => {
     expect(provider.forecast).not.toHaveBeenCalled();
     expect(outcome.candidates).toHaveLength(2);
   });
-  it('keeps candidates in WARN_ONLY', async () => {
-    const outcome = await applyWeatherPolicy(candidates, date, 'WARN_ONLY', {
-      forecast: () =>
-        Promise.resolve({
-          availability: 'AVAILABLE',
-          severity: 1,
-          provider: 'fake',
-        }),
-    });
-    expect(outcome.candidates).toHaveLength(2);
-  });
-  it('filters only available unsuitable outdoor candidates and relaxes empty output', async () => {
-    const outcome = await applyWeatherPolicy(
-      candidates,
-      date,
-      'FILTER_OUTDOOR',
-      {
-        forecast: () =>
-          Promise.resolve({
-            availability: 'AVAILABLE',
-            severity: 1,
-            provider: 'fake',
-          }),
-      },
-    );
-    expect(
-      outcome.candidates.map((candidate) => candidate.canonicalCandidateKey),
-    ).toEqual(['indoor']);
+  it.each([
+    { probability: 80, mm: 1, severity: 0.4, excluded: true },
+    { probability: 30, mm: 5, severity: 0.3, excluded: true },
+    { probability: 30, mm: 4.99, severity: 0.3, excluded: false },
+    { probability: 80, mm: 0.99, severity: 0.396, excluded: false },
+  ])(
+    'scores $probability% and $mm mm before deciding eligibility',
+    async (sample) => {
+      const forecast = jest
+        .fn()
+        .mockResolvedValue(available(sample.probability, sample.mm));
+      const outcome = await applyWeatherPolicy(
+        candidates,
+        date,
+        'FILTER_OUTDOOR',
+        { forecast },
+      );
+      expect(
+        outcome.candidates.map(
+          ({ canonicalCandidateKey }) => canonicalCandidateKey,
+        ),
+      ).toEqual(sample.excluded ? ['indoor'] : ['outdoor', 'indoor']);
+      const outdoor = sample.excluded
+        ? outcome.filtered[0].candidate
+        : outcome.candidates[0];
+      expect(outdoor.weatherEvidence?.severity).toBeCloseTo(sample.severity);
+      expect(forecast).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('relaxes an empty result using the same forecast', async () => {
+    const forecast = jest.fn().mockResolvedValue(available(80, 1));
     const relaxed = await applyWeatherPolicy(
       [candidates[0]],
       date,
       'FILTER_OUTDOOR',
-      {
-        forecast: () =>
-          Promise.resolve({
-            availability: 'AVAILABLE',
-            severity: 1,
-            provider: 'fake',
-          }),
-      },
+      { forecast },
     );
     expect(relaxed.effectivePolicy).toBe('WARN_ONLY');
     expect(relaxed.warnings).toContain('WEATHER_FILTER_RELAXED');
+    expect(relaxed.filtered).toEqual([]);
+    expect(relaxed.candidates[0].weatherEvidence?.severity).toBe(0.4);
+    expect(forecast).toHaveBeenCalledTimes(1);
   });
   it.each(['UNAVAILABLE', 'OUT_OF_RANGE'] as const)(
     'retains candidates with %s evidence',
@@ -91,18 +108,56 @@ describe('applyWeatherPolicy', () => {
         },
       );
       expect(outcome.candidates).toHaveLength(2);
+      expect(outcome.warnings).toContain('WEATHER_DATA_UNAVAILABLE');
     },
   );
-  it('retains unknown exposure even when the forecast severity exceeds threshold', async () => {
+  it('keeps unknown exposure without requesting a forecast', async () => {
     const unknown = [{ ...candidates[0], providerTypes: ['unknown_type'] }];
+    const forecast = jest.fn().mockResolvedValue(available(99, 10));
     const outcome = await applyWeatherPolicy(unknown, date, 'FILTER_OUTDOOR', {
-      forecast: () =>
-        Promise.resolve({
-          availability: 'AVAILABLE',
-          severity: 1,
-          provider: 'fake',
-        }),
+      forecast,
     });
     expect(outcome.candidates).toHaveLength(1);
+    expect(forecast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { precipitationProbability: undefined, precipitationMm: 5 },
+    { precipitationProbability: 80, precipitationMm: undefined },
+    { precipitationProbability: 101, precipitationMm: 5 },
+    { precipitationProbability: 80, precipitationMm: -1 },
+    { precipitationProbability: NaN, precipitationMm: 5 },
+    { precipitationProbability: 80, precipitationMm: Infinity },
+  ])(
+    'keeps an outdoor candidate with invalid measurements %o',
+    async (measurements) => {
+      const forecast = jest
+        .fn()
+        .mockResolvedValue({ ...available(80, 5), ...measurements });
+      const outcome = await applyWeatherPolicy(
+        candidates,
+        date,
+        'FILTER_OUTDOOR',
+        { forecast },
+      );
+      expect(outcome.candidates).toHaveLength(2);
+      expect(outcome.candidates[0].weatherEvidence).toEqual({
+        availability: 'UNAVAILABLE',
+        provider: 'fake',
+      });
+      expect(outcome.warnings).toContain('WEATHER_DATA_UNAVAILABLE');
+    },
+  );
+
+  it('keeps candidates after provider failure', async () => {
+    const forecast = jest.fn().mockRejectedValue(new Error('forecast timeout'));
+    const outcome = await applyWeatherPolicy(
+      candidates,
+      date,
+      'FILTER_OUTDOOR',
+      { forecast },
+    );
+    expect(outcome.candidates).toHaveLength(2);
+    expect(outcome.warnings).toContain('WEATHER_DATA_UNAVAILABLE');
   });
 });

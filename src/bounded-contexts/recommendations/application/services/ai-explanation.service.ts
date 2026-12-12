@@ -8,7 +8,10 @@ import type {
   AiExplanationProvider,
   AiExplanationValue,
 } from '../ports/ai-explanation.port';
-import { AiExplanationPromptBuilder } from './ai-explanation-prompt.builder';
+import {
+  AiExplanationPromptBuilder,
+  type AiExplanationLanguage,
+} from './ai-explanation-prompt.builder';
 
 export class AiExplanationService {
   constructor(
@@ -28,6 +31,7 @@ export class AiExplanationService {
   async explain(
     run: { id: string; configVersion: string },
     place: RecommendationPlaceSnapshot,
+    language?: AiExplanationLanguage,
   ) {
     const facts = place.explanation.facts.map(
       ({ key, value, unit, source }) => ({ key, value, unit, source }),
@@ -41,6 +45,7 @@ export class AiExplanationService {
           model: this.options.model,
           promptVersion: this.options.promptVersion ?? 'ai-explanation-v1',
           schemaVersion: this.options.schemaVersion ?? 'ai-explanation-v1',
+          ...(language ? { language } : {}),
           explanation: place.explanation,
         }),
       )
@@ -64,6 +69,7 @@ export class AiExplanationService {
           summaryCode: place.explanation.summaryCode,
           facts,
           warnings: place.explanation.warnings,
+          ...(language ? { language } : {}),
         }),
       );
       if (!valid(value, facts))

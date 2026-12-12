@@ -16,6 +16,16 @@ export class MeetupMembershipReader {
     ]);
   }
 
+  areAcceptedInMomentMeetup(
+    meetupId: string,
+    userIds: string[],
+  ): Promise<boolean> {
+    if (!userIds.length) return Promise.resolve(false);
+    return this.store.areAcceptedInMomentMeetup(meetupId.toLowerCase(), [
+      ...new Set(userIds.map((id) => id.toLowerCase())),
+    ]);
+  }
+
   findAcceptedParticipantId(
     meetupId: string,
     userId: string,

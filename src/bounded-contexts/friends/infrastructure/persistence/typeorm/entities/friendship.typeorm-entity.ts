@@ -20,7 +20,7 @@ export class FriendshipEntity implements FriendshipState {
   @Column('uuid', { name: 'user_b_id' }) userBId: string;
   @Column('uuid', { name: 'requested_by_id' }) requestedById: string;
   @Column('enum', {
-    enum: ['pending', 'accepted', 'rejected', 'blocked'],
+    enum: ['pending', 'accepted', 'rejected', 'unfriended', 'blocked'],
     enumName: 'friendship_status',
     default: 'pending',
   })

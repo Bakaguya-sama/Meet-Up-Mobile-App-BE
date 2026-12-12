@@ -16,12 +16,12 @@ export class UnfriendUseCase {
     private readonly store: FriendshipStorePort,
     private readonly privacyPurge: PrivacySelectedFriendPurge,
     private readonly liveLocationRevoker: FriendLiveLocationRevokerPort = {
-      revoke: async () => undefined,
+      revoke: () => Promise.resolve(),
     },
   ) {}
 
   async execute(input: { actorId: string; requestId: string }): Promise<void> {
-    // Mark the friendship as rejected (which effectively removes it).
+    // Mark the friendship as unfriended so rejection and removal stay distinct.
     const state = await this.store.updateLocked(
       input.requestId,
       (friendship) => {

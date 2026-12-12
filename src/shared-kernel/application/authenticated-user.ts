@@ -9,6 +9,7 @@ export interface AuthenticatedUser {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  role: ApplicationRole;
   sessionId: string;
   roles: readonly ApplicationRole[];
 }

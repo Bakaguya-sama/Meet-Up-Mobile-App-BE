@@ -12,6 +12,7 @@ export interface AccountState {
   avatarUrl: string | null;
   isLocked: boolean;
   lockedReason: string | null;
+  lockedPublicMessage: string | null;
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -26,7 +27,11 @@ export class UserAccount {
       throw new AuthError('INVALID_CREDENTIALS', 'Invalid credentials');
     }
     if (this.state.isLocked) {
-      throw new AuthError('ACCOUNT_LOCKED', 'This account is locked');
+      throw new AuthError('ACCOUNT_LOCKED', 'This account is locked', {
+        ...(this.state.lockedPublicMessage && {
+          publicReason: this.state.lockedPublicMessage,
+        }),
+      });
     }
   }
 
@@ -83,22 +88,25 @@ export class UserAccount {
 
   publicProfile() {
     const { id, email, displayName, avatarUrl } = this.state;
-    return { id, email, displayName, avatarUrl };
+    return { id, email, displayName, avatarUrl, role: this.getRole() };
   }
 
   getRole(): 'user' | 'admin' {
     return this.state.role ?? 'user';
   }
 
-  lock(reason: string | null, now: Date): void {
+  lock(reason: string | null, publicMessage: string | null, now: Date): void {
     this.state.isLocked = true;
     this.state.lockedReason = reason?.trim().slice(0, 500) || null;
+    this.state.lockedPublicMessage =
+      publicMessage?.trim().slice(0, 300) || null;
     this.state.updatedAt = now;
   }
 
   unlock(now: Date): void {
     this.state.isLocked = false;
     this.state.lockedReason = null;
+    this.state.lockedPublicMessage = null;
     this.state.updatedAt = now;
   }
 }

@@ -12,6 +12,7 @@ const accountState = {
   avatarUrl: null,
   isLocked: false,
   lockedReason: null,
+  lockedPublicMessage: null,
   lastLoginAt: null,
   createdAt: new Date('2026-10-27T00:00:00.000Z'),
   updatedAt: new Date('2026-10-27T00:00:00.000Z'),

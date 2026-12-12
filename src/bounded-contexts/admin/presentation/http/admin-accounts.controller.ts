@@ -19,10 +19,7 @@ import { AccessTokenGuard } from '../../../../presentation/http/guards/access-to
 import { RolesGuard } from '../../../../presentation/http/guards/roles.guard';
 import { CurrentUser } from '../../../../presentation/http/decorators/current-user.decorator';
 import { Roles } from '../../../../presentation/http/decorators/roles.decorator';
-import {
-  AdminAccountLockRequest,
-  AdminAccountLockResponse,
-} from '../../application/dto/admin-account-lock.dto';
+import { AdminAccountLockRequest } from '../../application/dto/admin-account-lock.dto';
 import { ManageAccountLockUseCase } from '../../application/use-cases/manage-account-lock.use-case';
 
 @ApiTags('Administration')
@@ -37,7 +34,17 @@ export class AdminAccountsController {
 
   @Post(':accountId/lock')
   @HttpCode(200)
-  @ApiOkResponse({ type: AdminAccountLockResponse })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['id', 'locked', 'updatedAt'],
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        locked: { type: 'boolean' },
+        updatedAt: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
   lock(
     @CurrentUser('id') actorId: string,
     @Param('accountId', new ParseUUIDPipe()) accountId: string,
@@ -48,12 +55,23 @@ export class AdminAccountsController {
       accountId,
       locked: true,
       reason: body.reason,
+      publicMessage: body.publicMessage,
     });
   }
 
   @Delete(':accountId/lock')
   @HttpCode(200)
-  @ApiOkResponse({ type: AdminAccountLockResponse })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['id', 'locked', 'updatedAt'],
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        locked: { type: 'boolean' },
+        updatedAt: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
   unlock(
     @CurrentUser('id') actorId: string,
     @Param('accountId', new ParseUUIDPipe()) accountId: string,

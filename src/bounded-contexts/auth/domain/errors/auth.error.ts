@@ -11,7 +11,11 @@ export type AuthErrorCode =
   | 'ACTIVITY_TAG_NOT_FOUND';
 
 export class AuthError extends DomainError {
-  constructor(code: AuthErrorCode, message: string) {
-    super(code, message);
+  constructor(
+    code: AuthErrorCode,
+    message: string,
+    publicDetails?: Record<string, string>,
+  ) {
+    super(code, message, publicDetails);
   }
 }

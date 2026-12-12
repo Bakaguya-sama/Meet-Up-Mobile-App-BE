@@ -1,6 +1,6 @@
 # Tài liệu tích hợp API cho Frontend
 
-Nguồn chuẩn: 16 file controller, 18 controller class, 80 HTTP route decorators, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
+Nguồn chuẩn: 18 file controller, 20 controller class, 98 HTTP route decorators, DTO/validation, use case và exception filter hiện tại. Code được ưu tiên khi khác docs/Swagger.
 
 ## 1. Quy ước chung
 
@@ -22,6 +22,7 @@ Nguồn chuẩn: 16 file controller, 18 controller class, 80 HTTP route decorato
 | 2   | Auth | Login                 | `POST /api/v1/auth/login`          | Public; throttle 10/phút | **Body:** `email`, `password`, `deviceName?`<br>Type: `LoginRequest`                                                                                                                                       | `200 AuthResponse`                                            | `401 – INVALID_CREDENTIALS`<br>`403 – ACCOUNT_LOCKED`              | Đăng nhập                              |
 | 3   | Auth | Google OAuth start    | `GET /api/v1/auth/google`          | Public                   | Không input JSON                                                                                                                                                                                           | OAuth redirect                                                | `401 – Google OAuth thất bại`                                      | Bắt đầu OAuth; FE mở browser/deep link |
 | 4   | Auth | Google OAuth callback | `GET /api/v1/auth/google/callback` | Public                   | Query do Google cung cấp                                                                                                                                                                                   | `200 AuthResponse`                                            | `401 – OAuth identity không hợp lệ`                                | Hoàn tất OAuth                         |
+| 4a  | Auth | Native Google login | `POST /api/v1/auth/google/id-token` | Public; throttle 10/phút | `{ idToken, deviceName? }`; type `GoogleIdTokenLoginRequest` | `200 AuthResponse` | `401 invalid token/unverified email`; `403 ACCOUNT_LOCKED`; `503 Google client IDs missing` | BE verifies token/audience and issues normal session |
 | 5   | Auth | Refresh token         | `POST /api/v1/auth/refresh`        | Public; throttle 30/phút | **Body:** `refreshToken`: string 1–4096<br>Type: `RefreshTokenRequest`                                                                                                                                     | `200 AuthResponse`                                            | `401 – INVALID_TOKEN`                                              | Rotate token; thay cả hai token local  |
 | 6   | Auth | Logout                | `POST /api/v1/auth/logout`         | Public                   | **Body:** `refreshToken`<br>Type: `RefreshTokenRequest`                                                                                                                                                    | `204`                                                         | `401 – INVALID_TOKEN`                                              | Thu hồi session                        |
 | 7   | Auth | Current user          | `GET /api/v1/auth/me`              | Bearer user              | —                                                                                                                                                                                                          | `200 UserProfileResponse`                                     | `401 – token invalid`<br>`403 – ACCOUNT_LOCKED`                    | Lấy profile caller                     |
@@ -56,7 +57,7 @@ Nguồn chuẩn: 16 file controller, 18 controller class, 80 HTTP route decorato
 | 26  | Friends | Rotate public handle  | `POST /api/v1/friends/public-handle/rotate`       | Bearer user        | —                                                                                                                       | `200 PublicHandleResponse` (non-null)               | `429`                                                                                                           | Handle cũ bị vô hiệu                              |
 | 27  | Friends | Get public handle     | `GET /api/v1/friends/public-handle`               | Bearer user        | —                                                                                                                       | `200 PublicHandleResponse`                          | `429`                                                                                                           | null = disabled/chưa tạo                          |
 | 28  | Friends | Disable public handle | `DELETE /api/v1/friends/public-handle`            | Bearer user        | —                                                                                                                       | `204`                                               | `429`                                                                                                           | Tắt stable QR                                     |
-| 29  | Friends | Send request          | `POST /api/v1/friends/requests`                   | Bearer user        | **Body:** đúng một selector trong `recipientId`, `recipientPublicHandle`, `qrSessionToken`<br>Type: `SendFriendRequest` | `201 FriendshipResponse \| QrFriendRequestResponse` | `400 – SELF_FRIENDSHIP/selector`<br>`404 – FRIEND_USER_NOT_FOUND`<br>`409 – FRIENDSHIP_ALREADY_EXISTS`<br>`429` | Gửi request; QR resolve và send là hai bước riêng |
+| 29  | Friends | Send request          | `POST /api/v1/friends/requests` | Bearer user | Exactly one selector: `recipientId`, `recipientPublicHandle`, `qrSessionToken`; `SendFriendRequest` | `201 FriendshipResponse or QrFriendRequestResponse` | `400 SELF_FRIENDSHIP`; `404 FRIEND_USER_NOT_FOUND`; `409 FRIENDSHIP_ALREADY_EXISTS/FRIENDSHIP_RETRY_NOT_ALLOWED`; `429` | Same pending requester is idempotent; after rejection only rejecter may retry; after unfriend either side may retry |
 | 30  | Friends | Accept request        | `POST /api/v1/friends/requests/:requestId/accept` | Bearer recipient   | **Params:** requestId UUID                                                                                              | `200 FriendshipResponse`                            | `403 – FRIENDSHIP_RESPONSE_FORBIDDEN`<br>`404 – FRIENDSHIP_NOT_FOUND`<br>`409 – FRIENDSHIP_NOT_PENDING`         | Accept                                            |
 | 31  | Friends | Reject request        | `POST /api/v1/friends/requests/:requestId/reject` | Bearer recipient   | UUID path                                                                                                               | `200 FriendshipResponse`                            | Giống STT 30                                                                                                    | Reject                                            |
 | 32  | Friends | Unfriend              | `DELETE /api/v1/friends/:friendshipId`            | Bearer participant | UUID path                                                                                                               | `204`                                               | `404 – FRIENDSHIP_NOT_FOUND`<br>`409 – FRIENDSHIP_NOT_ACCEPTED`                                                 | Chặn gửi direct mới; không xóa history            |
@@ -219,9 +220,9 @@ Response run từ policy tâm trung bình có `searchRadius.searchPolicyVersion`
 
 Dưới `topK` vẫn thành công khi có ứng viên đi được. Dùng `RESULT_COUNT_BELOW_REQUESTED_K` và chính danh sách `results`. Một kết quả vẫn vote được theo trạng thái run và deadline. Chốt cần organizer gọi finalize. Phân biệt `NO_ELIGIBLE_CANDIDATES`, `NO_ROUTABLE_CANDIDATES` (422) với `PLACE_SEARCH_UNAVAILABLE`, `ROUTE_MATRIX_UNAVAILABLE` (503), kể cả khi provider hết tài nguyên hoặc deadline. [Roadmap E3](../13_implementation_plan.md#85-e3--tâm-nhóm-và-tự-mở-rộng-bán-kính)
 
-#### E4 pilot — Thông tin thời tiết trên kết quả
+#### E4 pilot — Thông tin địa điểm
 
-Khi weather pilot có dữ liệu, một card outdoor có thể có `weatherWarning: { code: 'POSSIBLE_RAIN', forecastWindow: { startsAt, endsAt } }`. Hai timestamp là ISO date-time. Hiển thị “Có khả năng mưa quanh giờ hẹn”. Khi field vắng, giữ card hiện hành; run có thể dùng warning chung `WEATHER_DATA_UNAVAILABLE`. Cảnh báo giữ nguyên danh sách vote. Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public.
+Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public. Cách gửi lựa chọn thời tiết và hiển thị cảnh báo nằm ở [API 55 và 56](#api-55-và-56--chính-sách-thời-tiết).
 
 #### Release 8.8 — Cách đọc ETA trên kết quả
 
@@ -314,7 +315,7 @@ Ví dụ **Cập nhật gợi ý** với giờ đã lưu và sở thích đã đ
   "expectedCollectionCycle": 1,
   "expectedPreferenceRound": 1,
   "topK": 3,
-  "filters": { "categories": ["cafe"], "openingFilter": "OPEN_AT_SCHEDULED_TIME", "radiusMeters": 3000 }
+  "filters": { "categories": ["cafe"], "openingFilter": "OPEN_AT_SCHEDULED_TIME", "weatherPolicy": "FILTER_OUTDOOR", "radiusMeters": 3000 }
 }
 ```
 
@@ -331,7 +332,7 @@ Dùng đúng route `POST /api/v1/meetups/:meetupId/start-new`. Đọc meetup det
 | STT | Nhóm             | Tên                | Method + Endpoint                                                           | Auth                        | Input                                                                                                                                                                                         | Response                                 | Error                                                                                                                                                                              | Mục đích                                                                                                      |
 | --- | ---------------- | ------------------ | --------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | 54  | Recommendation   | Candidate search   | `POST /api/v1/meetups/:meetupId/recommendations/candidates`                 | Bearer organizer active     | meetupId UUID; không body                                                                                                                                                                     | `200 CandidateSearchResponse`            | `400 – RECOMMENDATION_INSUFFICIENT_LOCATIONS`<br>`403`<br>`503 – PLACE_SEARCH_UNAVAILABLE`                                                                                         | Candidate-only search quanh center server                                                                     |
-| 55  | Recommendation   | Create run         | `POST /api/v1/meetups/:meetupId/recommendation-runs`                        | Bearer organizer            | **Header:** `Idempotency-Key?:UUID`<br>**Body:** `topK`1..5; filters opening enum, radius 1..10000; legacy categories 1..3 hoặc group mode như trên<br>Type: `CreateRecommendationRunRequest` | `200 RecommendationRunResponse`          | `400 – INVALID_RECOMMENDATION_REQUEST`<br>`409 – IDEMPOTENCY_KEY_REUSED/PREFERENCE_COLLECTION_CLOSED`<br>`422 – NO_ELIGIBLE_CANDIDATES/NO_ROUTABLE_CANDIDATES`<br>`503 – provider` | Tạo run đồng bộ, retry đọc trạng thái cùng run                                                                |
+| 55  | Recommendation | Create run | `POST /api/v1/meetups/:meetupId/recommendation-runs` | Bearer organizer | `Idempotency-Key` hoặc `requestId` trong body<br>`CreateRecommendationRunRequest` gồm `topK` 1–5, opening filter, bán kính 1–10.000 m, legacy categories 1–3 hoặc group mode, và `filters.weatherPolicy?` | `200 RecommendationRunResponse` | `400 INVALID_INPUT` / `INVALID_RECOMMENDATION_REQUEST`<br>`409 IDEMPOTENCY_KEY_REUSED` / `PREFERENCE_COLLECTION_CLOSED`<br>`422 NO_ELIGIBLE_CANDIDATES` / `NO_ROUTABLE_CANDIDATES`<br>`503` khi provider không khả dụng | Tạo hoặc refresh run. Xem [chính sách thời tiết](#api-55-và-56--chính-sách-thời-tiết). |
 | 55a | Preference round | Reopen             | `POST /api/v1/meetups/:meetupId/preference-collection/reopen`               | Bearer organizer            | `ReopenPreferenceCollectionRequest`                                                                                                                                                           | `200 ReopenPreferenceCollectionResponse` | `403 – MEETUP_FORBIDDEN`<br>`409 – RECOMMENDATION_RUN_IN_PROGRESS/PREFERENCE_ROUND_MISMATCH/MEETUP_NOT_EDITABLE`                                                                   | Gửi lại cùng expected round khi retry                                                                         |
 | 56  | Recommendation   | Get run            | `GET /api/v1/meetups/:meetupId/recommendation-runs/:runId`                  | Bearer accepted             | UUID params                                                                                                                                                                                   | `200 RecommendationRunResponse`          | `403 – RECOMMENDATION_RUN_FORBIDDEN`<br>`404 – RECOMMENDATION_RUN_NOT_FOUND`                                                                                                       | Viewer-aware snapshot; check contextStatus                                                                    |
 | 57  | Recommendation   | Record impression  | `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/impressions`     | Bearer accepted             | `RecordRecommendationImpressionRequest`                                                                                                                                                       | `200 RecommendationEventReceiptResponse` | `404 – candidate/run`<br>`409 – RECOMMENDATION_EVENT_ID_REUSED`                                                                                                                    | Gửi khi card thực sự render                                                                                   |
@@ -345,6 +346,38 @@ Dùng đúng route `POST /api/v1/meetups/:meetupId/start-new`. Đọc meetup det
 Nếu run active báo `STALE_CONTEXT`, organizer reopen trước rồi tạo run mới với idempotency key mới. Các thay đổi schedule và membership accepted có thể làm stale. Profile sau snapshot chỉ áp dụng cho lần chạy sau. Vote/finalize trên run stale trả 409.
 
 Privacy: `memberEtas` có thể hiển thị cho mọi accepted participant; `viewerFeature` chỉ thuộc caller. Không hiển thị/suy luận preference hoặc utility của người khác.
+
+### API 55 và 56 — Chính sách thời tiết
+
+Organizer có thể gửi `filters.weatherPolicy` khi tạo hoặc refresh run, với cả nhóm địa điểm chọn tay và `group_preferences`. Bỏ trường để dùng `WARN_ONLY` cho run mới. Gửi `null` hoặc giá trị ngoài enum trả `400 INVALID_INPUT`.
+
+| `filters.weatherPolicy` | Hành vi của BE |
+| --- | --- |
+| `OFF` | Bỏ qua dự báo thời tiết. |
+| `WARN_ONLY` (mặc định) | Giữ danh sách và thứ tự gợi ý. Có thể cảnh báo trên thẻ địa điểm ngoài trời khi xác suất mưa từ 60% trở lên. |
+| `FILTER_OUTDOOR` | Loại địa điểm ngoài trời trước khi tính ETA nếu dự báo hợp lệ vượt ngưỡng của BE. Khi thiếu dự báo, giữ địa điểm đó. [Quy tắc lọc của BE](../12_meetup_group_recommendation_engine.md#bước-6--weather-enrichment-và-policy) |
+
+Ví dụ body tạo run theo sở thích nhóm với lọc ngoài trời.
+
+```json
+{
+  "categoryMode": "group_preferences",
+  "topK": 3,
+  "filters": {
+    "openingFilter": "OPEN_AT_SCHEDULED_TIME",
+    "weatherPolicy": "FILTER_OUTDOOR",
+    "radiusMeters": 3000
+  }
+}
+```
+
+Gửi `Idempotency-Key` cho thao tác tạo run. Khi retry, giữ nguyên key và payload, kể cả việc có gửi `weatherPolicy` hay để mặc định. Nếu organizer đổi lựa chọn, dùng key mới. Dùng cùng key với policy khác trả `409 IDEMPOTENCY_KEY_REUSED`.
+
+Khi đọc response từ POST hoặc GET run:
+
+- Dùng `weatherPolicyRequested` để hiện lựa chọn đã lưu và `weatherPolicyEffective` để hiện chính sách đã áp dụng. Run lịch sử trả policy theo snapshot của chính run đó.
+- Nếu có `warnings[]` chứa `WEATHER_FILTER_RELAXED`, requested vẫn là `FILTER_OUTDOOR` và effective là `WARN_ONLY`. BE đã khôi phục danh sách trước lọc. FE hiển thị và cho vote theo `results` của run.
+- Nếu `warnings` chứa `WEATHER_DATA_UNAVAILABLE`, có thể hiện thông báo “Chưa có đủ dữ liệu dự báo quanh giờ hẹn”. Trên từng thẻ, chỉ hiện “Có khả năng mưa quanh giờ hẹn” khi `results[].weatherWarning.code` là `POSSIBLE_RAIN`. `forecastWindow.startsAt` và `endsAt` là ISO date-time.
 
 ## 7. Chat, notifications, admin và system
 
@@ -370,12 +403,50 @@ Foreground đang xem đúng chat có thể để Socket cập nhật hoặc đ�
 | 68  | Notifications | Register device | `POST /api/v1/notifications/devices`                  | Bearer user                    | `{token:string 20..4096,platform:'android'\|'ios'}`<br>Type: `RegisterDeviceTokenRequest`                                          | `201 DeviceTokenMutationResponse`               | `400 – INVALID_INPUT`                                                                | Đăng ký FCM/APNs token                          |
 | 69  | Notifications | Update device   | `PUT /api/v1/notifications/devices/:deviceTokenId`    | Bearer owner                   | UUID + body như STT68                                                                                                              | `200 DeviceTokenMutationResponse`               | `403/404 – device access error`                                                      | Rotate token/platform                           |
 | 70  | Notifications | Revoke device   | `DELETE /api/v1/notifications/devices/:deviceTokenId` | Bearer owner                   | UUID                                                                                                                               | `204`                                           | `403/404`                                                                            | Logout/revoke device                            |
-| 71  | Admin         | Lock account    | `POST /api/v1/admin/accounts/:accountId/lock`         | Bearer admin                   | accountId UUID + `{reason:string}`<br>Type: `AdminAccountLockRequest`                                                              | `200 AdminAccountLockResponse`                  | `403 – admin required`<br>`404 – ACCOUNT_NOT_FOUND`<br>`409 – ADMIN_SELF_LOCK`       | Khóa và revoke session                          |
+| 71  | Admin | Lock account | `POST /api/v1/admin/accounts/:accountId/lock` | Bearer admin | `{ reason?: string, publicMessage?: string }` | `200 AdminAccountLockResponse` | `403 admin required`; `404 ACCOUNT_NOT_FOUND`; `409 ADMIN_SELF_LOCK` | Private `reason` is never exposed; `publicMessage` may appear as `details.publicReason` on `ACCOUNT_LOCKED` |
 | 72  | Admin         | Unlock account  | `DELETE /api/v1/admin/accounts/:accountId/lock`       | Bearer admin                   | accountId UUID                                                                                                                     | `200 AdminAccountLockResponse`                  | `403/404`                                                                            | Mở khóa                                         |
 | 73  | System        | Liveness        | `GET /api/v1/health`                                  | Public                         | —                                                                                                                                  | `200 HealthResponse`                            | —                                                                                    | Process đang chạy                               |
 | 74  | System        | Readiness       | `GET /api/v1/health/ready`                            | Public                         | —                                                                                                                                  | `200 ReadyResponse` hoặc `503 NotReadyResponse` | `503 – PostgreSQL/Redis/outbox worker unavailable`                                   | Quyết định instance nhận traffic                |
 
 Chat attachment response chứa `downloadUrl` signed có hạn và `expiresAt`; FE không persist URL. Outbox/realtime không chứa text/file metadata, vì vậy phải fetch REST resource sau event.
+
+#### Mục 9.6–9.9 — Rời meetup, Khoảnh khắc, newsfeed và video
+
+Tất cả API dưới đây dùng `Authorization: Bearer <accessToken>` với tài khoản user và trả `Cache-Control: no-store`. TypeScript contracts nằm trong [`fe-api-types.ts`](./fe-api-types.ts). Backend contract chi tiết: [`25_moments_backend_contract.md`](../25_moments_backend_contract.md).
+
+##### 9.6 — Rời meetup sau khi đã chốt địa điểm
+
+`POST /api/v1/meetups/:meetupId/leave` trả `200 MeetupDetailResponse`. Thành viên `accepted` có thể rời ở trạng thái `inviting`, `choosing` hoặc `selected`; organizer không thể tự rời và meetup đã đóng không nhận lệnh rời mới. Gửi lại lệnh sau khi đã rời là an toàn, kể cả meetup đã đóng; response vẫn là detail hiện tại. Địa điểm và snapshot recommendation không đổi.
+
+Sau commit, `MeetupMemberChanged.v1` được gửi vào user room của organizer và người rời, với `membershipStatus: "left"`. FE nên refetch `GET /api/v1/meetups/:meetupId` để cập nhật danh sách và số người; không tự giảm số người lặp lại khi nhận event trùng. App dừng gửi location theo meetup và xóa marker meetup khỏi màn hình. Server từ chối publish mới và lọc người rời khỏi location fanout trên cả kết nối cũ lẫn mới. Chia sẻ vị trí theo quyền bạn bè là luồng độc lập. Reminder worker lấy lại danh sách `accepted` ngay trước khi gửi nên loại người đã rời. Invite link cũ không cho tài khoản `left` tham gia lại. Quyền chat/historic chat tiếp tục theo contract hiện hành của chat.
+
+##### 9.7–9.8 — Album meetup và newsfeed bạn bè
+
+| Method | Endpoint | Contract |
+| --- | --- | --- |
+| `GET` | `/api/v1/meetups/:meetupId/moments?cursor=&limit=20` | Album phân trang; cần membership `accepted`, gồm meetup `selected` hoặc `finished`. |
+| `POST` | `/api/v1/meetups/:meetupId/moments` | Multipart `clientRequestId` (UUID, bắt buộc), `content?` (tối đa 2000), `audience?` (`members` mặc định hoặc `friends`), lặp field `files` cho từng tệp (đúng tên `files`, không phải `files[]`). |
+| `GET` | `/api/v1/moments/feed?cursor=&limit=20` | Bài `friends` của bạn bè hiện còn accepted. |
+| `GET` | `/api/v1/moments/:postId` | Chi tiết link trực tiếp, áp dụng cùng quyền như album/feed. |
+| `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" | "friends" }`; chỉ tác giả đang là thành viên accepted đổi được. |
+| `DELETE` | `/api/v1/moments/:postId` | Tác giả xóa mềm bài; media được đưa vào hàng cleanup có retry. |
+| `PUT` / `DELETE` | `/api/v1/moments/:postId/like` | Like/unlike idempotent; response là `MomentPostResponse` đã cập nhật. |
+| `GET` / `POST` | `/api/v1/moments/:postId/comments` | Comment phân trang hoặc tạo comment 1–1000 ký tự. |
+| `DELETE` | `/api/v1/moments/comments/:commentId` | Commenter hoặc tác giả bài được xóa comment. |
+
+Bài mặc định chỉ dành cho thành viên meetup. Feed bạn bè chỉ cấp quyền nếu friendship hiện vẫn accepted; block/unfriend làm mất quyền ở feed, detail, comment, like và media. Bài trong feed không trả `meetupId` hay chi tiết meetup; quyền xem album vẫn kiểm tra riêng. Người ngoài, người chỉ được mời, người đã rời hoặc bị loại không được đọc album hay xin media URL. Backend hiện không có API báo cáo bài/comment.
+
+##### 9.9 — Video trong Khoảnh khắc
+
+Đọc `GET /api/v1/moments/capabilities` trước khi hiển thị chọn video. `videoEnabled` mặc định `false`; video chỉ hoạt động khi deployment bật `MOMENTS_VIDEO_ENABLED=true`. Video dùng cùng endpoint tạo Moment ở trên, không upload qua endpoint ảnh dùng chung `/api/v1/media/uploads`.
+
+Giới hạn: tối đa 5 tệp/bài; JPEG/PNG/WebP tối đa 10 MiB mỗi ảnh; MP4/WebM tối đa 20 MiB mỗi video và 60 giây; tổng tối đa 50 MiB. Backend kiểm tra MIME, đuôi và chữ ký file. Tệp được gửi theo thứ tự FE muốn hiển thị. Upload và tạo poster xử lý đồng bộ; bài chỉ xuất hiện khi tất cả tệp sẵn sàng. Không có API polling trạng thái upload/processing. FE hiển thị tiến độ upload local; nếu mất response, retry nguyên body và cùng `clientRequestId`. Retry của bài đã commit trả lại bài cũ; dùng lại ID với nội dung khác nhận `409`.
+
+Attachment chỉ trả metadata và không lộ storage key/provider URL. Dùng `GET /api/v1/moments/attachments/:attachmentId/url` để lấy URL phát/tải có hạn 5 phút (`MomentMediaUrlResponse`); xin URL mới khi hết hạn. Poster video lấy từ `GET /api/v1/moments/attachments/:attachmentId/thumbnail`, response là JPEG bytes. Hai endpoint kiểm tra lại quyền hiện tại mỗi lần gọi. Khi video tắt hoặc upload video lỗi, bài chữ/ảnh vẫn dùng các endpoint Moments bình thường. API throttler giới hạn tạo Moment 5 request/60 giây.
+
+`400` thường là file/type/limit không hợp lệ hoặc video đang tắt; `403` là thiếu quyền album/đăng; `404` dùng cho bài/media không tồn tại hoặc không còn quyền xem; `409` là `clientRequestId` đã dùng cho nội dung khác; `503` là storage/thumbnail tạm thời không khả dụng. Nếu upload lỗi giữa chừng, không có bài dở dang và backend đưa các tệp đã upload vào cleanup retry.
+
+**Giới hạn bàn giao:** backend API và rollback flag đã có; Android demo phát video trong album/feed, retry qua lỗi mạng và kiểm tra UI vẫn là exit gate FE/device, chưa thể xác nhận chỉ từ repo backend. Khi video vẫn tắt, bài chữ và ảnh tiếp tục hoạt động.
 
 ## 8. Socket.IO realtime
 
@@ -418,7 +489,7 @@ Tài liệu và `fe-api-types.ts` theo code/DTO/use case, không theo phần Swa
 
 ## 11. Đối chiếu số lượng
 
-- Source có **16** file controller, **18** controller class và **80** HTTP route decorators.
+- Source có **18** file controller, **20** controller class và **97** HTTP route decorators. Mục 9.6–9.9 bên trên bổ sung contract Moments; bảng endpoint chính và phần mở rộng được đối chiếu riêng theo controller hiện tại.
 - Bảng chính giữ các STT hiện có. Ba endpoint lịch 9.2 được liệt kê trong [mục riêng](#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm).
 - Socket client events: **3**; server event channels/contracts được liệt kê riêng.
 

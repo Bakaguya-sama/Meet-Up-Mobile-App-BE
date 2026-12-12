@@ -15,6 +15,8 @@ import { RecommendationsModule } from './bounded-contexts/recommendations/recomm
 import { ChatModule } from './bounded-contexts/chat/chat.module';
 import { AdminModule } from './bounded-contexts/admin/admin.module';
 import { FilesModule } from './infrastructure/files/files.module';
+import { MomentsModule } from './bounded-contexts/moments/moments.module';
+import { MediaModule } from './bounded-contexts/media/media.module';
 
 const runtimeModules =
   process.env.NODE_ENV === 'test'
@@ -32,6 +34,8 @@ const runtimeModules =
         RecommendationsModule,
         ChatModule,
         AdminModule,
+        MomentsModule,
+        MediaModule,
       ];
 
 @Module({

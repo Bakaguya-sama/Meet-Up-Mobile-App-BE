@@ -21,6 +21,8 @@ export class UserAccountEntity implements AccountState {
   @Column('boolean', { name: 'is_locked', default: false }) isLocked: boolean;
   @Column('varchar', { name: 'locked_reason', length: 500, nullable: true })
   lockedReason: string | null;
+  @Column('varchar', { name: 'locked_public_message', length: 300, nullable: true })
+  lockedPublicMessage: string | null;
   @Column('timestamptz', { name: 'last_login_at', nullable: true })
   lastLoginAt: Date | null;
   @Column('timestamptz', { name: 'created_at' }) createdAt: Date;

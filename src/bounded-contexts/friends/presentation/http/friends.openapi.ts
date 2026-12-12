@@ -25,7 +25,7 @@ export const friendshipSchema = {
     requestedById: uuid,
     status: {
       type: 'string' as const,
-      enum: ['pending', 'accepted', 'rejected', 'blocked'],
+      enum: ['pending', 'accepted', 'rejected', 'unfriended', 'blocked'],
     },
     requestedAt: timestamp,
     respondedAt: { ...timestamp, nullable: true },
@@ -91,7 +91,7 @@ export const publicQrProfileSchema = {
     avatarUrl: { type: 'string' as const, nullable: true },
     friendship: {
       type: 'string' as const,
-      enum: ['pending', 'accepted', 'rejected', 'blocked'],
+      enum: ['pending', 'accepted', 'rejected', 'unfriended', 'blocked'],
       nullable: true,
     },
   },
@@ -149,7 +149,7 @@ export const temporaryQrProfileSchema = {
     avatarUrl: { type: 'string' as const, nullable: true },
     friendship: {
       type: 'string' as const,
-      enum: ['pending', 'accepted', 'rejected', 'blocked'],
+      enum: ['pending', 'accepted', 'rejected', 'unfriended', 'blocked'],
       nullable: true,
     },
   },

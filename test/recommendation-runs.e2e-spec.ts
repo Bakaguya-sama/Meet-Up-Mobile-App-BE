@@ -1,4 +1,5 @@
 import { OpenMeteoWeatherAdapter } from '../src/bounded-contexts/recommendations/infrastructure/adapters/open-meteo-weather.adapter';
+import type { WeatherPolicy } from '../src/bounded-contexts/recommendations/domain/recommendation-run';
 import { StartNewMeetupCollectionUseCase } from '../src/bounded-contexts/meetups/application/use-cases/start-new-meetup-collection.use-case';
 import { CreateMeetupUseCase } from '../src/bounded-contexts/meetups/application/use-cases/create-meetup.use-case';
 import { INVITEE_ELIGIBILITY, type InviteeEligibilityPort } from '../src/bounded-contexts/meetups/application/ports/invitee-eligibility.port';
@@ -651,7 +652,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
   beforeEach(async () => {
     // Fixtures start on the baseline even when the developer .env enables the E3 pilot.
     Object.assign(app.get(CreateRecommendationRunUseCase), {
-      searchPolicy: 'medoid-fixed', placeSuitabilityEnabled: false, weatherPolicy: 'OFF', weather: undefined,
+      searchPolicy: 'medoid-fixed', placeSuitabilityEnabled: false, weather: undefined,
     });
     await refreshFixtureLocations();
     await db.query(
@@ -1920,14 +1921,142 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     }
   });
 
+  it('BE-30 applies the request policy, preserves retries and filters before Routes', async () => {
+    const base = '/api/v1/meetups/' + meetupId;
+    const actor = 'Bearer ' + await token();
+    const useCase = app.get(CreateRecommendationRunUseCase) as unknown as {
+      weather: OpenMeteoWeatherAdapter | undefined;
+    };
+    const forecastHour = Date.parse('2030-01-01T20:00:00Z') / 1000;
+    let missingSecondForecast = false;
+    const weatherFetch = jest.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = new URL(String(input));
+      const longitudes = url.searchParams.get('longitude')!.split(',').map(Number);
+      const data = longitudes.map((longitude) => ({
+        hourly: {
+          time: [forecastHour],
+          precipitation_probability: [longitude < 106.70205 ? 80 : 30],
+          precipitation: [longitude < 106.70205 ? 1 : missingSecondForecast ? null : 5],
+        },
+      }));
+      return new Response(JSON.stringify(data.length === 1 ? data[0] : data));
+    });
+    const provider = jest.replaceProperty(useCase, 'weather', new OpenMeteoWeatherAdapter(
+      weatherFetch, () => Date.parse('2030-01-01T18:00:00Z'),
+    ));
+    const runIds = new Set<string>();
+    const start = (
+      weatherPolicy: WeatherPolicy | 'INVALID' | null | undefined,
+      key = randomUUID(),
+      categories = ['restaurant', 'park'],
+      refresh?: {
+        refresh: true;
+        expectedScheduleRevision: number;
+        expectedCollectionCycle: number;
+        expectedPreferenceRound: number;
+      },
+    ) =>
+      request(app.getHttpServer()).post(base + '/recommendation-runs')
+        .set('Authorization', actor).set('Idempotency-Key', key)
+        .send({ ...refresh, topK: 5, filters: { categories, openingFilter: 'ANY', radiusMeters: 1000, weatherPolicy } });
+    const create = async (...args: Parameters<typeof start>) => {
+      const response = await start(...args).expect(200);
+      runIds.add(response.body.id);
+      return response.body;
+    };
+    const reopen = (expectedRound: number) => request(app.getHttpServer())
+      .post(base + '/preference-collection/reopen').set('Authorization', actor)
+      .send({ expectedRound }).expect(200);
+    const ids = (result: { results: Array<{ candidate: { providerPlaceId: string } }> }) =>
+      result.results.map(({ candidate }) => candidate.providerPlaceId);
+    googleMode = 'e4';
+    e4Routes.length = 0;
+    try {
+      await start(null).expect(400);
+      await start('INVALID').expect(400);
+      const off = await create('OFF');
+      expect(off).toMatchObject({ weatherPolicyRequested: 'OFF', weatherPolicyEffective: 'OFF' });
+      expect(weatherFetch).not.toHaveBeenCalled();
+
+      await reopen(off.preferenceRound);
+      const warn = await create('WARN_ONLY');
+      expect(warn).toMatchObject({ weatherPolicyRequested: 'WARN_ONLY', weatherPolicyEffective: 'WARN_ONLY' });
+      expect(ids(warn)).toEqual(ids(off));
+      expect(warn.results.filter((row: { weatherWarning?: { code: string } }) =>
+        row.weatherWarning?.code === 'POSSIBLE_RAIN')).toHaveLength(1);
+      expect(weatherFetch).toHaveBeenCalledTimes(1);
+
+      await reopen(warn.preferenceRound);
+      const legacyKey = randomUUID();
+      const omitted = await create(undefined, legacyKey);
+      expect(omitted).toMatchObject({ weatherPolicyRequested: 'WARN_ONLY', weatherPolicyEffective: 'WARN_ONLY' });
+      // A pre-BE-30 run can have the same payload hash and a different stored policy.
+      await db.query(`UPDATE recommendation_runs
+        SET weather_policy_requested = 'OFF', weather_policy_effective = 'OFF',
+            weather_policy_version = 'weather-policy-v1' WHERE id = $1`, [omitted.id]);
+      weatherFetch.mockClear();
+      const legacyRetry = await create(undefined, legacyKey);
+      expect(legacyRetry).toMatchObject({ id: omitted.id, weatherPolicyRequested: 'OFF', weatherPolicyEffective: 'OFF' });
+      expect(weatherFetch).not.toHaveBeenCalled();
+
+      const key = randomUUID();
+      const beforeFilterRoutes = e4Routes.length;
+      const refresh = {
+        refresh: true as const,
+        expectedScheduleRevision: omitted.scheduleRevisionSnapshot,
+        expectedCollectionCycle: omitted.collectionCycleSnapshot,
+        expectedPreferenceRound: omitted.preferenceRound,
+      };
+      const filtered = await create('FILTER_OUTDOOR', key, undefined, refresh);
+      expect(filtered).toMatchObject({ weatherPolicyRequested: 'FILTER_OUTDOOR', weatherPolicyEffective: 'FILTER_OUTDOOR' });
+      expect(ids(filtered).sort()).toEqual(['group', 'poor', 'unknown']);
+      expect(e4Routes.slice(beforeFilterRoutes).map(({ destinations }) => destinations.length)).toEqual([3]);
+      const stored = await db.query(`SELECT run.weather_policy_version, candidate.provider_place_id,
+          candidate.filter_reason, candidate.weather_evidence
+        FROM recommendation_runs run
+        JOIN recommendation_candidates candidate ON candidate.run_id = run.id
+        WHERE run.id = $1 AND candidate.filter_reason = 'WEATHER_UNSUITABLE'
+        ORDER BY candidate.provider_place_id`, [filtered.id]);
+      expect(stored).toMatchObject([
+        { provider_place_id: 'park-one', weather_policy_version: 'weather-policy-v2', weather_evidence: { severity: 0.4 } },
+        { provider_place_id: 'park-two', weather_policy_version: 'weather-policy-v2', weather_evidence: { severity: 0.3, precipitationMm: 5 } },
+      ]);
+      expect((await create('FILTER_OUTDOOR', key, undefined, refresh)).id).toBe(filtered.id);
+      await start('OFF', key, undefined, refresh).expect(409).expect(({ body }) => {
+        expect(JSON.stringify(body)).toContain('IDEMPOTENCY_KEY_REUSED');
+      });
+      expect(weatherFetch).toHaveBeenCalledTimes(2);
+
+      await reopen(filtered.preferenceRound);
+      missingSecondForecast = true;
+      const missing = await create('FILTER_OUTDOOR', randomUUID(), ['park']);
+      expect(ids(missing)).toEqual(['park-two']);
+      expect(missing.warnings).toContain('WEATHER_DATA_UNAVAILABLE');
+      expect(missing.weatherPolicyEffective).toBe('FILTER_OUTDOOR');
+
+      await reopen(missing.preferenceRound);
+      missingSecondForecast = false;
+      weatherFetch.mockClear();
+      const relaxed = await create('FILTER_OUTDOOR', randomUUID(), ['park']);
+      expect(relaxed).toMatchObject({ weatherPolicyRequested: 'FILTER_OUTDOOR', weatherPolicyEffective: 'WARN_ONLY' });
+      expect(ids(relaxed).sort()).toEqual(['park-one', 'park-two']);
+      expect(relaxed.warnings).toContain('WEATHER_FILTER_RELAXED');
+      expect(weatherFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      googleMode = 'success';
+      provider.restore();
+      await db.query("UPDATE meetup_sessions SET active_recommendation_run_id = NULL, preference_collection_status = 'COLLECTING' WHERE id = $1", [meetupId]);
+      if (runIds.size) await db.query('DELETE FROM recommendation_runs WHERE id = ANY($1::uuid[])', [[...runIds]]);
+    }
+  });
+
   it('E4 keeps shadow/weather informational and uses the confirmed vehicle in mixed Routes batches', async () => {
     const base = '/api/v1/meetups/' + meetupId;
     const actor = 'Bearer ' + await token();
     const useCase = app.get(CreateRecommendationRunUseCase) as unknown as {
-      placeSuitabilityEnabled: boolean; weatherPolicy: string; weather: unknown;
+      placeSuitabilityEnabled: boolean; weather: unknown;
     };
     const suitability = jest.replaceProperty(useCase, 'placeSuitabilityEnabled', false);
-    const weatherPolicy = jest.replaceProperty(useCase, 'weatherPolicy', 'OFF');
     const weatherProvider = jest.replaceProperty(useCase, 'weather', undefined);
     const forecastHour = Date.parse('2030-01-01T20:00:00Z') / 1000;
     const weatherFetch = jest.fn(async (url: URL) => {
@@ -1944,9 +2073,10 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     const member = 'Bearer ' + await token(drivingMember.user, drivingSession);
     const input = { topK: 5, filters: { categories: ['restaurant', 'park'], openingFilter: 'ANY', radiusMeters: 1000 } };
     const runIds = new Set<string>();
-    const start = async (key = randomUUID()) => {
+    const start = async (key = randomUUID(), weatherPolicy: WeatherPolicy = 'OFF') => {
       const response = await request(app.getHttpServer()).post(base + '/recommendation-runs')
-        .set('Authorization', actor).set('Idempotency-Key', key).send(input).expect(200);
+        .set('Authorization', actor).set('Idempotency-Key', key)
+        .send({ ...input, filters: { ...input.filters, weatherPolicy } }).expect(200);
       runIds.add(response.body.id);
       return response;
     };
@@ -1983,10 +2113,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         .toEqual([['TWO_WHEELER', 8, 5]]);
       await reopen(baseline.body.preferenceRound);
       suitability.replaceValue(true);
-      weatherPolicy.replaceValue('WARN_ONLY');
       weatherProvider.replaceValue(new OpenMeteoWeatherAdapter(weatherFetch as unknown as typeof fetch, () => Date.parse('2030-01-01T18:00:00Z')));
       const key = randomUUID();
-      const shadow = await start(key);
+      const shadow = await start(key, 'WARN_ONLY');
       expect(ids(shadow)).toEqual(ids(baseline));
       expect(shadow.body.results.filter((row: { weatherWarning?: unknown }) => row.weatherWarning)).toHaveLength(2);
       const [metrics, accounting] = recorder.mock.calls.at(-1)!;
@@ -2002,14 +2131,13 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
 
       // Roll back both E4 pilots with a completed, active run still in storage.
       suitability.replaceValue(false);
-      weatherPolicy.replaceValue('OFF');
       weatherProvider.replaceValue(undefined);
       const savedRunPath = base + '/recommendation-runs/' + shadow.body.id;
       const providerCalls = [placeRequestBodies.length, routeRequestCount];
       const afterRollback = await request(app.getHttpServer()).get(savedRunPath)
         .set('Authorization', actor).expect(200);
       expect(afterRollback.body.results).toEqual(shadow.body.results);
-      expect((await start(key)).body.results).toEqual(shadow.body.results);
+      expect((await start(key, 'WARN_ONLY')).body.results).toEqual(shadow.body.results);
       await request(app.getHttpServer()).post(savedRunPath + '/replay').set('Authorization', actor).expect(200);
       const [place] = await db.query(
         'SELECT id FROM recommendation_places WHERE run_id = $1 AND rank = 1',
@@ -2067,7 +2195,6 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       if (runIds.size) await db.query('DELETE FROM recommendation_runs WHERE id = ANY($1::uuid[])', [[...runIds]]);
       recorder.mockRestore();
       suitability.restore();
-      weatherPolicy.restore();
       weatherProvider.restore();
       googleMode = 'success';
       await db.query('UPDATE meetup_participants SET travel_mode = NULL WHERE id = $1', [memberParticipantId]);

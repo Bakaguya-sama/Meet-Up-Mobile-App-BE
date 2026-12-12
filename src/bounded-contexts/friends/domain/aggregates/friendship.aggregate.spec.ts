@@ -71,7 +71,7 @@ describe('Friendship', () => {
     expect(friendship.snapshot().status).toBe('pending');
   });
 
-  it.each(['accepted', 'rejected', 'blocked'] as const)(
+  it.each(['accepted', 'rejected', 'unfriended', 'blocked'] as const)(
     'cannot respond to a %s relationship',
     (status) => {
       const state = Friendship.request(
@@ -97,11 +97,11 @@ describe('Friendship', () => {
     it('either party can remove an accepted friendship', () => {
       const f1 = acceptedFriendship();
       f1.unfriend(alice, respondedAt);
-      expect(f1.snapshot().status).toBe('rejected');
+      expect(f1.snapshot().status).toBe('unfriended');
 
       const f2 = acceptedFriendship();
       f2.unfriend(bob.toUpperCase(), respondedAt);
-      expect(f2.snapshot().status).toBe('rejected');
+      expect(f2.snapshot().status).toBe('unfriended');
     });
 
     it('rejects unfriend when friendship is not accepted', () => {

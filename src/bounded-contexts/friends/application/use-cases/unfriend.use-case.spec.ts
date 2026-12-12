@@ -45,28 +45,22 @@ describe('UnfriendUseCase', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('marks the friendship rejected and purges only the former pair', async () => {
+  it('marks the friendship unfriended and purges only the former pair', async () => {
     await useCase.execute({ actorId: userA, requestId });
-    expect(friendship.snapshot().status).toBe('rejected');
+    expect(friendship.snapshot().status).toBe('unfriended');
     expect(purge.removeFromOwnerSelection.mock.calls).toEqual([
       [userA, userB],
       [userB, userA],
     ]);
-    expect(revoker.revoke).toHaveBeenCalledWith(
-      userA,
-      userB,
-      'friendship_removed',
-    );
-    expect(revoker.revoke).toHaveBeenCalledWith(
-      userB,
-      userA,
-      'friendship_removed',
-    );
+    expect(revoker.revoke.mock.calls).toEqual([
+      [userA, userB, 'friendship_removed'],
+      [userB, userA, 'friendship_removed'],
+    ]);
   });
 
   it('both parties can initiate the unfriend', async () => {
     await useCase.execute({ actorId: userB, requestId });
-    expect(friendship.snapshot().status).toBe('rejected');
+    expect(friendship.snapshot().status).toBe('unfriended');
   });
 
   it('still removes the friendship even if the privacy purge fails', async () => {
@@ -74,7 +68,7 @@ describe('UnfriendUseCase', () => {
     await expect(
       useCase.execute({ actorId: userA, requestId }),
     ).resolves.toBeUndefined();
-    expect(friendship.snapshot().status).toBe('rejected');
+    expect(friendship.snapshot().status).toBe('unfriended');
   });
 
   it('rejects when the friendship is not accepted', async () => {
