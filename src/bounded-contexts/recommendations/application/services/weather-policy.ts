@@ -1,4 +1,5 @@
 import { classifyPlace } from './group-taxonomy';
+import type { WeatherPolicy } from '../../domain/recommendation-run';
 import type { EligibleCandidate } from './candidate-filter';
 import type {
   PlaceExposure,
@@ -6,11 +7,12 @@ import type {
   WeatherForecast,
 } from '../ports/weather-context.port';
 
-export type WeatherPolicy = 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-export const WEATHER_POLICY_VERSION = 'weather-policy-v1';
+export const WEATHER_POLICY_VERSION = 'weather-policy-v2';
+const rainReferenceMm = 2;
+const severityThreshold = 0.4;
+const precipitationThresholdMm = 5;
 
 export type WeatherEligibleCandidate = EligibleCandidate & {
-  weatherExposure?: PlaceExposure;
   weatherEvidence?: WeatherForecast;
 };
 
@@ -28,15 +30,23 @@ export interface WeatherPolicyOutcome {
 export async function applyWeatherPolicy(
   candidates: EligibleCandidate[],
   scheduledAt: Date,
-  policy: WeatherPolicy,
+  policy: 'OFF' | 'FILTER_OUTDOOR',
   provider?: WeatherContextPort,
-  threshold = 0.7,
 ): Promise<WeatherPolicyOutcome> {
-  if (policy === 'OFF' || !provider) {
+  if (policy === 'OFF') {
     return { candidates, filtered: [], warnings: [], effectivePolicy: 'OFF' };
   }
+  if (!provider) {
+    return {
+      candidates,
+      filtered: [],
+      warnings: ['WEATHER_DATA_UNAVAILABLE'],
+      effectivePolicy: 'OFF',
+    };
+  }
   const enriched = await Promise.all(
-    candidates.map(async (candidate) => {
+    candidates.map(async (candidate): Promise<WeatherEligibleCandidate> => {
+      if (weatherExposureOf(candidate) !== 'OUTDOOR') return candidate;
       try {
         const weatherEvidence = await provider.forecast({
           latitude: candidate.latitude,
@@ -45,13 +55,11 @@ export async function applyWeatherPolicy(
         });
         return {
           ...candidate,
-          weatherExposure: weatherExposureOf(candidate),
-          weatherEvidence,
+          weatherEvidence: scoreWeatherForecast(weatherEvidence),
         };
       } catch {
         return {
           ...candidate,
-          weatherExposure: weatherExposureOf(candidate),
           weatherEvidence: {
             availability: 'UNAVAILABLE' as const,
             provider: 'unavailable',
@@ -60,34 +68,39 @@ export async function applyWeatherPolicy(
       }
     }),
   );
-  if (policy === 'WARN_ONLY')
-    return {
-      candidates: enriched,
-      filtered: [],
-      warnings: weatherWarnings(enriched),
-      effectivePolicy: policy,
-    };
-  const filtered = enriched.filter((candidate) =>
-    isUnsuitableOutdoor(candidate, threshold),
-  );
-  const retained = enriched.filter(
-    (candidate) => !isUnsuitableOutdoor(candidate, threshold),
-  );
+  const filtered: WeatherPolicyOutcome['filtered'] = [];
+  const retained: WeatherEligibleCandidate[] = [];
+  for (const candidate of enriched) {
+    const evidence = candidate.weatherEvidence;
+    if (
+      evidence?.availability === 'AVAILABLE' &&
+      evidence.severity !== undefined &&
+      (evidence.severity >= severityThreshold ||
+        (evidence.precipitationMm ?? 0) >= precipitationThresholdMm)
+    ) {
+      filtered.push({ candidate, reason: 'WEATHER_UNSUITABLE' });
+    } else {
+      retained.push(candidate);
+    }
+  }
+  const warnings = enriched.some(
+    ({ weatherEvidence }) =>
+      weatherEvidence && weatherEvidence.availability !== 'AVAILABLE',
+  )
+    ? ['WEATHER_DATA_UNAVAILABLE']
+    : [];
   if (!retained.length && enriched.length) {
     return {
       candidates: enriched,
       filtered: [],
-      warnings: [...weatherWarnings(enriched), 'WEATHER_FILTER_RELAXED'],
+      warnings: [...warnings, 'WEATHER_FILTER_RELAXED'],
       effectivePolicy: 'WARN_ONLY',
     };
   }
   return {
     candidates: retained,
-    filtered: filtered.map((candidate) => ({
-      candidate,
-      reason: 'WEATHER_UNSUITABLE',
-    })),
-    warnings: weatherWarnings(enriched),
+    filtered,
+    warnings,
     effectivePolicy: policy,
   };
 }
@@ -102,20 +115,26 @@ export function weatherExposureOf(candidate: EligibleCandidate): PlaceExposure {
   );
 }
 
-function isUnsuitableOutdoor(
-  candidate: WeatherEligibleCandidate,
-  threshold: number,
-) {
-  return (
-    candidate.weatherEvidence?.availability === 'AVAILABLE' &&
-    candidate.weatherExposure === 'OUTDOOR' &&
-    (candidate.weatherEvidence.severity ?? -1) >= threshold
-  );
-}
-function weatherWarnings(candidates: WeatherEligibleCandidate[]) {
-  return candidates.some(
-    (candidate) => candidate.weatherEvidence?.availability !== 'AVAILABLE',
-  )
-    ? ['WEATHER_DATA_UNAVAILABLE']
-    : [];
+export function scoreWeatherForecast(
+  forecast: WeatherForecast,
+): WeatherForecast {
+  if (forecast.availability !== 'AVAILABLE') return forecast;
+  const { precipitationProbability, precipitationMm } = forecast;
+  if (
+    typeof precipitationProbability !== 'number' ||
+    !Number.isFinite(precipitationProbability) ||
+    precipitationProbability < 0 ||
+    precipitationProbability > 100 ||
+    typeof precipitationMm !== 'number' ||
+    !Number.isFinite(precipitationMm) ||
+    precipitationMm < 0
+  ) {
+    return { availability: 'UNAVAILABLE', provider: forecast.provider };
+  }
+  return {
+    ...forecast,
+    severity:
+      (precipitationProbability / 100) *
+      Math.min(precipitationMm / rainReferenceMm, 1),
+  };
 }

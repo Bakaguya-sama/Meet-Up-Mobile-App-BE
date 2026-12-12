@@ -393,12 +393,7 @@ import { GeminiAiExplanationAdapter } from './infrastructure/adapters/gemini-ai-
           config.get<'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE'>(
             'routes.routingPreference',
           ) ?? 'TRAFFIC_UNAWARE',
-          config.get<boolean>('recommendationWeatherWarnings')
-            ? 'WARN_ONLY'
-            : 'OFF',
-          config.get<boolean>('recommendationWeatherWarnings')
-            ? new OpenMeteoWeatherAdapter()
-            : undefined,
+          new OpenMeteoWeatherAdapter(),
           memberships,
           observability,
           rounds,

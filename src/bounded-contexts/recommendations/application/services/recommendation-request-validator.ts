@@ -3,6 +3,10 @@ import { RecommendationError } from '../../domain/recommendation.error';
 import type { CreateRecommendationRunRequest } from '../dto/recommendation-run.dto';
 import { LEGACY_CATEGORY_GROUPS } from './group-taxonomy';
 import type { RecommendationConfig } from '../recommendation-config';
+import {
+  WEATHER_POLICIES,
+  type WeatherPolicy,
+} from '../../domain/recommendation-run';
 
 export interface ValidatedRecommendationRequest {
   requestId: string;
@@ -13,6 +17,8 @@ export interface ValidatedRecommendationRequest {
   openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
   searchRadiusMeters: number;
   payloadHash: string;
+  rankingSeed: string;
+  weatherPolicy: WeatherPolicy;
   refresh?: boolean;
   expectedScheduleRevision?: number;
   expectedCollectionCycle?: number;
@@ -41,6 +47,16 @@ export function validateRecommendationRequest(
     );
   }
   const groupMode = input.categoryMode === 'group_preferences';
+  const weatherPolicy = input.filters.weatherPolicy;
+  if (
+    weatherPolicy !== undefined &&
+    !WEATHER_POLICIES.includes(weatherPolicy)
+  ) {
+    throw new RecommendationError(
+      'INVALID_RECOMMENDATION_REQUEST',
+      'Invalid weather policy',
+    );
+  }
   if (
     groupMode
       ? input.filters.categories !== undefined
@@ -105,6 +121,10 @@ export function validateRecommendationRequest(
     openingFilter: input.filters.openingFilter,
     radiusMeters: input.filters.radiusMeters,
   };
+  // Weather policy must affect idempotency without changing ranking tie-breaks.
+  const baseHash = createHash('sha256')
+    .update(JSON.stringify(canonical))
+    .digest('hex');
   return {
     ...scope,
     requestId: input.requestId.toLowerCase(),
@@ -114,8 +134,13 @@ export function validateRecommendationRequest(
     ...(groupMode ? { categoryMode: input.categoryMode } : {}),
     openingFilter: input.filters.openingFilter,
     searchRadiusMeters: input.filters.radiusMeters,
-    payloadHash: createHash('sha256')
-      .update(JSON.stringify(canonical))
-      .digest('hex'),
+    weatherPolicy: weatherPolicy ?? 'WARN_ONLY',
+    rankingSeed: baseHash.slice(0, 16),
+    payloadHash:
+      weatherPolicy === undefined
+        ? baseHash
+        : createHash('sha256')
+            .update(JSON.stringify({ ...canonical, weatherPolicy }))
+            .digest('hex'),
   };
 }

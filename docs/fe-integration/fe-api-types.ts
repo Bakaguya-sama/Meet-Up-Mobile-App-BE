@@ -637,6 +637,7 @@ export interface AcceptMeetupInviteResponse {
 export type OpeningFilter =
   'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 export type ContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
+export type WeatherPolicy = 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
 
 interface RecommendationRunRequestBase {
   requestId?: UUID;
@@ -645,6 +646,8 @@ interface RecommendationRunRequestBase {
 
 interface RecommendationRunFilters {
   openingFilter: OpeningFilter;
+  /** Omit to use WARN_ONLY on a new run. Preserve omission on retry. */
+  weatherPolicy?: WeatherPolicy;
   /** Fixed for medoid search, initial radius for adaptive group search. */
   radiusMeters: number;
 }
@@ -730,6 +733,7 @@ export interface RecommendationResultResponse {
     longitude: number;
   };
   memberEtas: Array<{ participantId: UUID; etaSeconds: number }>;
+  /** Present when the server has a rain warning for this result. */
   weatherWarning?: {
     code: 'POSSIBLE_RAIN';
     forecastWindow: { startsAt: ISODateTime; endsAt: ISODateTime };
@@ -773,8 +777,10 @@ export interface RecommendationRunResponse {
   featureSchemaVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
   routingPreferenceEffective: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  weatherPolicyRequested: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-  weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  /** Requested or default policy saved when the run was created. */
+  weatherPolicyRequested: WeatherPolicy;
+  /** Applied policy. FILTER_OUTDOOR can relax to WARN_ONLY. */
+  weatherPolicyEffective: WeatherPolicy;
   contextStatus: ContextStatus;
   myVoteRecommendationPlaceId?: UUID | null;
   warnings: string[];

@@ -41,6 +41,7 @@ import {
 } from '../../application/dto/recommendation-feedback.dto';
 import { ReplayRecommendationRunUseCase } from '../../application/use-cases/replay-recommendation-run.use-case';
 import { GetAiExplanationsUseCase } from '../../application/use-cases/get-ai-explanations.use-case';
+import { WEATHER_POLICIES } from '../../domain/recommendation-run';
 
 class ReopenPreferenceCollectionRequest {
   @IsInt()
@@ -236,6 +237,11 @@ export class RecommendationsController {
             openingFilter: {
               type: 'string',
               enum: ['ANY', 'OPEN_AT_REQUEST_TIME', 'OPEN_AT_SCHEDULED_TIME'],
+            },
+            weatherPolicy: {
+              type: 'string',
+              enum: [...WEATHER_POLICIES],
+              default: 'WARN_ONLY',
             },
             radiusMeters: {
               type: 'integer',
@@ -450,11 +456,11 @@ function recommendationRunSchema(): Extract<
       },
       weatherPolicyRequested: {
         type: 'string',
-        enum: ['OFF', 'WARN_ONLY', 'FILTER_OUTDOOR'],
+        enum: [...WEATHER_POLICIES],
       },
       weatherPolicyEffective: {
         type: 'string',
-        enum: ['OFF', 'WARN_ONLY', 'FILTER_OUTDOOR'],
+        enum: [...WEATHER_POLICIES],
       },
       contextStatus: {
         type: 'string',

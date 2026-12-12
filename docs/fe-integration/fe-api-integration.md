@@ -220,9 +220,9 @@ Response run từ policy tâm trung bình có `searchRadius.searchPolicyVersion`
 
 Dưới `topK` vẫn thành công khi có ứng viên đi được. Dùng `RESULT_COUNT_BELOW_REQUESTED_K` và chính danh sách `results`. Một kết quả vẫn vote được theo trạng thái run và deadline. Chốt cần organizer gọi finalize. Phân biệt `NO_ELIGIBLE_CANDIDATES`, `NO_ROUTABLE_CANDIDATES` (422) với `PLACE_SEARCH_UNAVAILABLE`, `ROUTE_MATRIX_UNAVAILABLE` (503), kể cả khi provider hết tài nguyên hoặc deadline. [Roadmap E3](../13_implementation_plan.md#85-e3--tâm-nhóm-và-tự-mở-rộng-bán-kính)
 
-#### E4 pilot — Thông tin thời tiết trên kết quả
+#### E4 pilot — Thông tin địa điểm
 
-Khi weather pilot có dữ liệu, một card outdoor có thể có `weatherWarning: { code: 'POSSIBLE_RAIN', forecastWindow: { startsAt, endsAt } }`. Hai timestamp là ISO date-time. Hiển thị “Có khả năng mưa quanh giờ hẹn”. Khi field vắng, giữ card hiện hành; run có thể dùng warning chung `WEATHER_DATA_UNAVAILABLE`. Cảnh báo giữ nguyên danh sách vote. Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public.
+Group fit và daylight ở shadow và chưa có trường FE. Parking theo loại phương tiện chưa có warning public. Cách gửi lựa chọn thời tiết và hiển thị cảnh báo nằm ở [API 55 và 56](#api-55-và-56--chính-sách-thời-tiết).
 
 #### Release 8.8 — Cách đọc ETA trên kết quả
 
@@ -315,7 +315,7 @@ Ví dụ **Cập nhật gợi ý** với giờ đã lưu và sở thích đã đ
   "expectedCollectionCycle": 1,
   "expectedPreferenceRound": 1,
   "topK": 3,
-  "filters": { "categories": ["cafe"], "openingFilter": "OPEN_AT_SCHEDULED_TIME", "radiusMeters": 3000 }
+  "filters": { "categories": ["cafe"], "openingFilter": "OPEN_AT_SCHEDULED_TIME", "weatherPolicy": "FILTER_OUTDOOR", "radiusMeters": 3000 }
 }
 ```
 
@@ -332,7 +332,7 @@ Dùng đúng route `POST /api/v1/meetups/:meetupId/start-new`. Đọc meetup det
 | STT | Nhóm             | Tên                | Method + Endpoint                                                           | Auth                        | Input                                                                                                                                                                                         | Response                                 | Error                                                                                                                                                                              | Mục đích                                                                                                      |
 | --- | ---------------- | ------------------ | --------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | 54  | Recommendation   | Candidate search   | `POST /api/v1/meetups/:meetupId/recommendations/candidates`                 | Bearer organizer active     | meetupId UUID; không body                                                                                                                                                                     | `200 CandidateSearchResponse`            | `400 – RECOMMENDATION_INSUFFICIENT_LOCATIONS`<br>`403`<br>`503 – PLACE_SEARCH_UNAVAILABLE`                                                                                         | Candidate-only search quanh center server                                                                     |
-| 55  | Recommendation   | Create run         | `POST /api/v1/meetups/:meetupId/recommendation-runs`                        | Bearer organizer            | **Header:** `Idempotency-Key?:UUID`<br>**Body:** `topK`1..5; filters opening enum, radius 1..10000; legacy categories 1..3 hoặc group mode như trên<br>Type: `CreateRecommendationRunRequest` | `200 RecommendationRunResponse`          | `400 – INVALID_RECOMMENDATION_REQUEST`<br>`409 – IDEMPOTENCY_KEY_REUSED/PREFERENCE_COLLECTION_CLOSED`<br>`422 – NO_ELIGIBLE_CANDIDATES/NO_ROUTABLE_CANDIDATES`<br>`503 – provider` | Tạo run đồng bộ, retry đọc trạng thái cùng run                                                                |
+| 55  | Recommendation | Create run | `POST /api/v1/meetups/:meetupId/recommendation-runs` | Bearer organizer | `Idempotency-Key` hoặc `requestId` trong body<br>`CreateRecommendationRunRequest` gồm `topK` 1–5, opening filter, bán kính 1–10.000 m, legacy categories 1–3 hoặc group mode, và `filters.weatherPolicy?` | `200 RecommendationRunResponse` | `400 INVALID_INPUT` / `INVALID_RECOMMENDATION_REQUEST`<br>`409 IDEMPOTENCY_KEY_REUSED` / `PREFERENCE_COLLECTION_CLOSED`<br>`422 NO_ELIGIBLE_CANDIDATES` / `NO_ROUTABLE_CANDIDATES`<br>`503` khi provider không khả dụng | Tạo hoặc refresh run. Xem [chính sách thời tiết](#api-55-và-56--chính-sách-thời-tiết). |
 | 55a | Preference round | Reopen             | `POST /api/v1/meetups/:meetupId/preference-collection/reopen`               | Bearer organizer            | `ReopenPreferenceCollectionRequest`                                                                                                                                                           | `200 ReopenPreferenceCollectionResponse` | `403 – MEETUP_FORBIDDEN`<br>`409 – RECOMMENDATION_RUN_IN_PROGRESS/PREFERENCE_ROUND_MISMATCH/MEETUP_NOT_EDITABLE`                                                                   | Gửi lại cùng expected round khi retry                                                                         |
 | 56  | Recommendation   | Get run            | `GET /api/v1/meetups/:meetupId/recommendation-runs/:runId`                  | Bearer accepted             | UUID params                                                                                                                                                                                   | `200 RecommendationRunResponse`          | `403 – RECOMMENDATION_RUN_FORBIDDEN`<br>`404 – RECOMMENDATION_RUN_NOT_FOUND`                                                                                                       | Viewer-aware snapshot; check contextStatus                                                                    |
 | 57  | Recommendation   | Record impression  | `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/impressions`     | Bearer accepted             | `RecordRecommendationImpressionRequest`                                                                                                                                                       | `200 RecommendationEventReceiptResponse` | `404 – candidate/run`<br>`409 – RECOMMENDATION_EVENT_ID_REUSED`                                                                                                                    | Gửi khi card thực sự render                                                                                   |
@@ -346,6 +346,38 @@ Dùng đúng route `POST /api/v1/meetups/:meetupId/start-new`. Đọc meetup det
 Nếu run active báo `STALE_CONTEXT`, organizer reopen trước rồi tạo run mới với idempotency key mới. Các thay đổi schedule và membership accepted có thể làm stale. Profile sau snapshot chỉ áp dụng cho lần chạy sau. Vote/finalize trên run stale trả 409.
 
 Privacy: `memberEtas` có thể hiển thị cho mọi accepted participant; `viewerFeature` chỉ thuộc caller. Không hiển thị/suy luận preference hoặc utility của người khác.
+
+### API 55 và 56 — Chính sách thời tiết
+
+Organizer có thể gửi `filters.weatherPolicy` khi tạo hoặc refresh run, với cả nhóm địa điểm chọn tay và `group_preferences`. Bỏ trường để dùng `WARN_ONLY` cho run mới. Gửi `null` hoặc giá trị ngoài enum trả `400 INVALID_INPUT`.
+
+| `filters.weatherPolicy` | Hành vi của BE |
+| --- | --- |
+| `OFF` | Bỏ qua dự báo thời tiết. |
+| `WARN_ONLY` (mặc định) | Giữ danh sách và thứ tự gợi ý. Có thể cảnh báo trên thẻ địa điểm ngoài trời khi xác suất mưa từ 60% trở lên. |
+| `FILTER_OUTDOOR` | Loại địa điểm ngoài trời trước khi tính ETA nếu dự báo hợp lệ vượt ngưỡng của BE. Khi thiếu dự báo, giữ địa điểm đó. [Quy tắc lọc của BE](../12_meetup_group_recommendation_engine.md#bước-6--weather-enrichment-và-policy) |
+
+Ví dụ body tạo run theo sở thích nhóm với lọc ngoài trời.
+
+```json
+{
+  "categoryMode": "group_preferences",
+  "topK": 3,
+  "filters": {
+    "openingFilter": "OPEN_AT_SCHEDULED_TIME",
+    "weatherPolicy": "FILTER_OUTDOOR",
+    "radiusMeters": 3000
+  }
+}
+```
+
+Gửi `Idempotency-Key` cho thao tác tạo run. Khi retry, giữ nguyên key và payload, kể cả việc có gửi `weatherPolicy` hay để mặc định. Nếu organizer đổi lựa chọn, dùng key mới. Dùng cùng key với policy khác trả `409 IDEMPOTENCY_KEY_REUSED`.
+
+Khi đọc response từ POST hoặc GET run:
+
+- Dùng `weatherPolicyRequested` để hiện lựa chọn đã lưu và `weatherPolicyEffective` để hiện chính sách đã áp dụng. Run lịch sử trả policy theo snapshot của chính run đó.
+- Nếu có `warnings[]` chứa `WEATHER_FILTER_RELAXED`, requested vẫn là `FILTER_OUTDOOR` và effective là `WARN_ONLY`. BE đã khôi phục danh sách trước lọc. FE hiển thị và cho vote theo `results` của run.
+- Nếu `warnings` chứa `WEATHER_DATA_UNAVAILABLE`, có thể hiện thông báo “Chưa có đủ dữ liệu dự báo quanh giờ hẹn”. Trên từng thẻ, chỉ hiện “Có khả năng mưa quanh giờ hẹn” khi `results[].weatherWarning.code` là `POSSIBLE_RAIN`. `forecastWindow.startsAt` và `endsAt` là ISO date-time.
 
 ## 7. Chat, notifications, admin và system
 

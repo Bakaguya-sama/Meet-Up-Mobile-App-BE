@@ -152,7 +152,6 @@ const environmentSchema = Joi.object({
   ROUTES_ROUTING_PREFERENCE: Joi.string()
     .valid('TRAFFIC_UNAWARE', 'TRAFFIC_AWARE')
     .default('TRAFFIC_UNAWARE'),
-  RECOMMENDATION_WEATHER_WARNINGS_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED: Joi.boolean().default(false),
   RECOMMENDATION_SEARCH_POLICY: Joi.string()
     .valid('medoid-fixed', 'average-fixed', 'average-adaptive')

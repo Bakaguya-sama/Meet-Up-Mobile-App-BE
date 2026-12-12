@@ -5,6 +5,9 @@ import type {
   ClosingEvidence,
 } from './temporal-context';
 
+export const WEATHER_POLICIES = ['OFF', 'WARN_ONLY', 'FILTER_OUTDOOR'] as const;
+export type WeatherPolicy = (typeof WEATHER_POLICIES)[number];
+
 export interface WeatherEvidence {
   availability: 'AVAILABLE' | 'UNAVAILABLE' | 'OUT_OF_RANGE';
   severity?: number;
@@ -66,8 +69,8 @@ export interface RecommendationRun {
   openingEvaluatorVersion: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
   routingPreferenceEffective: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  weatherPolicyRequested: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-  weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  weatherPolicyRequested: WeatherPolicy;
+  weatherPolicyEffective: WeatherPolicy;
   weatherPolicyVersion: string;
   closingPolicyVersion: string;
   requestedAt: Date;
@@ -208,7 +211,7 @@ export interface RecommendationCompletion {
   routeElementCount: number;
   readyEventId: string;
   routingPreferenceEffective: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  weatherPolicyEffective: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
+  weatherPolicyEffective: WeatherPolicy;
 }
 
 export interface RecommendationRunResult extends RecommendationRun {

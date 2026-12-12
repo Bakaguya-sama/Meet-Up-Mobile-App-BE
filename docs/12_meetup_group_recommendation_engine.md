@@ -205,7 +205,7 @@ Thông tin thuần túy về contract, quota hoặc trạng thái tính năng c�
 | `ConstraintFilter` | Module áp dụng residual hard constraints ở backend. | Loại candidate ngoài exact radius. |
 | `ScheduledOpeningEvaluator` | Module đọc opening periods và timezone để đánh giá tại `scheduledAt`. | Đánh `UNKNOWN` khi thiếu hours hoặc timezone thay vì tự coi là đóng. |
 | `NormalizedOpeningHours` | Opening periods đã được adapter đổi về contract nội bộ, không còn field riêng của provider. | Một period ghi local open/close time và nguồn `CURRENT` hoặc `REGULAR`. |
-| `WeatherContextProvider` | Port lấy forecast cho candidate tại `scheduledAt`; provider cụ thể chưa được chốt. | Trả trạng thái forecast `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
+| `WeatherContextPort` | Port lấy forecast cho candidate tại `scheduledAt`, hiện dùng adapter Open-Meteo. | Trả trạng thái forecast `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
 | `WeatherPolicyEvaluator` | Module áp dụng `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR` lên forecast đã chuẩn hóa. | Nếu hard filter làm rỗng tập candidate, tự hạ xuống `WARN_ONLY`. |
 | `RawCandidatePlace` | Candidate vừa được adapter chuẩn hóa nhưng chưa qua hard filter nội bộ. | Place có ID và tọa độ nhưng có thể nằm ngoài radius. |
 | `EligibleCandidate` | Candidate đã qua provider-side và residual hard constraints, sẵn sàng gửi tới Routes. | Quán đúng category, trong radius và không đóng vĩnh viễn. |
@@ -338,16 +338,13 @@ flowchart TD
     OpeningPolicy -->|Có| Opening["ScheduledOpeningEvaluator<br/>OPEN / CLOSED / UNKNOWN"]
     Opening --> OpeningFilter["Loại CLOSED; giữ UNKNOWN + warning"]
     OpeningFilter --> ClosingRisk["Tính nextClosingAt, closingRisk<br/>OPEN nhưng sắp đóng: giữ + soft penalty"]
-    ClosingRisk --> WeatherEnrich["Weather enrichment tại scheduledAt"]
-    WeatherEnrich --> WeatherPolicy{"weatherPolicy"}
-    WeatherPolicy -->|OFF hoặc provider unavailable| WeatherPass["Giữ candidate; ghi snapshot/warning cần thiết"]
-    WeatherPolicy -->|WARN_ONLY| WeatherWarn["Giữ candidate + weather warning"]
-    WeatherPolicy -->|FILTER_OUTDOOR| WeatherFilter["Chỉ loại khi forecast AVAILABLE,<br/>exposure=OUTDOOR và threshold versioned bị vi phạm"]
+    ClosingRisk --> WeatherPolicy{"weatherPolicy"}
+    WeatherPolicy -->|OFF hoặc WARN_ONLY| WeatherPass["Giữ candidate trước Routes"]
+    WeatherPolicy -->|FILTER_OUTDOOR| WeatherFilter["Forecast outdoor tại scheduledAt.<br/>Chỉ loại khi forecast hợp lệ và vượt ngưỡng."]
     WeatherFilter --> WeatherEmpty{"Filter làm rỗng tập?"}
     WeatherEmpty -->|Có| WeatherRelax["Hạ run xuống WARN_ONLY<br/>WEATHER_FILTER_RELAXED"]
     WeatherEmpty -->|Không| EnoughCandidates
     WeatherPass --> EnoughCandidates{"Còn candidate?"}
-    WeatherWarn --> EnoughCandidates
     WeatherRelax --> EnoughCandidates
     EnoughCandidates -->|Không| NoCandidate["Đánh run failed<br/>NO_ELIGIBLE_CANDIDATES"]
     EnoughCandidates -->|Có| ModeGroups["Nhóm member theo travelMode<br/>TWO_WHEELER / DRIVE"]
@@ -419,8 +416,8 @@ flowchart TD
 | `CandidateMerger` | Union kết quả của nhiều category/page và deduplicate bằng canonical candidate key. | Nhiều `RawCandidatePlace[]` | Candidate duy nhất theo provider identity. |
 | `ConstraintFilter` | Áp dụng residual hard constraint mà provider không thể hoặc không nên quyết định. | Context và candidate đã merge | `EligibleCandidate[]` cùng lý do loại. |
 | `ScheduledOpeningEvaluator` | Đánh giá opening periods theo timezone địa điểm tại `scheduledAt`; không dùng `openNow` cho tương lai. | Candidate, `scheduledAt`, current/regular opening hours, timezone | `OPEN`, `CLOSED` hoặc `UNKNOWN` cùng evidence. |
-| `WeatherContextProvider` | Chuẩn hóa forecast tại candidate và `scheduledAt`; provider cụ thể chưa chốt. | Candidate coordinates và `scheduledAt` | Weather snapshot `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
-| `WeatherPolicyEvaluator` | Áp dụng `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR` trước Routes. | Candidate exposure, weather snapshot, threshold version | Candidate giữ/loại, warning và effective policy. |
+| Weather provider | Open-Meteo chuẩn hóa dữ liệu mưa tại địa điểm và `scheduledAt`. | Tọa độ ứng viên, `scheduledAt` | `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
+| Weather policy | `OFF` bỏ qua forecast, `WARN_ONLY` cảnh báo sau ranking, `FILTER_OUTDOOR` lọc trước Routes. | Exposure, forecast và ngưỡng có phiên bản | Tập ứng viên, warning và effective policy. |
 | `RouteMatrixProvider` | Tính ETA/distance theo từng nhóm travel mode, routing preference và batch. | Origins, destinations, `TWO_WHEELER`/`DRIVE`, routing preference | `RouteFeature[]`, `RouteFailure[]` và requested/effective provider options. |
 | `FeatureBuilder` | Chuẩn hóa dữ liệu thành feature dùng chung. | Context, place data, route matrix | `MemberPlaceFeature[]`. |
 | `MemberUtilityScorer` | Tính utility cho từng member–place. Model LTR group-level không cắm vào component này. | Feature và utility config | `MemberPlaceUtility[]`. |
@@ -490,10 +487,10 @@ sequenceDiagram
     end
     RE->>RE: Union/dedup + exact-radius/category/policy filters
     RE->>RE: Evaluate opening at scheduledAt
-    opt weatherPolicy != OFF
+    opt weatherPolicy == FILTER_OUTDOOR
         RE->>Weather: Forecast by candidate + scheduledAt
         Weather-->>RE: Normalized weather status
-        RE->>RE: Warn or filter definite OUTDOOR candidates
+        RE->>RE: Score and filter eligible OUTDOOR candidates
     end
     loop Mỗi travelMode: TWO_WHEELER / DRIVE
         RE->>Routes: Batched ComputeRouteMatrix + routingPreference
@@ -502,6 +499,10 @@ sequenceDiagram
     RE->>RE: effectiveK = min(requestedK, routableCandidateCount)
     RE->>RE: Build features and member utilities
     RE->>RE: XPO-inspired group ranking
+    opt weatherPolicy == WARN_ONLY
+        RE->>Weather: Batch forecasts for displayed OUTDOOR places
+        Weather-->>RE: Normalized forecasts for warnings
+    end
     RE->>RE: Build explanations from ETA and ranking snapshots
     RE->>DB: Persist run and full ranked set
     RE-->>API: top-K + runId + versions
@@ -642,13 +643,14 @@ Với candidate `OPEN`, `ClosingSoonEvaluator` tìm lần chuyển sang đóng k
 
 #### Bước 6 — Weather enrichment và policy
 
-**[Tự đề xuất]** Weather chạy sau opening filter và trước Route Matrix. Thứ tự này giảm số candidate phải gọi route nhưng vẫn bảo đảm weather không tham gia candidate retrieval của Places.
+Organizer chọn `filters.weatherPolicy` cho từng run, gồm `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR`. Bỏ trường thì mặc định `WARN_ONLY`.
 
-- `OFF`: không gọi weather provider.
-- `WARN_ONLY`: lấy forecast tại `scheduledAt`, giữ candidate và tạo warning/explanation.
-- `FILTER_OUTDOOR`: chỉ loại khi `forecastStatus=AVAILABLE`, `outdoorExposure=OUTDOOR` và threshold có version bị vi phạm.
-- Candidate `INDOOR` hoặc `UNKNOWN`, forecast `UNAVAILABLE`/`OUT_OF_RANGE`, provider timeout/lỗi hoặc field thiếu đều được giữ. Ghi warning phù hợp; không diễn giải missing thành thời tiết xấu.
-- Nếu `FILTER_OUTDOOR` loại hết candidate, chạy lại policy trên cùng snapshot dưới dạng `WARN_ONLY`, giữ tập trước weather filter và ghi `WEATHER_FILTER_RELAXED`.
+- `OFF` bỏ qua forecast.
+- `WARN_ONLY` giữ nguyên eligibility và ranking. Sau khi xếp hạng, lấy forecast theo batch cho các kết quả outdoor hiển thị. Từ 60% xác suất mưa trở lên có thể hiện `POSSIBLE_RAIN`.
+- `FILTER_OUTDOOR` chạy sau opening và trước Route Matrix. Chỉ xét ứng viên `OUTDOOR` có forecast `AVAILABLE`, xác suất hữu hạn trong `[0, 100]` và lượng mưa hữu hạn từ 0 mm trở lên.
+- `weather-policy-v2` tính `severity = (precipitationProbability / 100) * min(precipitationMm / 2, 1)`. Loại khi `severity >= 0.4 || precipitationMm >= 5`. Ví dụ, dự báo 30% và 5 mm bị loại dù severity chỉ là 0,3. Lưu severity cùng forecast evidence.
+- Giữ ứng viên `INDOOR` và `UNKNOWN`. Forecast thiếu, ngoài horizon, lỗi hoặc timeout giữ ứng viên và có thể ghi `WEATHER_DATA_UNAVAILABLE`.
+- Khi lọc hết ứng viên, giữ lại tập trước lọc và dùng forecast đã có. Lưu `weatherPolicyRequested=FILTER_OUTDOOR`, `weatherPolicyEffective=WARN_ONLY` và `WEATHER_FILTER_RELAXED`.
 
 Weather không tạo một thành phần utility riêng trong phiên bản này. Vì vậy cùng một candidate được giữ sẽ dùng utility 7.1–7.4 như cũ; weather chỉ quyết định eligibility/warning theo policy.
 
@@ -1732,15 +1734,17 @@ Idempotency-Key: <requestId>
 {
   "topK": 5,
   "filters": {
-    "categories": ["coffee"],
+    "categories": ["cafe"],
     "openingFilter": "OPEN_AT_SCHEDULED_TIME",
-    "weatherPolicy": "WARN_ONLY",
+    "weatherPolicy": "FILTER_OUTDOOR",
     "radiusMeters": 5000
   }
 }
 ```
 
 Phiên bản đầu dùng response đồng bộ để khớp flow ở Mục 4–5. Run được persist trước khi trả `200 OK`. Nếu vượt timeout, trả lỗi retryable gắn `requestId`; retry cùng payload lấy lại run đã hoàn tất hoặc tiếp tục trạng thái hiện có. Async `202 Accepted` chỉ được thêm bằng một API/version mới có durable job, polling/event contract và state machine riêng.
+
+`filters.weatherPolicy` có thể bỏ qua. Giá trị tường minh tham gia payload hash. Retry phải giữ nguyên key và payload, kể cả việc có gửi policy hay không. Đổi policy với cùng key trả `409 IDEMPOTENCY_KEY_REUSED`. GET và retry đọc policy/evidence đã lưu, kể cả run tạo trước khi trường này được thêm vào API.
 
 #### Lấy kết quả
 
@@ -2078,8 +2082,8 @@ Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
 
 ### Giai đoạn 1.3 — Weather context
 
-- Chốt provider adapter và forecast horizon trước khi bật ngoài `OFF`.
-- Triển khai `OFF`, `WARN_ONLY`, `FILTER_OUTDOOR` sau opening và trước Routes.
+- Open-Meteo dùng forecast tối đa trong khoảng bảy ngày theo thời điểm hẹn.
+- `FILTER_OUTDOOR` lọc sau opening và trước Routes. `WARN_ONLY` lấy forecast cho kết quả hiển thị sau ranking.
 - Version taxonomy outdoor/threshold; thêm `WEATHER_FILTER_RELAXED`.
 - Weather chưa tham gia utility; chỉ eligibility và explanation/warning.
 
@@ -2126,7 +2130,7 @@ Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
 8. **[Tự đề xuất]** Top-K nhỏ giúp UI đơn giản nhưng hạn chế quan sát preference và tạo exposure bias.
 9. **[Tự đề xuất]** `TRAFFIC_AWARE` không dự báo đúng traffic tại một meetup xa trong tương lai vì giai đoạn này không gửi `departureTime`.
 10. **[Tự đề xuất]** `regularOpeningHours` không phản ánh chắc chắn ngày lễ/ngoại lệ ngoài cửa sổ của `currentOpeningHours`.
-11. **[Tự đề xuất]** Weather provider, forecast horizon, outdoor taxonomy và threshold production chưa được chốt; policy phải giữ `OFF` cho đến khi có contract/version được duyệt.
+11. Weather policy theo request dùng Open-Meteo, taxonomy exposure hiện hành và công thức `weather-policy-v2` tại Bước 6.
 12. **[Tự đề xuất]** `closing-policy-dev-v1` chỉ là baseline dev/staging; window/weight production chưa có feedback để hiệu chỉnh.
 
 ### 16.2. Câu hỏi cần chốt
@@ -2142,7 +2146,7 @@ Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
 | Định nghĩa label LTR cuối cùng là gì? | Vote, selection và navigation có ý nghĩa khác nhau. | So sánh nhiều label version offline. |
 | Ngưỡng dữ liệu tối thiểu để train là bao nhiêu? | Dữ liệu ít gây overfit và kết quả không ổn định. | Learning curve; chưa xác định được từ nguồn. |
 | Travel mode của member được nhập/lưu qua API nào? | Route engine đã có contract `TWO_WHEELER`/`DRIVE`, nhưng nguồn ghi preference chưa được chốt trong tài liệu hiện có. | Chốt owner, DTO và persistence; cho đến đó ContextBuilder mặc định `TWO_WHEELER`. |
-| Weather provider, forecast horizon và threshold nào được duyệt? | Quyết định availability, cost và khi nào được hard-filter outdoor. | Adapter benchmark + Product/Tech Lead duyệt; trước đó production dùng `OFF`. |
+| Weather provider, forecast horizon và threshold | Open-Meteo và `weather-policy-v2`. | Mặc định `WARN_ONLY`. `FILTER_OUTDOOR` dùng ngưỡng severity hoặc lượng mưa tại Bước 6. |
 | Quy tắc phân loại `INDOOR/OUTDOOR/UNKNOWN` theo category nào? | Sai taxonomy có thể loại nhầm địa điểm. | Version mapping và test theo category; unknown không bị loại. |
 | Khi nào triển khai future-traffic second pass? | Traffic hiện tại có thể không đúng lúc meetup diễn ra. | Chỉ mở sau khi có thuật toán suy ra departure time, budget và benchmark; không gửi thẳng `scheduledAt`. |
 | Mức đánh đổi fairness–ETA nào product chấp nhận? | Không có strategy tốt tuyệt đối cho mọi nhóm. | User study và A/B test. |
@@ -2242,13 +2246,13 @@ Dùng `RECOMMENDATION_SEARCH_POLICY` để chọn `medoid-fixed` (mặc định)
 - Context dùng `expectedAttendeeCount` từ accepted snapshot cho group fit; tâm và Routes vẫn dùng người có vị trí hợp lệ. Trường mới nằm trong JSONB snapshot của vòng và không được project ra public API. Phân tích offline giữ `groupSize` đo member features cùng `expectedAttendeeCount` nullable cho lịch sử.
 - Khi `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED=true`, Text Search thêm hai trường group/booking trên query ăn uống, cà phê, tráng miệng, bar, giải trí hoặc nhạc sống. Query rạp, TTTM hoặc văn hóa thử parking. Profile được tính theo loại query, áp dụng evidence theo loại thật của ứng viên. Duplicate merge theo canonical ID. Trường vắng hoặc mâu thuẫn trung tính. Raw amenities giữ trong bộ nhớ run, báo cáo chỉ dùng aggregate.
 - `group-fit-shadow-v1` dùng cùng features, ETA, seed và strategy. Cấu hình thử nhóm từ 10 người, trừ 0,05 khi có `goodForGroups=false`. Đây là điều chỉnh dùng chung cho candidate trong objective ETA hoặc utility của fair Pareto. Booking/parking không cộng phạt. Daylight tính theo tọa độ, instant và timezone, với fallback timezone cho vùng pilot TP.HCM. `solar-elevation-v1` là xấp xỉ thiên văn theo ngày, dùng cho thông tin shadow.
-- `RECOMMENDATION_WEATHER_WARNINGS_ENABLED=true` chọn `WARN_ONLY` với Open-Meteo. Chỉ gửi tọa độ các kết quả outdoor hiển thị qua một batch, timeout tối đa 1.500 ms trong ngân sách còn lại. Mốc cuối giờ mô tả lượng mưa và xác suất của giờ trước. Ví dụ 18:30 giờ địa phương đọc giá trị gắn 19:00. Ngưỡng cảnh báo thử 60% chưa dùng cho eligibility hoặc scoring. Các tình huống thiếu dữ liệu giữ danh sách đã chọn. Bằng chứng chuẩn hóa dùng JSONB weather hiện có và public chỉ project warning theo ứng viên.
+- Chọn weather policy theo request. `WARN_ONLY` dùng một batch Open-Meteo cho kết quả outdoor hiển thị với timeout tối đa 1.500 ms trong ngân sách còn lại. Mốc cuối giờ mô tả lượng mưa và xác suất của giờ trước. Ví dụ 18:30 giờ địa phương đọc giá trị gắn 19:00. Persist evidence trong JSONB và project cảnh báo theo ứng viên.
 - Preference lưu riêng mode do từng actor khai báo. Context snapshot mode khai báo và hiệu lực, dùng `TWO_WHEELER` khi thiếu hoặc null. Planner chia nhóm origin theo mode và ghép cùng tập destination. ETA mới đi vào ranking hiện có. E3 cache theo phạm vi run với origins/modes cố định và giữ fallback toàn ma trận. Client tiếp tục retry bằng cùng key/payload, replay dùng feature lịch sử.
 
-Rollback E4a và E4b bằng cách tắt hai cờ pilot cho run mới. Áp migration `1792390000000` trước khi triển khai code đọc `travel_mode`. Khi rollback ứng dụng, giữ cột để bảo toàn phương tiện đã lưu. Migration down chặn thao tác xóa cột nếu còn giá trị đã khai báo. [Roadmap và điều kiện phát hành E4](13_implementation_plan.md)
+Tắt cờ suitability để dừng E4a và gửi `filters.weatherPolicy: "OFF"` để bỏ qua forecast cho run mới. Áp migration `1792390000000` trước khi triển khai code đọc `travel_mode`. Khi rollback ứng dụng, giữ cột để bảo toàn phương tiện đã lưu. Migration down chặn thao tác xóa cột nếu còn giá trị đã khai báo. [Roadmap và điều kiện phát hành E4](13_implementation_plan.md)
 
 ## Bản bàn giao 8.8 — ETA tại thời điểm gọi Routes
 
 E5 ở trạng thái Deferred / Not promoted. Một run tính ma trận theo mode đã snapshot, có thể cần nhiều batch, retry và một lần fallback toàn ma trận khi policy yêu cầu. Adapter không gửi `departureTime`. `scheduledAt` vẫn dùng cho logic giờ hẹn, opening và weather pilot. ETA hiển thị ước tính thời gian di chuyển; nó chưa phản ánh dự báo ở giờ đi của meetup tương lai.
 
-Bản bàn giao kiểm chứng `medoid-fixed`, `TRAFFIC_UNAWARE`, travel shadow/suitability/weather OFF và E2 budget shadow tự động. Mixed vehicle vẫn áp dụng. Trong production profile, closing penalty OFF. Trường `searchRadius` hoặc weather warning được đọc theo snapshot/response của từng run. GET, exact retry và replay giữ kết quả lưu trước khi đổi policy. Vote/finalize tiếp tục kiểm tra vòng active và deadline, kể cả khi một candidate duy nhất được hiển thị. [Kết quả kiểm chứng và runbook](13_implementation_plan.md#88-bàn-giao-và-release)
+Release smoke kiểm chứng `medoid-fixed`, `TRAFFIC_UNAWARE`, travel shadow/suitability OFF, request weather `OFF` và E2 budget shadow tự động. Run thông thường mặc định `WARN_ONLY`. Mixed vehicle vẫn áp dụng. Trong production profile, closing penalty OFF. Trường `searchRadius` hoặc weather warning được đọc theo snapshot/response của từng run. GET, exact retry và replay giữ kết quả lưu trước khi đổi policy. Vote/finalize tiếp tục kiểm tra vòng active và deadline, kể cả khi một candidate duy nhất được hiển thị. [Kết quả kiểm chứng và runbook](13_implementation_plan.md#88-bàn-giao-và-release)

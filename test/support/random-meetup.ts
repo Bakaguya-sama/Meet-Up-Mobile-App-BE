@@ -475,6 +475,7 @@ async function runScenario(
   scenario: Scenario,
   providerCalls: ProviderCall[],
   productionConfig: boolean,
+  mode: Mode,
 ) {
   await mkdir(dir);
   const db = app.get(DataSource);
@@ -615,6 +616,7 @@ async function runScenario(
         filters: {
           openingFilter: scenario.openingFilter,
           radiusMeters: scenario.radiusMeters,
+          ...(mode === 'mock' && { weatherPolicy: 'OFF' }),
           ...(scenario.categoryMode === 'explicit'
             ? { categories: scenario.categories }
             : {}),
@@ -773,6 +775,7 @@ async function main() {
         scenario,
         activeCalls,
         config.productionConfig,
+        config.mode,
       );
       results.push(result);
       await saveJson(join(output, 'index.json'), {

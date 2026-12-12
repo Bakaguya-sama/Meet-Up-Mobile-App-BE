@@ -63,8 +63,6 @@ export const configuration = () => ({
     routingPreference:
       process.env.ROUTES_ROUTING_PREFERENCE ?? 'TRAFFIC_UNAWARE',
   },
-  recommendationWeatherWarnings:
-    process.env.RECOMMENDATION_WEATHER_WARNINGS_ENABLED === 'true',
   recommendationPlaceSuitability:
     process.env.RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED === 'true',
   recommendationSearchPolicy:

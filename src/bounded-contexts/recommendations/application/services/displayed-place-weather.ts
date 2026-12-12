@@ -4,9 +4,7 @@ import type {
   WeatherForecast,
 } from '../ports/weather-context.port';
 import type { EligibleCandidate } from './candidate-filter';
-import { weatherExposureOf } from './weather-policy';
-
-export const DISPLAYED_WEATHER_VERSION = 'open-meteo-hourly-warning-v1';
+import { scoreWeatherForecast, weatherExposureOf } from './weather-policy';
 
 export async function forecastDisplayedPlaces(
   candidates: EligibleCandidate[],
@@ -46,7 +44,7 @@ export async function forecastDisplayedPlaces(
   }
   measurement.latencyMs = Math.round(performance.now() - started);
   outdoor.forEach((candidate, index) => {
-    const evidence = results[index];
+    const evidence = results[index] && scoreWeatherForecast(results[index]);
     if (evidence) forecasts.set(candidate.canonicalCandidateKey, evidence);
     if (evidence?.availability === 'AVAILABLE') measurement.available++;
     else if (evidence?.availability === 'OUT_OF_RANGE')

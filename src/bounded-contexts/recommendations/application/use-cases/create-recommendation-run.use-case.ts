@@ -52,10 +52,7 @@ import {
   PLACE_PRICE_RANGE_REQUEST_VERSION,
   PLACE_SEARCH_REQUEST_OPTIONS_VERSION,
 } from '../ports/place-search.port';
-import {
-  DISPLAYED_WEATHER_VERSION,
-  forecastDisplayedPlaces,
-} from '../services/displayed-place-weather';
+import { forecastDisplayedPlaces } from '../services/displayed-place-weather';
 import {
   PLACE_SUITABILITY_VERSION,
   measurePlaceSuitabilityShadow,
@@ -76,7 +73,6 @@ import {
   applyWeatherPolicy,
   WEATHER_POLICY_VERSION,
   type WeatherEligibleCandidate,
-  type WeatherPolicy,
 } from '../services/weather-policy';
 import type { WeatherContextPort } from '../ports/weather-context.port';
 import { MeetupMembershipReader } from '../../../meetups/application/public/meetup-membership-reader';
@@ -109,7 +105,6 @@ export class CreateRecommendationRunUseCase {
     private readonly explanations: ExplanationBuilder = new ExplanationBuilder(),
     private readonly routingPreference:
       'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE' = 'TRAFFIC_UNAWARE',
-    private readonly weatherPolicy: WeatherPolicy = 'OFF',
     private readonly weather?: WeatherContextPort,
     private readonly memberships?: MeetupMembershipReader,
     private readonly observability?: RecommendationObservabilityService,
@@ -236,12 +231,9 @@ export class CreateRecommendationRunUseCase {
         openingEvaluatorVersion: SCHEDULED_OPENING_EVALUATOR_VERSION,
         routingPreferenceRequested: this.routingPreference,
         routingPreferenceEffective: this.routingPreference,
-        weatherPolicyRequested: this.weatherPolicy,
-        weatherPolicyEffective: this.weatherPolicy,
-        weatherPolicyVersion:
-          this.weatherPolicy === 'WARN_ONLY'
-            ? DISPLAYED_WEATHER_VERSION
-            : WEATHER_POLICY_VERSION,
+        weatherPolicyRequested: request.weatherPolicy,
+        weatherPolicyEffective: request.weatherPolicy,
+        weatherPolicyVersion: WEATHER_POLICY_VERSION,
         closingPolicyVersion: this.config.closingPolicy.version,
         requestedAt,
         scheduledAtSnapshot: scheduledAt,
@@ -505,14 +497,15 @@ export class CreateRecommendationRunUseCase {
         const weatherPolicy = await applyWeatherPolicy(
           closingCandidates,
           scheduledAt,
-          this.weatherPolicy === 'WARN_ONLY' ? 'OFF' : this.weatherPolicy,
+          run.weatherPolicyRequested === 'FILTER_OUTDOOR'
+            ? 'FILTER_OUTDOOR'
+            : 'OFF',
           weather,
         );
         const eligible = weatherPolicy.candidates;
         if (
-          (this.weatherPolicy === 'FILTER_OUTDOOR' &&
-            weatherPolicy.effectivePolicy !== this.weatherPolicy) ||
-          weatherPolicy.warnings.includes('WEATHER_FILTER_RELAXED')
+          run.weatherPolicyRequested === 'FILTER_OUTDOOR' &&
+          weatherPolicy.effectivePolicy !== 'FILTER_OUTDOOR'
         ) {
           if (!measurement.fallbacks.includes('weather'))
             measurement.fallbacks.push('weather');
@@ -729,7 +722,7 @@ export class CreateRecommendationRunUseCase {
           ),
         ),
       );
-      const seed = request.payloadHash.slice(0, 16);
+      const seed = request.rankingSeed;
       const ranking = this.ranker!.rank(
         features,
         run.rankingStrategy,
@@ -788,7 +781,7 @@ export class CreateRecommendationRunUseCase {
         });
       }
       const displayedWeather =
-        this.weatherPolicy === 'WARN_ONLY'
+        run.weatherPolicyRequested === 'WARN_ONLY'
           ? await forecastDisplayedPlaces(
               ranking
                 .slice(0, routeOutcome.effectiveK)
