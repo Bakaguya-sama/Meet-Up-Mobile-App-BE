@@ -392,7 +392,7 @@ Sau commit, `MeetupMemberChanged.v1` được gửi vào user room của organiz
 | Method | Endpoint | Contract |
 | --- | --- | --- |
 | `GET` | `/api/v1/meetups/:meetupId/moments?cursor=&limit=20` | Album phân trang; cần membership `accepted`, gồm meetup `selected` hoặc `finished`. |
-| `POST` | `/api/v1/meetups/:meetupId/moments` | Multipart `clientRequestId` (UUID, bắt buộc), `content?` (tối đa 2000), `audience?` (`members` mặc định hoặc `friends`), `files[]?`. |
+| `POST` | `/api/v1/meetups/:meetupId/moments` | Multipart `clientRequestId` (UUID, bắt buộc), `content?` (tối đa 2000), `audience?` (`members` mặc định hoặc `friends`), lặp field `files` cho từng tệp (đúng tên `files`, không phải `files[]`). |
 | `GET` | `/api/v1/moments/feed?cursor=&limit=20` | Bài `friends` của bạn bè hiện còn accepted. |
 | `GET` | `/api/v1/moments/:postId` | Chi tiết link trực tiếp, áp dụng cùng quyền như album/feed. |
 | `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" | "friends" }`; chỉ tác giả đang là thành viên accepted đổi được. |

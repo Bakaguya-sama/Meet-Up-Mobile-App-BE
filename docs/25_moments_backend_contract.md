@@ -16,7 +16,7 @@ All routes require a signed-in user and return `Cache-Control: no-store`.
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `GET /moments/capabilities`                         | Limits, allowed photo/video MIME types, URL lifetime, and video rollback flag.                     |
 | `GET /meetups/{meetupId}/moments?cursor=&limit=20`  | Stable cursor-paginated album for current accepted members of a selected or finished meetup.       |
-| `POST /meetups/{meetupId}/moments`                  | Multipart create with `clientRequestId`, optional `content`, optional `audience`, and `files[]`.   |
+| `POST /meetups/{meetupId}/moments`                  | Multipart create with `clientRequestId`, optional `content`, optional `audience`, and repeated `files` fields. |
 | `GET /moments/feed?cursor=&limit=20`                | Friend-audience posts from currently accepted friends.                                             |
 | `GET /moments/{postId}`                             | Direct-link detail under the same current membership/friendship policy.                            |
 | `PUT /moments/{postId}/audience`                    | Author changes audience to `members` or `friends`; membership is rechecked.                        |
@@ -29,7 +29,7 @@ All routes require a signed-in user and return `Cache-Control: no-store`.
 
 Post creation is deduplicated by `(authorId, clientRequestId)` and a content hash. The server validates file signature, declared MIME type, and extension. One post accepts up to five files, photos up to 10 MiB each, videos up to 20 MiB each, and 50 MiB total. Supported formats are JPEG, PNG, WebP, MP4, and WebM. Videos must be at most 60 seconds; duration is taken from Cloudinary's upload response. A post is inserted only after all uploads succeed. Failed uploads and deletion enqueue Cloudinary assets for retry cleanup. Media keys are never returned to clients.
 
-For a mixed photo/video post, `files[]` preserves the order in which the client sends files. Creation is synchronous and atomic from the client's perspective: a successful response contains the ready post and its ordered attachment metadata; a failed response contains no visible partial post. The client should retry an ambiguous network failure with the same `clientRequestId` and identical content/files. Reusing that ID with different content returns `409`; a completed retry returns the existing post. Retry with the same ID is allowed after an upload failure because no post was committed.
+For a mixed photo/video post, append each file to multipart field `files` (the exact field name; do not use `files[]`). The order of repeated `files` fields is preserved. Creation is synchronous and atomic from the client's perspective: a successful response contains the ready post and its ordered attachment metadata; a failed response contains no visible partial post. The client should retry an ambiguous network failure with the same `clientRequestId` and identical content/files. Reusing that ID with different content returns `409`; a completed retry returns the existing post. Retry with the same ID is allowed after an upload failure because no post was committed.
 
 Moment creation is limited to five requests per 60 seconds by the API throttler. Upload limits are enforced before persistence: five files maximum, 20 MiB per individual upload, 10 MiB per photo, 20 MiB per video, and 50 MiB across the post.
 

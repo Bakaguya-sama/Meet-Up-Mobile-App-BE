@@ -134,13 +134,6 @@ export class MomentsService
     )
       throw new ForbiddenException('Only current accepted members can post');
     const validated = await this.validateFiles(input.files);
-    if (
-      !this.config.get<boolean>('moments.videoEnabled') &&
-      validated.some((file) => file.kind === 'video')
-    )
-      throw new BadRequestException(
-        'Video moments are temporarily unavailable',
-      );
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -166,6 +159,15 @@ export class MomentsService
         );
       return this.getPost(actorId, existing[0].id);
     }
+    // Rollback disables new video posts, but must not break an idempotent
+    // replay of a post that was already committed while video was enabled.
+    if (
+      !this.config.get<boolean>('moments.videoEnabled') &&
+      validated.some((file) => file.kind === 'video')
+    )
+      throw new BadRequestException(
+        'Video moments are temporarily unavailable',
+      );
 
     const uploaded: Array<{
       file: StoredFile;
