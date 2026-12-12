@@ -12,6 +12,7 @@ export interface ApiErrorResponse {
   message: string;
   path?: string;
   errors?: unknown[];
+  details?: { publicReason?: string };
 }
 
 export interface OffsetPage<T> {
@@ -50,6 +51,7 @@ export interface UserProfileResponse {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  role: UserRole;
   preferences?: UserPreferenceResponse | null;
 }
 
@@ -74,6 +76,12 @@ export interface RegisterRequest {
 export interface LoginRequest {
   email: string;
   password: string;
+  deviceName?: string;
+}
+
+/** POST /api/v1/auth/google/id-token; send the ID token from native Google Sign-In. */
+export interface GoogleIdTokenLoginRequest {
+  idToken: string;
   deviceName?: string;
 }
 
@@ -165,7 +173,12 @@ export interface LocationPermissionResponse {
 // Friends / QR
 // ---------------------------------------------------------------------------
 
-export type FriendshipStatus = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipStatus =
+  | 'pending'
+  | 'accepted'
+  | 'rejected'
+  | 'unfriended'
+  | 'blocked';
 
 export interface FriendshipResponse {
   id: UUID;
@@ -1019,7 +1032,10 @@ export interface DeviceTokenMutationResponse {
 }
 
 export interface AdminAccountLockRequest {
-  reason: string;
+  /** Private admin note. Never returned to the affected user. */
+  reason?: string;
+  /** Optional user-facing explanation returned only in ACCOUNT_LOCKED details. */
+  publicMessage?: string;
 }
 /** Exact extra account fields are not documented by the controller. */
 export interface AdminAccountLockResponse {

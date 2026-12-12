@@ -10,6 +10,7 @@ export class ManageAccountLockUseCase {
     accountId: string;
     locked: boolean;
     reason?: string;
+    publicMessage?: string;
   }) {
     return this.uow.run(async (transaction) => {
       const account = await transaction.accounts.lockAccount(input.accountId);
@@ -18,7 +19,7 @@ export class ManageAccountLockUseCase {
       }
       const now = new Date();
       if (input.locked) {
-        account.lock(input.reason ?? null, now);
+        account.lock(input.reason ?? null, input.publicMessage ?? null, now);
         await transaction.sessions.revokeAllForAccount(input.accountId, now);
       } else {
         account.unlock(now);

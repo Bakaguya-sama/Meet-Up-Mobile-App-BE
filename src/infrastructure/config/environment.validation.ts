@@ -56,6 +56,7 @@ const environmentSchema = Joi.object({
     then: Joi.string().allow('').optional(),
     otherwise: Joi.string().uri().required(),
   }),
+  GOOGLE_MOBILE_CLIENT_IDS: Joi.string().allow('').optional(),
   DATABASE_URL: Joi.when('NODE_ENV', {
     is: 'test',
     then: Joi.string().allow('').optional(),

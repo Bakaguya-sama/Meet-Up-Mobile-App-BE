@@ -34,9 +34,9 @@ Friendship gồm `id`, `userAId`, `userBId`, `requestedById`, `status`, `request
 ## Quy tắc và lỗi
 
 - Không tự kết bạn, kể cả UUID khác cách viết hoa/thường.
-- Mỗi cặp UUID được sắp thứ tự và chỉ có một dòng. Gửi trùng cùng chiều hoặc ngược chiều trả 409, không tự động chấp nhận.
+- Mỗi cặp UUID có một dòng duy nhất. Gửi lại cùng chiều khi vẫn `pending` trả về dòng hiện tại (idempotent); request chéo hoặc quan hệ đang `accepted`/`blocked` trả `409 FRIENDSHIP_ALREADY_EXISTS`.
 - Chỉ người nhận được accept/reject và chỉ khi `pending`. Hai phía đọc cùng một quan hệ nên trạng thái cập nhật nhất quán.
-- BE-03 giữ lời mời `rejected` ở trạng thái đóng; gửi lại cùng cặp trả 409. Cả hai phía có thể hủy friendship đã `accepted`; thao tác chuyển quan hệ sang `rejected` và loại hai phía khỏi selected audience của nhau. Mở lại, hủy lời mời và API chặn/mở chặn chưa thuộc task này. `blocked` được giữ trong enum theo schema và không được phản hồi.
+- `POST /requests` trả lại request đang pending nếu cùng người gửi gửi lại. Sau khi request bị từ chối, chỉ người từ chối được gửi request mới; người gửi cũ nhận `409 FRIENDSHIP_RETRY_NOT_ALLOWED`. Sau unfriend, hai bên có thể gửi lại. Mọi lần gửi lại tái sử dụng dòng quan hệ duy nhất. Các bản ghi cũ ở trạng thái `rejected` tuân theo quy tắc từ chối an toàn do dữ liệu lịch sử không phân biệt được reject với unfriend trước đây. `blocked` không thể gửi lại.
 - Không tạo lời mời đến tài khoản thiếu, bị khóa hoặc đã xóa. Trạng thái tài khoản được kiểm tra qua Auth trước khi ghi.
 
 | HTTP | Code                            | Ý nghĩa                                                 |
@@ -49,6 +49,7 @@ Friendship gồm `id`, `userAId`, `userBId`, `requestedById`, `status`, `request
 | 404  | `FRIEND_USER_NOT_FOUND`         | Không tìm thấy tài khoản hoạt động                      |
 | 404  | `FRIENDSHIP_NOT_FOUND`          | Lời mời không tồn tại hoặc actor không thuộc cặp        |
 | 409  | `FRIENDSHIP_ALREADY_EXISTS`     | Cặp đã có lời mời/quan hệ                               |
+| 409  | `FRIENDSHIP_RETRY_NOT_ALLOWED` | Người gửi lời mời bị từ chối thử gửi lại; chỉ người từ chối được khởi tạo lại |
 | 409  | `FRIENDSHIP_NOT_PENDING`        | Lời mời đã được phản hồi                                |
 
 ## Database và concurrency

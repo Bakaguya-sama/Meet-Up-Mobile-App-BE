@@ -8,5 +8,6 @@ export interface AccountLockAdministration {
     accountId: string;
     locked: boolean;
     reason?: string;
+    publicMessage?: string;
   }): Promise<{ id: string; locked: boolean; updatedAt: Date }>;
 }

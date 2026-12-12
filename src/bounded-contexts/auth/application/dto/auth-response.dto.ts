@@ -29,6 +29,7 @@ export interface UserProfileDto {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  role: 'user' | 'admin';
   preferences?: UserPreferenceDto;
 }
 

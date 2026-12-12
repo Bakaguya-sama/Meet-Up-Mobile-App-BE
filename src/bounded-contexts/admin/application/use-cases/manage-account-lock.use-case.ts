@@ -9,6 +9,7 @@ export class ManageAccountLockUseCase {
     accountId: string;
     locked: boolean;
     reason?: string;
+    publicMessage?: string;
   }) {
     if (
       input.locked &&

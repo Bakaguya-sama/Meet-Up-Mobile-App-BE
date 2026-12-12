@@ -57,6 +57,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         FRIENDSHIP_RESPONSE_FORBIDDEN: HttpStatus.FORBIDDEN,
         FRIENDSHIP_NOT_PENDING: HttpStatus.CONFLICT,
         FRIENDSHIP_NOT_ACCEPTED: HttpStatus.CONFLICT,
+        FRIENDSHIP_ALREADY_EXISTS: HttpStatus.CONFLICT,
+        FRIENDSHIP_RETRY_NOT_ALLOWED: HttpStatus.CONFLICT,
         LOCATION_ACCESS_DENIED: HttpStatus.FORBIDDEN,
         INVALID_LOCATION_SAMPLE: HttpStatus.BAD_REQUEST,
         MEETUP_NOT_FOUND: HttpStatus.NOT_FOUND,
@@ -101,6 +103,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         statusCode: status,
         code: exception.code,
         message: exception.message,
+        ...(exception.publicDetails && {
+          details: exception.publicDetails,
+        }),
         path: redactTokenPath(request.url),
       });
       return;

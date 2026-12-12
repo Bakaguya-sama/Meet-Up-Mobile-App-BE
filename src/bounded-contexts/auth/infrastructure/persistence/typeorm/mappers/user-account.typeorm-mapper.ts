@@ -14,6 +14,7 @@ export class UserAccountTypeOrmMapper {
       avatarUrl: row.avatarUrl,
       isLocked: row.isLocked,
       lockedReason: row.lockedReason,
+      lockedPublicMessage: row.lockedPublicMessage,
       lastLoginAt: row.lastLoginAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,

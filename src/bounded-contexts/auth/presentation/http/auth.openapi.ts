@@ -1,11 +1,12 @@
 export const userProfileSchema = {
   type: 'object' as const,
-  required: ['id', 'email', 'displayName', 'avatarUrl'],
+  required: ['id', 'email', 'displayName', 'avatarUrl', 'role'],
   properties: {
     id: { type: 'string' as const, format: 'uuid' },
     email: { type: 'string' as const, format: 'email' },
     displayName: { type: 'string' as const },
     avatarUrl: { type: 'string' as const, nullable: true },
+    role: { type: 'string' as const, enum: ['user', 'admin'] },
     preferences: {
       type: 'object' as const,
       nullable: true,
@@ -72,6 +73,16 @@ export const loginBodySchema = {
   type: 'object' as const,
   required: ['email', 'password'],
   properties: credentials,
+};
+
+export const googleIdTokenBodySchema = {
+  type: 'object' as const,
+  required: ['idToken'],
+  properties: {
+    idToken: { type: 'string' as const, minLength: 1, maxLength: 8192 },
+    deviceName: { type: 'string' as const, minLength: 1, maxLength: 150 },
+  },
+  additionalProperties: false,
 };
 
 export const registerBodySchema = {

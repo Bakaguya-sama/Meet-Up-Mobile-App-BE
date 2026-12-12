@@ -32,7 +32,45 @@ export class SendFriendRequestUseCase {
         'An active user account could not be found',
       );
     }
-    await this.store.insert(friendship);
-    return friendship.snapshot();
+    const existing = await this.store.findForUsers(state.userAId, [
+      state.userBId,
+    ]);
+    if (!existing.length) {
+      try {
+        await this.store.insert(friendship);
+      } catch (error) {
+        // A concurrent retry can win the unique-pair insert between our read
+        // and write. Treat it as idempotent only when it created the same
+        // pending direction; crossed requests must still be resolved by users.
+        if (
+          !(error instanceof FriendshipError) ||
+          error.code !== 'FRIENDSHIP_ALREADY_EXISTS'
+        ) {
+          throw error;
+        }
+        const raced = await this.store.findForUsers(state.userAId, [
+          state.userBId,
+        ]);
+        const samePendingRequest = raced.find(
+          (candidate) =>
+            candidate.status === 'pending' &&
+            candidate.requestedById === state.requestedById,
+        );
+        if (samePendingRequest) return samePendingRequest;
+        throw error;
+      }
+      return friendship.snapshot();
+    }
+
+    const current = existing[0];
+    if (
+      current.status === 'pending' &&
+      current.requestedById === state.requestedById
+    )
+      return current;
+
+    return this.store.updateLocked(current.id, (locked) => {
+      locked.requestAgain(state.requestedById, new Date());
+    });
   }
 }

@@ -35,6 +35,12 @@ export class LoginRequest extends DeviceRequest {
   password: string;
 }
 
+export class GoogleIdTokenLoginRequest extends DeviceRequest {
+  @IsString()
+  @Length(1, 8192)
+  idToken: string;
+}
+
 export class RegisterRequest extends LoginRequest {
   @Transform(trim)
   @IsString()

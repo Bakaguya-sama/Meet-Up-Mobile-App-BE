@@ -11,6 +11,7 @@ describe('UserAccount aggregate', () => {
       avatarUrl: null,
       isLocked: false,
       lockedReason: null,
+      lockedPublicMessage: null,
       lastLoginAt: null,
       createdAt: new Date('2026-01-01'),
       updatedAt: new Date('2026-01-01'),
@@ -65,6 +66,7 @@ describe('UserAccount aggregate', () => {
       avatarUrl: null,
       isLocked: true,
       lockedReason: 'Violation',
+      lockedPublicMessage: 'Please contact support',
       lastLoginAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -74,5 +76,35 @@ describe('UserAccount aggregate', () => {
     expect(() =>
       account.updateProfile({ displayName: 'Test' }, new Date()),
     ).toThrow(AuthError);
+  });
+
+  it('exposes only the explicitly approved public lock message', () => {
+    const account = new UserAccount({
+      id: '11111111-1111-1111-1111-111111111111',
+      email: 'locked@example.com',
+      passwordHash: 'hash',
+      displayName: 'Locked',
+      avatarUrl: null,
+      isLocked: true,
+      lockedReason: 'Private investigation note',
+      lockedPublicMessage: 'Please contact support',
+      lastLoginAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      deletedAt: null,
+    });
+
+    let error: unknown;
+    try {
+      account.assertCanAuthenticate();
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: 'ACCOUNT_LOCKED',
+      message: 'This account is locked',
+      publicDetails: { publicReason: 'Please contact support' },
+    });
+    expect(JSON.stringify(error)).not.toContain('Private investigation note');
   });
 });

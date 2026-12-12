@@ -24,6 +24,7 @@ import { RefreshTokenUseCase } from '../../application/use-cases/refresh-token.u
 import { RegisterAccountUseCase } from '../../application/use-cases/register-account.use-case';
 import { LoginWithGoogleUseCase } from '../../application/use-cases/login-with-google.use-case';
 import type { LoginWithGoogleInput } from '../../application/use-cases/login-with-google.use-case';
+import { GoogleIdTokenVerifier } from '../../infrastructure/adapters/google-id-token-verifier.service';
 import { UpdateProfileUseCase } from '../../application/use-cases/update-profile.use-case';
 import { SaveUserPreferenceUseCase } from '../../application/use-cases/save-user-preference.use-case';
 import { GetUserPreferenceUseCase } from '../../application/use-cases/get-user-preference.use-case';
@@ -43,6 +44,7 @@ import {
   registerBodySchema,
   saveUserPreferenceBodySchema,
   updateProfileBodySchema,
+  googleIdTokenBodySchema,
   userPreferenceSchema,
   userProfileSchema,
 } from './auth.openapi';
@@ -52,6 +54,7 @@ import {
   RegisterRequest,
   SaveUserPreferenceRequest,
   UpdateProfileRequest,
+  GoogleIdTokenLoginRequest,
 } from '../../application/dto/auth-request.dto';
 
 @ApiTags('Auth')
@@ -66,6 +69,7 @@ export class AuthController {
     private readonly refresh: RefreshTokenUseCase,
     private readonly logout: LogoutAccountUseCase,
     private readonly googleLogin: LoginWithGoogleUseCase,
+    private readonly googleIdTokenVerifier: GoogleIdTokenVerifier,
     private readonly updateProfileUseCase: UpdateProfileUseCase,
     private readonly saveUserPreferenceUseCase: SaveUserPreferenceUseCase,
     private readonly getUserPreferenceUseCase: GetUserPreferenceUseCase,
@@ -112,6 +116,20 @@ export class AuthController {
     });
   }
 
+  @Post('google/id-token')
+  @Public()
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiBody({ schema: googleIdTokenBodySchema })
+  @ApiOkResponse({ schema: authResultSchema })
+  async googleIdTokenLogin(@Body() body: GoogleIdTokenLoginRequest) {
+    const identity = await this.googleIdTokenVerifier.verify(body.idToken);
+    return this.googleLogin.execute({
+      ...identity,
+      deviceName: body.deviceName,
+    });
+  }
+
   @Post('refresh')
   @Public()
   @ApiBody({ schema: refreshTokenBodySchema })
@@ -138,8 +156,8 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ schema: userProfileSchema })
   me(@CurrentUser() user: AuthenticatedUser) {
-    const { id, email, displayName, avatarUrl } = user;
-    return { id, email, displayName, avatarUrl };
+    const { id, email, displayName, avatarUrl, role } = user;
+    return { id, email, displayName, avatarUrl, role };
   }
 
   @Patch('profile')
