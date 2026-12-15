@@ -40,6 +40,29 @@ export class TypeOrmUserDirectory extends UserDirectory {
     return { items: rows.map(toProfile), total };
   }
 
+  async listDiscoverable(input: {
+    actorId: string;
+    excludedUserIds: string[];
+    offset: number;
+    limit: number;
+  }) {
+    const query = this.activeQuery().andWhere('account.id <> :actorId', {
+      actorId: input.actorId,
+    });
+    if (input.excludedUserIds.length > 0) {
+      query.andWhere('account.id NOT IN (:...excludedUserIds)', {
+        excludedUserIds: input.excludedUserIds,
+      });
+    }
+    const [rows, total] = await query
+      .orderBy('account.displayName', 'ASC')
+      .addOrderBy('account.id', 'ASC')
+      .skip(input.offset)
+      .take(input.limit)
+      .getManyAndCount();
+    return { items: rows.map(toProfile), total };
+  }
+
   async findActiveByIds(ids: string[]) {
     if (!ids.length) return [];
     const rows = await this.activeQuery()

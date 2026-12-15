@@ -9,6 +9,12 @@ export interface FriendUserDirectoryPort {
     offset: number;
     limit: number;
   }): Promise<{ items: FriendUserDto[]; total: number }>;
+  listDiscoverable(input: {
+    actorId: string;
+    excludedUserIds: string[];
+    offset: number;
+    limit: number;
+  }): Promise<{ items: FriendUserDto[]; total: number }>;
   findActiveByIds(ids: string[]): Promise<FriendUserDto[]>;
   findActiveByPublicHandle(publicHandle: string): Promise<FriendUserDto | null>;
 }

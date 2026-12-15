@@ -57,6 +57,11 @@ describe('Meetup HTTP contract', () => {
   const membership = new MeetupLocationAdapter(
     new MeetupMembershipReader(store),
   );
+  const historyQuery = {
+    execute: jest
+      .fn()
+      .mockResolvedValue({ items: [], total: 0, offset: 0, limit: 20 }),
+  };
   const auth = (id: string) => ({ Authorization: `Bearer ${id}` });
   const body = () => ({
     title: 'Coffee',
@@ -111,7 +116,7 @@ describe('Meetup HTTP contract', () => {
         },
         {
           provide: ListMeetupHistoryQuery,
-          useValue: { execute: jest.fn() },
+          useValue: historyQuery,
         },
       ],
     })
@@ -374,6 +379,112 @@ describe('Meetup HTTP contract', () => {
       .expect(400);
     await request(app.getHttpServer())
       .get('/api/v1/meetups/not-a-uuid')
+      .set(auth(alice))
+      .expect(400);
+  });
+
+  it('filters visible meetups by title query and multiple placeTypes', async () => {
+    const postMeetup = async (title: string, placeType: string) => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/meetups')
+        .set(auth(alice))
+        .send({ ...body(), title, placeType })
+        .expect(201);
+      return (res.body as { id: string }).id;
+    };
+
+    const cafeId = await postMeetup('Morning Arabica', 'cafe');
+    const barId = await postMeetup('Rooftop Cocktails', 'bar');
+    await postMeetup('Evening Park Walk', 'park');
+
+    const byTypes = await request(app.getHttpServer())
+      .get('/api/v1/meetups?placeTypes=cafe,bar')
+      .set(auth(alice))
+      .expect(200);
+    const byTypesBody = byTypes.body as {
+      items: { id: string; placeType: string }[];
+      total: number;
+    };
+    expect(byTypesBody.total).toBeGreaterThanOrEqual(2);
+    expect(byTypesBody.items.map((item) => item.id)).toEqual(
+      expect.arrayContaining([cafeId, barId]),
+    );
+    expect(
+      byTypesBody.items.every((item) =>
+        ['cafe', 'bar'].includes(item.placeType),
+      ),
+    ).toBe(true);
+
+    const byQueryAndTypes = await request(app.getHttpServer())
+      .get('/api/v1/meetups?q=cocktails&placeTypes=cafe&placeTypes=bar')
+      .set(auth(alice))
+      .expect(200);
+    expect(byQueryAndTypes.body).toMatchObject({
+      total: 1,
+      items: [expect.objectContaining({ id: barId, placeType: 'bar' })],
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups?placeTypes=cafe,INVALID!')
+      .set(auth(alice))
+      .expect(400);
+
+    const tooMany = Array.from({ length: 26 }, (_, idx) => `type_${idx}`).join(
+      ',',
+    );
+    await request(app.getHttpServer())
+      .get(`/api/v1/meetups?placeTypes=${tooMany}`)
+      .set(auth(alice))
+      .expect(400);
+  });
+
+  it('validates and forwards history query, placeType, and multi-placeTypes filters', async () => {
+    historyQuery.execute.mockClear();
+    await request(app.getHttpServer())
+      .get(
+        '/api/v1/meetups/history?q=%20Coffee%20&placeType=cafe&offset=0&limit=10',
+      )
+      .set(auth(alice))
+      .expect(200);
+    expect(historyQuery.execute).toHaveBeenLastCalledWith(alice, 0, 10, {
+      query: 'Coffee',
+      placeTypes: ['cafe'],
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups/history?placeTypes=cafe,bar&offset=0&limit=10')
+      .set(auth(alice))
+      .expect(200);
+    expect(historyQuery.execute).toHaveBeenLastCalledWith(alice, 0, 10, {
+      query: undefined,
+      placeTypes: ['cafe', 'bar'],
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups/history?placeTypes=cafe&placeTypes=park')
+      .set(auth(alice))
+      .expect(200);
+    expect(historyQuery.execute).toHaveBeenLastCalledWith(alice, 0, 20, {
+      query: undefined,
+      placeTypes: ['cafe', 'park'],
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups/history?q=%20%20')
+      .set(auth(alice))
+      .expect(200);
+    expect(historyQuery.execute).toHaveBeenLastCalledWith(alice, 0, 20, {
+      query: undefined,
+      placeTypes: undefined,
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups/history?placeType=INVALID-TYPE!')
+      .set(auth(alice))
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/meetups/history?placeTypes=cafe,INVALID!')
       .set(auth(alice))
       .expect(400);
   });

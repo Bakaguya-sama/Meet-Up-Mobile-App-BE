@@ -15,6 +15,15 @@ export class AuthUserDirectoryAdapter implements FriendUserDirectoryPort {
     return this.users.search(input);
   }
 
+  listDiscoverable(input: {
+    actorId: string;
+    excludedUserIds: string[];
+    offset: number;
+    limit: number;
+  }) {
+    return this.users.listDiscoverable(input);
+  }
+
   findActiveByIds(ids: string[]) {
     return this.users.findActiveByIds(ids);
   }

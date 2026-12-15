@@ -1,5 +1,6 @@
 import type {
   MeetupChatAccessState,
+  MeetupHistoryRecord,
   MeetupStorePort,
 } from '../../src/bounded-contexts/meetups/application/ports/persistence/meetup-store.port';
 import {
@@ -52,19 +53,72 @@ export class InMemoryMeetupStore implements MeetupStorePort {
     const state = this.rows.get(id);
     return Promise.resolve(state ? structuredClone(state) : null);
   }
-  listVisible(input: { actorId: string; offset: number; limit: number }) {
-    const visible = [...this.rows.values()].filter((state) =>
-      state.participants.some(
-        (p) =>
-          p.userId === input.actorId &&
-          ['invited', 'accepted'].includes(p.status),
-      ),
+  listVisible(input: {
+    actorId: string;
+    offset: number;
+    limit: number;
+    query?: string;
+    placeTypes?: string[];
+  }) {
+    const queryLower = input.query?.toLowerCase();
+    const visible = [...this.rows.values()].filter(
+      (state) =>
+        state.participants.some(
+          (p) =>
+            p.userId === input.actorId &&
+            ['invited', 'accepted'].includes(p.status),
+        ) &&
+        (!queryLower || state.title.toLowerCase().includes(queryLower)) &&
+        (!input.placeTypes?.length ||
+          input.placeTypes.includes(state.placeType)),
     );
     return Promise.resolve({
       items: structuredClone(
         visible.slice(input.offset, input.offset + input.limit),
       ),
       total: visible.length,
+    });
+  }
+  listFinishedHistory(input: {
+    actorId: string;
+    offset: number;
+    limit: number;
+    query?: string;
+    placeTypes?: string[];
+  }) {
+    const queryLower = input.query?.toLowerCase();
+    const filtered: MeetupHistoryRecord[] = [...this.rows.values()]
+      .filter(
+        (state) =>
+          state.status === 'finished' &&
+          state.finishedAt != null &&
+          state.scheduledAt != null &&
+          state.chosenRunId != null &&
+          state.chosenRecommendationPlaceId != null &&
+          state.participants.some(
+            (p) => p.userId === input.actorId && p.status === 'accepted',
+          ) &&
+          (!queryLower || state.title.toLowerCase().includes(queryLower)) &&
+          (!input.placeTypes?.length ||
+            input.placeTypes.includes(state.placeType)),
+      )
+      .sort(
+        (a, b) =>
+          (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0),
+      )
+      .map((state) => ({
+        id: state.id,
+        title: state.title,
+        description: state.description,
+        placeType: state.placeType,
+        scheduledAt: state.scheduledAt!,
+        finishedAt: state.finishedAt!,
+        chosenRunId: state.chosenRunId!,
+        chosenRecommendationPlaceId: state.chosenRecommendationPlaceId!,
+      }));
+    return Promise.resolve({
+      items: filtered.slice(input.offset, input.offset + input.limit),
+      total: filtered.length,
     });
   }
   areAcceptedInActiveMeetup(meetupId: string, userIds: string[]) {

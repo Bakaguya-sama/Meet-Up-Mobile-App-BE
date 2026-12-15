@@ -9,6 +9,7 @@ export function toMeetupHistoryItem(
     meetupId: meetup.id,
     title: meetup.title,
     description: meetup.description,
+    placeType: meetup.placeType,
     scheduledAt: meetup.scheduledAt.toISOString(),
     finishedAt: meetup.finishedAt.toISOString(),
     selectedPlace: {

@@ -28,7 +28,36 @@ import {
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+const trimToUndefined = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() || undefined : value;
 const optional = (_: unknown, value: unknown) => value !== undefined;
+const MAX_FILTER_PLACE_TYPES = 25;
+
+const parsePlaceTypes = ({ value }: { value: unknown }): unknown => {
+  if (value === undefined || value === null) return undefined;
+  let parts: string[];
+  if (typeof value === 'string') {
+    parts = value
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  } else if (Array.isArray(value)) {
+    const rawItems: unknown[] = value;
+    const stringItems: string[] = [];
+    for (const item of rawItems) {
+      if (typeof item !== 'string') return rawItems;
+      stringItems.push(item);
+    }
+    parts = stringItems
+      .flatMap((item) => item.split(','))
+      .map((item) => item.trim())
+      .filter(Boolean);
+  } else {
+    return value;
+  }
+  if (parts.length > MAX_FILTER_PLACE_TYPES) return parts;
+  return parts.length > 0 ? [...new Set(parts)] : undefined;
+};
 
 export class InviteParticipantsRequest {
   @Transform(({ value }: { value: unknown }) =>
@@ -152,6 +181,40 @@ export class MeetupPageRequest {
   @Min(1)
   @Max(100)
   limit: number = 20;
+}
+
+export class MeetupFilterQueryRequest extends MeetupPageRequest {
+  @Transform(trimToUndefined)
+  @ValidateIf(optional)
+  @IsString()
+  @MaxLength(150)
+  q?: string;
+
+  @Transform(trimToUndefined)
+  @ValidateIf(optional)
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_]{0,99}$/)
+  placeType?: string;
+
+  @Transform(parsePlaceTypes)
+  @ValidateIf(optional)
+  @IsArray()
+  @ArrayMaxSize(MAX_FILTER_PLACE_TYPES)
+  @IsString({ each: true })
+  @Matches(/^[a-z][a-z0-9_]{0,99}$/, { each: true })
+  placeTypes?: string[];
+}
+
+export class MeetupHistoryQueryRequest extends MeetupFilterQueryRequest {}
+
+export function resolveMeetupPlaceTypesFilter(
+  query: Pick<MeetupFilterQueryRequest, 'placeType' | 'placeTypes'>,
+): string[] | undefined {
+  const merged = [
+    ...(query.placeType ? [query.placeType] : []),
+    ...(query.placeTypes ?? []),
+  ];
+  return merged.length > 0 ? [...new Set(merged)] : undefined;
 }
 
 export class PreferenceTagInput {

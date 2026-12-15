@@ -35,7 +35,8 @@ import { RolesGuard } from '../../../../presentation/http/guards/roles.guard';
 import {
   CreateMeetupRequest,
   InviteParticipantsRequest,
-  MeetupPageRequest,
+  MeetupFilterQueryRequest,
+  resolveMeetupPlaceTypesFilter,
   SetMeetupPreferencesRequest,
   SuggestMeetupPreferencesRequest,
   CastMeetupVoteRequest,
@@ -147,9 +148,34 @@ export class MeetupsController {
     required: false,
     schema: { type: 'integer', default: 20, minimum: 1, maximum: 100 },
   })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    schema: { type: 'string', maxLength: 150 },
+  })
+  @ApiQuery({
+    name: 'placeType',
+    required: false,
+    schema: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,99}$' },
+  })
+  @ApiQuery({
+    name: 'placeTypes',
+    required: false,
+    schema: {
+      type: 'string',
+      description: 'Comma-separated place types (up to 25)',
+      example: 'cafe,bar',
+    },
+  })
   @ApiOkResponse({ schema: meetupPageSchema })
-  list(@CurrentUser('id') actorId: string, @Query() query: MeetupPageRequest) {
-    return this.listMeetups.execute(actorId, query.offset, query.limit);
+  list(
+    @CurrentUser('id') actorId: string,
+    @Query() query: MeetupFilterQueryRequest,
+  ) {
+    return this.listMeetups.execute(actorId, query.offset, query.limit, {
+      query: query.q,
+      placeTypes: resolveMeetupPlaceTypesFilter(query),
+    });
   }
 
   @Get('history')
@@ -167,12 +193,34 @@ export class MeetupsController {
     required: false,
     schema: { type: 'integer', default: 20, minimum: 1, maximum: 100 },
   })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    schema: { type: 'string', maxLength: 150 },
+  })
+  @ApiQuery({
+    name: 'placeType',
+    required: false,
+    schema: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,99}$' },
+  })
+  @ApiQuery({
+    name: 'placeTypes',
+    required: false,
+    schema: {
+      type: 'string',
+      description: 'Comma-separated place types (up to 25)',
+      example: 'cafe,bar',
+    },
+  })
   @ApiOkResponse({ schema: meetupHistoryPageSchema })
   history(
     @CurrentUser('id') actorId: string,
-    @Query() query: MeetupPageRequest,
+    @Query() query: MeetupFilterQueryRequest,
   ) {
-    return this.listMeetupHistory.execute(actorId, query.offset, query.limit);
+    return this.listMeetupHistory.execute(actorId, query.offset, query.limit, {
+      query: query.q,
+      placeTypes: resolveMeetupPlaceTypesFilter(query),
+    });
   }
 
   @Get(':meetupId')

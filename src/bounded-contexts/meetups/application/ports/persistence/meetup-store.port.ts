@@ -7,6 +7,7 @@ export type MeetupHistoryRecord = {
   id: string;
   title: string;
   description: string | null;
+  placeType: string;
   scheduledAt: Date;
   finishedAt: Date;
   chosenRunId: string;
@@ -71,11 +72,15 @@ export interface MeetupStorePort {
     actorId: string;
     offset: number;
     limit: number;
+    query?: string;
+    placeTypes?: string[];
   }): Promise<{ items: Omit<MeetupState, 'participants'>[]; total: number }>;
   listFinishedHistory(input: {
     actorId: string;
     offset: number;
     limit: number;
+    query?: string;
+    placeTypes?: string[];
   }): Promise<{ items: MeetupHistoryRecord[]; total: number }>;
   areAcceptedInActiveMeetup(
     meetupId: string,

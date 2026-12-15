@@ -77,6 +77,31 @@ export class TypeOrmFriendshipRepository implements FriendshipStorePort {
     return rows.map((row) => FriendshipTypeOrmMapper.toDomain(row).snapshot());
   }
 
+  async findExcludedDiscoverUserIds(actorId: string): Promise<string[]> {
+    const normalizedActorId = actorId.toLowerCase();
+    const rows = await this.dataSource
+      .getRepository(FriendshipEntity)
+      .createQueryBuilder('friendship')
+      .select(['friendship.userAId', 'friendship.userBId'])
+      .where(
+        '(friendship.userAId = :actorId OR friendship.userBId = :actorId)',
+        { actorId: normalizedActorId },
+      )
+      .andWhere('friendship.status IN (:...statuses)', {
+        statuses: ['accepted', 'blocked'],
+      })
+      .getMany();
+    const excluded = new Set<string>();
+    for (const row of rows) {
+      excluded.add(
+        row.userAId.toLowerCase() === normalizedActorId
+          ? row.userBId
+          : row.userAId,
+      );
+    }
+    return [...excluded];
+  }
+
   async list(input: {
     actorId: string;
     kind: 'accepted' | 'received' | 'sent';

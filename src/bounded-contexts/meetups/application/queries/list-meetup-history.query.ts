@@ -8,11 +8,20 @@ export class ListMeetupHistoryQuery {
     private readonly recommendationHistory: RecommendationHistoryReader,
   ) {}
 
-  async execute(actorId: string, offset: number, limit: number) {
+  async execute(
+    actorId: string,
+    offset: number,
+    limit: number,
+    filters?: { query?: string; placeTypes?: string[] },
+  ) {
     const page = await this.meetups.listFinishedHistory({
       actorId: actorId.toLowerCase(),
       offset,
       limit,
+      ...(filters?.query ? { query: filters.query } : {}),
+      ...(filters?.placeTypes?.length
+        ? { placeTypes: filters.placeTypes }
+        : {}),
     });
     const references = page.items.map((item) => ({
       meetupId: item.id,

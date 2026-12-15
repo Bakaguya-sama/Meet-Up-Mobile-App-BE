@@ -43,6 +43,7 @@ import {
   SendFriendRequest,
 } from '../../application/dto/friends-request.dto';
 import { SearchUsersQuery } from '../../application/queries/search-users.query';
+import { DiscoverUsersQuery } from '../../application/queries/discover-users.query';
 import { ListFriendshipsQuery } from '../../application/queries/list-friendships.query';
 import { ResolvePublicQrProfileQuery } from '../../application/queries/resolve-public-qr-profile.query';
 import { SendFriendRequestUseCase } from '../../application/use-cases/send-friend-request.use-case';
@@ -85,6 +86,7 @@ import {
 export class FriendsController {
   constructor(
     private readonly searchUsers: SearchUsersQuery,
+    private readonly discoverUsers: DiscoverUsersQuery,
     private readonly listFriendships: ListFriendshipsQuery,
     private readonly sendRequest: SendFriendRequestUseCase,
     private readonly respondRequest: RespondFriendRequestUseCase,
@@ -119,6 +121,24 @@ export class FriendsController {
     return this.searchUsers.execute({
       actorId,
       query: query.q,
+      offset: query.offset,
+      limit: query.limit,
+    });
+  }
+
+  @Get('discover')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'List active discoverable users who can be added as friends',
+  })
+  @ApiFriendPage()
+  @ApiOkResponse({ schema: searchPageSchema })
+  discover(
+    @CurrentUser('id') actorId: string,
+    @Query() query: FriendPageRequest,
+  ) {
+    return this.discoverUsers.execute({
+      actorId,
       offset: query.offset,
       limit: query.limit,
     });

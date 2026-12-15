@@ -38,11 +38,13 @@ describe('Privacy settings use cases', () => {
     };
     users = {
       search: jest.fn(),
+      listDiscoverable: jest.fn(),
       findActiveByIds: jest.fn((ids: string[]) =>
         Promise.resolve(
           ids.map((id) => ({ id, displayName: id, avatarUrl: null })),
         ),
       ),
+      findActiveByPublicHandle: jest.fn(),
     };
     get = new GetPrivacySettingsUseCase(store, users);
     save = new SavePrivacySettingsUseCase(store, users, get);
