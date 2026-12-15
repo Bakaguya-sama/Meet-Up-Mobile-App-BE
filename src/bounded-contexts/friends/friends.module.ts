@@ -11,6 +11,7 @@ import type { FriendUserDirectoryPort } from './application/ports/user-directory
 import { ListFriendshipsQuery } from './application/queries/list-friendships.query';
 import { ResolvePublicQrProfileQuery } from './application/queries/resolve-public-qr-profile.query';
 import { SearchUsersQuery } from './application/queries/search-users.query';
+import { DiscoverUsersQuery } from './application/queries/discover-users.query';
 import { SendFriendRequestUseCase } from './application/use-cases/send-friend-request.use-case';
 import { CreateFriendQrSessionUseCase } from './application/use-cases/create-friend-qr-session.use-case';
 import { PreviewFriendQrSessionUseCase } from './application/use-cases/preview-friend-qr-session.use-case';
@@ -118,6 +119,14 @@ import {
         store: FriendshipStorePort,
         users: FriendUserDirectoryPort,
       ) => new SearchUsersQuery(store, users),
+      inject: [FRIENDSHIP_STORE, FRIEND_USER_DIRECTORY],
+    },
+    {
+      provide: DiscoverUsersQuery,
+      useFactory: (
+        store: FriendshipStorePort,
+        users: FriendUserDirectoryPort,
+      ) => new DiscoverUsersQuery(store, users),
       inject: [FRIENDSHIP_STORE, FRIEND_USER_DIRECTORY],
     },
     {

@@ -40,6 +40,7 @@ import { UnfriendUseCase } from '../src/bounded-contexts/friends/application/use
 import { ListFriendshipsQuery } from '../src/bounded-contexts/friends/application/queries/list-friendships.query';
 import { ResolvePublicQrProfileQuery } from '../src/bounded-contexts/friends/application/queries/resolve-public-qr-profile.query';
 import { SearchUsersQuery } from '../src/bounded-contexts/friends/application/queries/search-users.query';
+import { DiscoverUsersQuery } from '../src/bounded-contexts/friends/application/queries/discover-users.query';
 import { FRIEND_USER_DIRECTORY } from '../src/bounded-contexts/friends/application/ports/user-directory.port';
 import { AuthUserDirectoryAdapter } from '../src/bounded-contexts/friends/infrastructure/adapters/auth-user-directory.adapter';
 import { FriendshipEntity } from '../src/bounded-contexts/friends/infrastructure/persistence/typeorm/entities/friendship.typeorm-entity';
@@ -268,6 +269,10 @@ describe('BE-33/BE-34 HTTP with PostgreSQL and Redis', () => {
         {
           provide: SearchUsersQuery,
           useValue: new SearchUsersQuery(friendshipStore, userDirectory),
+        },
+        {
+          provide: DiscoverUsersQuery,
+          useValue: new DiscoverUsersQuery(friendshipStore, userDirectory),
         },
         {
           provide: ListFriendshipsQuery,

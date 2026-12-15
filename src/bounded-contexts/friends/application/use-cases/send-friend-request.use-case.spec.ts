@@ -16,16 +16,19 @@ describe('SendFriendRequestUseCase', () => {
       insert: jest.fn(),
       updateLocked: jest.fn(),
       findForUsers: jest.fn(),
+      findExcludedDiscoverUserIds: jest.fn(),
       list: jest.fn(),
     };
     store.findForUsers.mockResolvedValue([]);
     users = {
       search: jest.fn(),
+      listDiscoverable: jest.fn(),
       findActiveByIds: jest
         .fn()
         .mockResolvedValue(
           [alice, bob].map((id) => ({ id, displayName: id, avatarUrl: null })),
         ),
+      findActiveByPublicHandle: jest.fn(),
     };
     useCase = new SendFriendRequestUseCase(store, users);
   });

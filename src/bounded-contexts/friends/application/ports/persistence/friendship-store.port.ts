@@ -13,6 +13,7 @@ export interface FriendshipStorePort {
     change: (friendship: Friendship) => void,
   ): Promise<FriendshipState>;
   findForUsers(actorId: string, userIds: string[]): Promise<FriendshipState[]>;
+  findExcludedDiscoverUserIds(actorId: string): Promise<string[]>;
   list(input: {
     actorId: string;
     kind: 'accepted' | 'received' | 'sent';

@@ -16,6 +16,7 @@ import { SendFriendRequestUseCase } from '../src/bounded-contexts/friends/applic
 import { RespondFriendRequestUseCase } from '../src/bounded-contexts/friends/application/use-cases/respond-friend-request.use-case';
 import { UnfriendUseCase } from '../src/bounded-contexts/friends/application/use-cases/unfriend.use-case';
 import { SearchUsersQuery } from '../src/bounded-contexts/friends/application/queries/search-users.query';
+import { DiscoverUsersQuery } from '../src/bounded-contexts/friends/application/queries/discover-users.query';
 import { ListFriendshipsQuery } from '../src/bounded-contexts/friends/application/queries/list-friendships.query';
 import { ResolvePublicQrProfileQuery } from '../src/bounded-contexts/friends/application/queries/resolve-public-qr-profile.query';
 import { GetPublicHandleUseCase } from '../src/bounded-contexts/auth/application/use-cases/get-public-handle.use-case';
@@ -51,6 +52,9 @@ describe('Friends HTTP contract', () => {
       ),
       findActiveByPublicHandle: jest.fn().mockResolvedValue(profiles[1]),
       search: jest.fn().mockResolvedValue({ items: [profiles[1]], total: 1 }),
+      listDiscoverable: jest
+        .fn()
+        .mockResolvedValue({ items: [profiles[1], profiles[2]], total: 2 }),
     };
     const publicHandle = {
       current: jest.fn().mockResolvedValue({ publicHandle: 'a'.repeat(43) }),
@@ -92,6 +96,10 @@ describe('Friends HTTP contract', () => {
         {
           provide: SearchUsersQuery,
           useValue: new SearchUsersQuery(store, users),
+        },
+        {
+          provide: DiscoverUsersQuery,
+          useValue: new DiscoverUsersQuery(store, users),
         },
         {
           provide: ListFriendshipsQuery,
@@ -169,12 +177,14 @@ describe('Friends HTTP contract', () => {
     return (response.body as { id: string }).id;
   }
 
-  it.each(['/friends', '/friends/search?q=Bob', '/friends/requests'])(
-    'requires authentication for GET %s',
-    async (path) => {
-      await request(app.getHttpServer()).get(`/api/v1${path}`).expect(401);
-    },
-  );
+  it.each([
+    '/friends',
+    '/friends/search?q=Bob',
+    '/friends/discover',
+    '/friends/requests',
+  ])('requires authentication for GET %s', async (path) => {
+    await request(app.getHttpServer()).get(`/api/v1${path}`).expect(401);
+  });
 
   it('validates pagination, search, UUIDs and rejects actor spoofing', async () => {
     for (const query of [
@@ -251,6 +261,46 @@ describe('Friends HTTP contract', () => {
       ],
     });
     expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('lists discoverable users excluding accepted friends with pagination', async () => {
+    const id = await send();
+    const discoverBeforeAccept = await request(app.getHttpServer())
+      .get('/api/v1/friends/discover?offset=0&limit=10')
+      .set(auth(alice))
+      .expect(200);
+    expect(users.listDiscoverable.mock.calls.at(-1)?.[0]).toEqual({
+      actorId: alice,
+      excludedUserIds: [],
+      offset: 0,
+      limit: 10,
+    });
+    expect(discoverBeforeAccept.body).toMatchObject({
+      total: 2,
+      offset: 0,
+      limit: 10,
+      items: [
+        { id: bob, friendship: { id, status: 'pending' } },
+        { id: carol, friendship: null },
+      ],
+    });
+    expect(discoverBeforeAccept.headers['cache-control']).toBe('no-store');
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/friends/requests/${id}/accept`)
+      .set(auth(bob))
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/friends/discover')
+      .set(auth(alice))
+      .expect(200);
+    expect(users.listDiscoverable.mock.calls.at(-1)?.[0]).toEqual({
+      actorId: alice,
+      excludedUserIds: [bob],
+      offset: 0,
+      limit: 20,
+    });
   });
 
   it('lists both request directions, then shows acceptance to both users', async () => {

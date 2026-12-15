@@ -50,12 +50,14 @@ describe('Location privacy HTTP contract', () => {
     };
     const users: UserDirectory = {
       search: () => Promise.resolve({ items: [], total: 0 }),
+      listDiscoverable: () => Promise.resolve({ items: [], total: 0 }),
       findActiveByIds: (ids) =>
         Promise.resolve(
           ids
             .filter((id) => [owner, viewer, outsider].includes(id))
             .map((id) => ({ id, displayName: id, avatarUrl: null })),
         ),
+      findActiveByPublicHandle: () => Promise.resolve(null),
     };
     const get = new GetPrivacySettingsUseCase(store, users);
     const save = new SavePrivacySettingsUseCase(store, users, get);

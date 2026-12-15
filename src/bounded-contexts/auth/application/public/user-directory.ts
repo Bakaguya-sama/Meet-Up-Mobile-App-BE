@@ -13,6 +13,13 @@ export abstract class UserDirectory {
     limit: number;
   }): Promise<{ items: DirectoryUser[]; total: number }>;
 
+  abstract listDiscoverable(input: {
+    actorId: string;
+    excludedUserIds: string[];
+    offset: number;
+    limit: number;
+  }): Promise<{ items: DirectoryUser[]; total: number }>;
+
   /** Returns only active, non-deleted accounts. */
   abstract findActiveByIds(ids: string[]): Promise<DirectoryUser[]>;
 

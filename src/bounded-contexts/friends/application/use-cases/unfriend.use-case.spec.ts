@@ -35,6 +35,7 @@ describe('UnfriendUseCase', () => {
         return Promise.resolve(friendship.snapshot());
       }),
       findForUsers: jest.fn(),
+      findExcludedDiscoverUserIds: jest.fn(),
       list: jest.fn(),
     };
     purge = {

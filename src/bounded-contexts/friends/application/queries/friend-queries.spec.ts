@@ -2,6 +2,7 @@ import type { FriendshipStorePort } from '../ports/persistence/friendship-store.
 import type { FriendUserDirectoryPort } from '../ports/user-directory.port';
 import { Friendship } from '../../domain/aggregates/friendship.aggregate';
 import { SearchUsersQuery } from './search-users.query';
+import { DiscoverUsersQuery } from './discover-users.query';
 import { ListFriendshipsQuery } from './list-friendships.query';
 
 describe('Friend queries', () => {
@@ -16,9 +17,15 @@ describe('Friend queries', () => {
       insert: jest.fn(),
       updateLocked: jest.fn(),
       findForUsers: jest.fn(),
+      findExcludedDiscoverUserIds: jest.fn(),
       list: jest.fn(),
     };
-    users = { search: jest.fn(), findActiveByIds: jest.fn() };
+    users = {
+      search: jest.fn(),
+      listDiscoverable: jest.fn(),
+      findActiveByIds: jest.fn(),
+      findActiveByPublicHandle: jest.fn(),
+    };
   });
 
   it('attaches relationship direction to search results with one batch read', async () => {
@@ -72,5 +79,47 @@ describe('Friend queries', () => {
     expect(users.findActiveByIds.mock.calls).toEqual([[['alice', 'carol']]]);
     expect(result.items.map((item) => item.user)).toEqual([null, carol]);
     expect(result.total).toBe(2);
+  });
+
+  it('lists discoverable users excluding accepted/blocked ids and attaches remaining relationship state', async () => {
+    const pending = Friendship.request(
+      'pending-1',
+      alice,
+      bob.id,
+      new Date(),
+    ).snapshot();
+    store.findExcludedDiscoverUserIds.mockResolvedValue([
+      'friend-1',
+      'blocked-1',
+    ]);
+    users.listDiscoverable.mockResolvedValue({ items: [bob, carol], total: 5 });
+    store.findForUsers.mockResolvedValue([pending]);
+
+    const result = await new DiscoverUsersQuery(store, users).execute({
+      actorId: alice,
+      offset: 0,
+      limit: 2,
+    });
+
+    expect(store.findExcludedDiscoverUserIds.mock.calls).toEqual([[alice]]);
+    expect(users.listDiscoverable.mock.calls).toEqual([
+      [
+        {
+          actorId: alice,
+          excludedUserIds: ['friend-1', 'blocked-1'],
+          offset: 0,
+          limit: 2,
+        },
+      ],
+    ]);
+    expect(result).toEqual({
+      items: [
+        { ...bob, friendship: pending },
+        { ...carol, friendship: null },
+      ],
+      total: 5,
+      offset: 0,
+      limit: 2,
+    });
   });
 });

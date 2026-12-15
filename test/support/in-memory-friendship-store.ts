@@ -50,6 +50,20 @@ export class InMemoryFriendshipStore implements FriendshipStorePort {
     );
   }
 
+  findExcludedDiscoverUserIds(actorId: string): Promise<string[]> {
+    const normalizedActorId = actorId.toLowerCase();
+    const excluded = new Set<string>();
+    for (const row of this.rows.values()) {
+      if (row.status !== 'accepted' && row.status !== 'blocked') continue;
+      if (row.userAId.toLowerCase() === normalizedActorId) {
+        excluded.add(row.userBId);
+      } else if (row.userBId.toLowerCase() === normalizedActorId) {
+        excluded.add(row.userAId);
+      }
+    }
+    return Promise.resolve([...excluded]);
+  }
+
   list(input: {
     actorId: string;
     kind: 'accepted' | 'received' | 'sent';

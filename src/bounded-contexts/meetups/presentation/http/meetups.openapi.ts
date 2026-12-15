@@ -242,6 +242,7 @@ export const meetupHistoryPageSchema: SchemaObject = {
         required: [
           'meetupId',
           'title',
+          'placeType',
           'scheduledAt',
           'finishedAt',
           'selectedPlace',
@@ -250,6 +251,7 @@ export const meetupHistoryPageSchema: SchemaObject = {
           meetupId: uuid,
           title: { type: 'string' },
           description: { type: 'string', nullable: true },
+          placeType: { type: 'string', example: 'cafe' },
           scheduledAt: date,
           finishedAt: date,
           selectedPlace: {

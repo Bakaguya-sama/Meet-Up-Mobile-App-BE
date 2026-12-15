@@ -1,6 +1,6 @@
 import { preferenceTransaction } from '../../../../../infrastructure/database/typeorm/preference-transaction';
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, SelectQueryBuilder } from 'typeorm';
 import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox/persistence/typeorm-outbox.port';
 import type {
   MeetupHistoryRecord,
@@ -342,11 +342,19 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     };
   }
 
-  async listVisible(input: { actorId: string; offset: number; limit: number }) {
-    const [items, total] = await this.visibleQuery(
+  async listVisible(input: {
+    actorId: string;
+    offset: number;
+    limit: number;
+    query?: string;
+    placeTypes?: string[];
+  }) {
+    const queryBuilder = this.visibleQuery(
       this.dataSource.manager,
       input.actorId,
-    )
+    );
+    this.applyListFilters(queryBuilder, input, 'list');
+    const [items, total] = await queryBuilder
       .orderBy('meetup.createdAt', 'DESC')
       .addOrderBy('meetup.id', 'DESC')
       .offset(input.offset)
@@ -359,8 +367,10 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
     actorId: string;
     offset: number;
     limit: number;
+    query?: string;
+    placeTypes?: string[];
   }) {
-    const [rows, total] = await this.dataSource.manager
+    const queryBuilder = this.dataSource.manager
       .getRepository(MeetupEntity)
       .createQueryBuilder('meetup')
       .innerJoin(
@@ -373,6 +383,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         'meetup.id',
         'meetup.title',
         'meetup.description',
+        'meetup.placeType',
         'meetup.scheduledAt',
         'meetup.finishedAt',
         'meetup.chosenRunId',
@@ -383,7 +394,11 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         'meetup.finishedAt IS NOT NULL AND meetup.scheduledAt IS NOT NULL',
       )
       .andWhere('meetup.chosenRunId IS NOT NULL')
-      .andWhere('meetup.chosenRecommendationPlaceId IS NOT NULL')
+      .andWhere('meetup.chosenRecommendationPlaceId IS NOT NULL');
+
+    this.applyListFilters(queryBuilder, input, 'history');
+
+    const [rows, total] = await queryBuilder
       .orderBy('meetup.finishedAt', 'DESC')
       .addOrderBy('meetup.id', 'DESC')
       .offset(input.offset)
@@ -402,6 +417,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
           id: row.id,
           title: row.title,
           description: row.description,
+          placeType: row.placeType,
           scheduledAt: row.scheduledAt!,
           finishedAt: row.finishedAt,
           chosenRunId: row.chosenRunId,
@@ -523,6 +539,26 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       .orderBy('participant.userId', 'ASC')
       .getRawMany<{ user_id: string }>();
     return rows.map((row) => row.user_id);
+  }
+
+  private applyListFilters(
+    queryBuilder: SelectQueryBuilder<MeetupEntity>,
+    filters: { query?: string; placeTypes?: string[] },
+    prefix: string,
+  ) {
+    if (filters.query) {
+      const pattern = `%${filters.query.replace(/[\\%_]/g, '\\$&')}%`;
+      const queryParam = `${prefix}QueryPattern`;
+      queryBuilder.andWhere(`meetup.title ILIKE :${queryParam}`, {
+        [queryParam]: pattern,
+      });
+    }
+    if (filters.placeTypes && filters.placeTypes.length > 0) {
+      const placeTypesParam = `${prefix}PlaceTypes`;
+      queryBuilder.andWhere(`meetup.placeType IN (:...${placeTypesParam})`, {
+        [placeTypesParam]: filters.placeTypes,
+      });
+    }
   }
 
   private visibleQuery(manager: EntityManager, actorId: string) {
