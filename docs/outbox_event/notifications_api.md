@@ -32,6 +32,7 @@ Outbox worker chỉ gửi push sau khi transaction nghiệp vụ đã commit. Bu
 | `MeetupReminderDue.v1` | `meetup.reminder` | Accepted tại lúc đọc lại trạng thái để gửi, gồm organizer. |
 | `MeetupChatMessageCreated.v1` | `chat.meetup_message` | Thành viên đủ quyền chat tại lúc gửi tin và lúc giao push, trừ người gửi. |
 | `DirectChatMessageCreated.v1` | `chat.direct_message` | Chỉ người nhận, nếu cuộc trò chuyện còn khớp và friendship vẫn accepted. |
+| `MomentCommentCreated.v1` | `moment.comment` hoặc `moment.comment_reply` | Tác giả bài khi có bình luận cấp đầu hoặc tác giả bình luận cha khi có reply. Bỏ qua khi trùng với người thực hiện. |
 
 Các push chốt giờ, đổi giờ và nhắc giờ mang `meetupId` và `notificationId`. Push chat mang `conversationId`, `messageId`, `notificationId` và `meetupId` hoặc `peerId`. Hai kênh ghi trong cùng transaction lưu tin, có ID delivery khác nhau và cùng `messageId`. Nội dung FCM dùng câu chung. FE dùng các ID để điều hướng, lấy HTTP history và hợp nhất theo `messageId`. Xem [bảng điều hướng FE](../fe-integration/fe-api-integration.md#push-lịch-và-chat-95).
 
@@ -43,13 +44,14 @@ Các row outbox đã xử lý hoặc bỏ qua có trạng thái `delivered`; khi
 
 Khi Firebase trả `messaging/registration-token-not-registered` hoặc `messaging/invalid-registration-token`, token bị revoke và event vẫn có thể hoàn tất; retry sẽ không giúp token không còn hợp lệ. Các lỗi khác được ném lại để worker retry.
 
-Ví dụ payload chốt địa điểm hiện có:
+Push Moments mang `postId`, `commentId` và `notificationId`. Realtime dùng `moment:comment-created`. Cả hai kênh lấy dữ liệu từ outbox đã commit cùng bình luận.
+
+Push chốt địa điểm theo recommendation (`v1`) gồm `meetupId` và `placeId`. Với `DIRECT` (`v2`), FE mở chi tiết theo `meetupId`, với payload như sau.
 
 ```json
 {
   "type": "meetup.finalized",
-  "meetupId": "uuid",
-  "placeId": "uuid-optional"
+  "meetupId": "uuid"
 }
 ```
 

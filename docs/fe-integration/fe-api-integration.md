@@ -511,19 +511,98 @@ Sau commit, `MeetupMemberChanged.v1` được gửi vào user room của organiz
 
 ##### 9.7–9.8 — Album meetup và newsfeed bạn bè
 
+Xem [chỉnh sửa, ẩn và hiện lại bài](#chỉnh-sửa-ẩn-và-hiện-lại-bài) và [bình luận, phản hồi và tim](#bình-luận-phản-hồi-và-tim) để biết quyền, mã lỗi và ví dụ request/response.
+
 | Method | Endpoint | Contract |
 | --- | --- | --- |
-| `GET` | `/api/v1/meetups/:meetupId/moments?cursor=&limit=20` | Album phân trang; cần membership `accepted`, gồm meetup `selected` hoặc `finished`. |
+| `GET` | `/api/v1/meetups/:meetupId/moments?cursor=&limit=20` | Album phân trang; cần membership `accepted`, gồm meetup `selected` hoặc `finished`. Tác giả thấy bài ẩn của mình. |
 | `POST` | `/api/v1/meetups/:meetupId/moments` | Multipart `clientRequestId` (UUID, bắt buộc), `content?` (tối đa 2000), `audience?` (`members` mặc định hoặc `friends`), lặp field `files` cho từng tệp (đúng tên `files`, không phải `files[]`). |
 | `GET` | `/api/v1/moments/feed?cursor=&limit=20` | Bài `friends` của bạn bè hiện còn accepted. |
 | `GET` | `/api/v1/moments/:postId` | Chi tiết link trực tiếp, áp dụng cùng quyền như album/feed. |
-| `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" | "friends" }`; chỉ tác giả đang là thành viên accepted đổi được. |
+| `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" }` hoặc `friends` trong trường `audience`. Chỉ tác giả đang là thành viên accepted đổi được. |
+| `PUT` | `/api/v1/moments/:postId/status` | Body `{ "status": "hidden" }` hoặc `published` trong trường `status`. Chỉ tác giả đang accepted đổi được. |
+| `PATCH` | `/api/v1/moments/:postId` | Body `{ "content": "..." }`; có thể gửi chuỗi rỗng nếu bài vẫn còn attachment. |
+| `POST` | `/api/v1/moments/:postId/attachments` | Multipart lặp field `files`; tác giả thêm ảnh/video vào bài hiện có. |
+| `DELETE` | `/api/v1/moments/:postId/attachments/:attachmentId` | Tác giả xóa một attachment; bài cần còn nội dung hoặc media khác. |
 | `DELETE` | `/api/v1/moments/:postId` | Tác giả xóa mềm bài; media được đưa vào hàng cleanup có retry. |
 | `PUT` / `DELETE` | `/api/v1/moments/:postId/like` | Like/unlike idempotent; response là `MomentPostResponse` đã cập nhật. |
 | `GET` / `POST` | `/api/v1/moments/:postId/comments` | Comment phân trang hoặc tạo comment 1–1000 ký tự. |
+| `PATCH` | `/api/v1/moments/comments/:commentId` | Tác giả comment sửa nội dung của mình. |
+| `POST` | `/api/v1/moments/comments/:commentId/replies` | Tạo reply một cấp; response có `parentCommentId`. |
+| `PUT` / `DELETE` | `/api/v1/moments/comments/:commentId/like` | Like/unlike comment idempotent. |
 | `DELETE` | `/api/v1/moments/comments/:commentId` | Commenter hoặc tác giả bài được xóa comment. |
 
 Bài mặc định chỉ dành cho thành viên meetup. Feed bạn bè chỉ cấp quyền nếu friendship hiện vẫn accepted; block/unfriend làm mất quyền ở feed, detail, comment, like và media. Bài trong feed không trả `meetupId` hay chi tiết meetup; quyền xem album vẫn kiểm tra riêng. Người ngoài, người chỉ được mời, người đã rời hoặc bị loại không được đọc album hay xin media URL. Backend hiện không có API báo cáo bài/comment.
+
+###### Chỉnh sửa, ẩn và hiện lại bài
+
+Với các thao tác chỉnh sửa, tác giả phải còn là thành viên `accepted`. Tất cả endpoint Moments yêu cầu Bearer access token. Thành công trả `MomentPostResponse`, gồm `status`, `audience` và danh sách `attachments` hiện tại.
+
+| Thao tác | Request | HTTP |
+| --- | --- | --- |
+| Sửa chữ | `PATCH /api/v1/moments/:postId` với `{"content":"Ảnh buổi gặp"}`. Gửi `{"content":""}` nếu bài còn tệp. | `200` |
+| Thêm tệp | `POST /api/v1/moments/:postId/attachments`, multipart với hai phần cùng tên `files`, ví dụ `group.jpg` và `clip.mp4`. Kiểm tra video theo mục 9.9. | `201` |
+| Xóa tệp | `DELETE /api/v1/moments/:postId/attachments/:attachmentId`. Dùng `attachments[].id`, giữ lại nội dung chữ hoặc ít nhất một tệp. | `200` |
+| Ẩn bài | `PUT /api/v1/moments/:postId/status` với `{"status":"hidden"}`. | `200` |
+| Hiện lại | Gọi cùng endpoint với `{"status":"published"}`. | `200` |
+
+Sau khi ẩn, tải lại album bằng `GET /api/v1/meetups/:meetupId/moments`. Bài của chính người dùng vẫn có `status: "hidden"`. Hiện nhãn **Đã ẩn**, cho mở chi tiết và bấm **Hiện lại**. Album của người khác và feed chỉ trả bài đã xuất bản. Detail và media URL của bài ẩn chỉ dành cho tác giả còn đủ quyền. Đổi `status` giữ nguyên `audience`.
+
+Có thể gửi lại cùng trạng thái đích. Nếu mất response khi thêm tệp, tải lại bài để đối chiếu `attachments` trước khi gửi lại vì endpoint thêm tệp không có khóa idempotency.
+
+###### Bình luận, phản hồi và tim
+
+Danh sách và các thao tác tương tác yêu cầu bài đang `published` và người gọi có quyền xem bài. Quan hệ bạn bè được kiểm tra với **tác giả bài viết**. Chỉ tác giả bình luận được sửa. Tác giả bài hoặc tác giả bình luận được xóa bình luận.
+
+| Thao tác | Request | HTTP và response |
+| --- | --- | --- |
+| Bình luận | `POST /api/v1/moments/:postId/comments` với `{"content":"Ảnh đẹp!"}`. | `201` và `MomentCommentResponse` |
+| Phản hồi | `POST /api/v1/moments/comments/:commentId/replies` với `{"content":"Cảm ơn bạn!"}`. ID phải là bình luận cấp đầu còn hoạt động. | `201` và `MomentCommentResponse` có `parentCommentId` |
+| Sửa | `PATCH /api/v1/moments/comments/:commentId` với `{"content":"Mình cập nhật nội dung"}`. | `200` và bình luận đã cập nhật |
+| Xóa | `DELETE /api/v1/moments/comments/:commentId`, không gửi body. | `200` và `{"deleted":true}` |
+| Tim hoặc bỏ tim | `PUT` hoặc `DELETE /api/v1/moments/comments/:commentId/like`, không gửi body. | `200`, ví dụ `{"commentId":"00000000-0000-4000-8000-000000000003","likeCount":1,"likedByMe":true}` khi tim |
+
+Lỗi `403 MOMENT_FORBIDDEN` dùng khi người gọi xem được tài nguyên nhưng thiếu quyền sửa hoặc xóa. `404 MOMENT_NOT_FOUND` dùng cho tài nguyên không tồn tại, không xem được hoặc bình luận đã bị xóa khi gọi thao tác ghi. Dữ liệu sai có thể trả `400 INVALID_INPUT` ở DTO hoặc `400 MOMENT_INPUT_INVALID` ở nghiệp vụ, ví dụ reply vào một reply. Khi bị `404` sau thao tác đồng thời, tải lại bài hoặc danh sách bình luận để đồng bộ. Tim và bỏ tim có thể retry với cùng method khi bình luận còn hoạt động. POST tạo bình luận và reply có thể tạo thêm bản ghi nếu gửi lại sau khi mất response.
+
+Trang ví dụ cho `GET /api/v1/moments/:postId/comments?limit=1` khi bình luận cha đã bị xóa và reply nằm ở trang khác.
+
+```json
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "postId": "00000000-0000-4000-8000-000000000001",
+      "parentCommentId": "00000000-0000-4000-8000-000000000002",
+      "authorId": "00000000-0000-4000-8000-000000000004",
+      "author": { "id": "00000000-0000-4000-8000-000000000004", "displayName": "An", "avatarUrl": null },
+      "content": "Cảm ơn bạn!",
+      "createdAt": "2026-12-17T08:01:00.000Z",
+      "isDeleted": false,
+      "likeCount": 0,
+      "likedByMe": false
+    }
+  ],
+  "parentPlaceholders": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "postId": "00000000-0000-4000-8000-000000000001",
+      "parentCommentId": null,
+      "authorId": null,
+      "author": null,
+      "content": null,
+      "createdAt": "2026-12-17T08:00:00.000Z",
+      "isDeleted": true,
+      "likeCount": 0,
+      "likedByMe": false
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+Dùng `nextCursor` cho trang kế tiếp nếu còn giá trị. Hợp nhất `items` và `parentPlaceholders` theo `id`, gắn reply bằng `parentCommentId`. Mảng `parentPlaceholders` chỉ bổ sung cha đã xóa còn thiếu trên trang và không chiếm hạn mức trang. Khi `isDeleted: true`, hiển thị **Bình luận đã bị xóa** và ẩn các thao tác. Bình luận con còn hoạt động vẫn sử dụng các quyền bình thường. `commentCount` đếm bình luận và reply đang hoạt động.
+
+Khi nhận realtime `moment:comment-created` hoặc push `moment.comment` / `moment.comment_reply`, dùng `postId` để mở bài, tải bình luận và định vị bằng `commentId`. Bình luận cấp đầu báo cho tác giả bài, reply báo cho tác giả bình luận cha. Người dùng không nhận thông báo cho tương tác của chính mình.
 
 ##### 9.9 — Video trong Khoảnh khắc
 

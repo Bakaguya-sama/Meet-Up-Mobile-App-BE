@@ -943,6 +943,7 @@ export interface FavoritePlaceResponse {
 // ---------------------------------------------------------------------------
 
 export type MomentAudience = 'members' | 'friends';
+export type MomentPostStatus = 'published' | 'hidden';
 export type MomentAttachmentKind = 'photo' | 'video';
 
 export interface MomentCapabilitiesResponse {
@@ -986,6 +987,7 @@ export interface MomentPostResponse {
   author: MomentAuthorResponse | null;
   content: string | null;
   audience: MomentAudience;
+  status: MomentPostStatus;
   createdAt: ISODateTime;
   likeCount: number;
   commentCount: number;
@@ -1003,16 +1005,56 @@ export interface CreateMomentCommentRequest {
 }
 
 export interface MomentCommentResponse {
+  isDeleted: false;
   id: UUID;
   postId: UUID;
   authorId: UUID;
   content: string;
   createdAt: ISODateTime;
+  parentCommentId: UUID | null;
+  likeCount: number;
+  likedByMe: boolean;
   author: MomentAuthorResponse | null;
 }
 
+export interface DeletedMomentCommentResponse {
+  id: UUID;
+  postId: UUID;
+  createdAt: ISODateTime;
+  parentCommentId: null;
+  isDeleted: true;
+  authorId: null;
+  author: null;
+  content: null;
+  likeCount: 0;
+  likedByMe: false;
+}
+
+export interface UpdateMomentContentRequest {
+  content: string;
+}
+
+export interface ChangeMomentStatusRequest {
+  status: MomentPostStatus;
+}
+
+export interface MomentCommentLikeResponse {
+  commentId: UUID;
+  likeCount: number;
+  likedByMe: boolean;
+}
+
+export interface MomentCommentNotificationData {
+  type: 'moment.comment' | 'moment.comment_reply';
+  postId: UUID;
+  commentId: UUID;
+  notificationId: UUID;
+}
+
 export interface MomentCommentPageResponse {
-  items: MomentCommentResponse[];
+  items: Array<MomentCommentResponse | DeletedMomentCommentResponse>;
+  /** Deleted parents of replies on this page, when their parent is outside items. Merge by id. */
+  parentPlaceholders: DeletedMomentCommentResponse[];
   nextCursor: string | null;
 }
 
@@ -1098,7 +1140,8 @@ export type SchedulingAndChatPushData =
       conversationId: UUID;
       messageId: UUID;
       notificationId: UUID;
-    };
+    }
+  | MomentCommentNotificationData;
 // ---------------------------------------------------------------------------
 
 export interface RegisterDeviceTokenRequest {
@@ -1201,7 +1244,8 @@ export type IntegrationEventName =
   | 'MeetupFinalized.v2'
   | 'MeetupInviteLinkAccepted.v1'
   | 'MeetupChatMessageCreated.v1'
-  | 'DirectChatMessageCreated.v1';
+  | 'DirectChatMessageCreated.v1'
+  | 'MomentCommentCreated.v1';
 
 export interface EventMetadata<T extends IntegrationEventName> {
   eventId: UUID;
@@ -1286,6 +1330,13 @@ export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMes
   senderUserId: UUID;
   recipientUserId: UUID;
 }
+export interface MomentCommentCreatedV1 extends EventMetadata<'MomentCommentCreated.v1'> {
+  postId: UUID;
+  commentId: UUID;
+  authorUserId: UUID;
+  recipientUserId: UUID;
+  parentCommentId?: UUID;
+}
 
 export type IntegrationEvent =
   | MeetupCreatedV1
@@ -1300,4 +1351,5 @@ export type IntegrationEvent =
   | MeetupFinalizedV2
   | MeetupInviteLinkAcceptedV1
   | MeetupChatMessageCreatedV1
-  | DirectChatMessageCreatedV1;
+  | DirectChatMessageCreatedV1
+  | MomentCommentCreatedV1;
