@@ -1,3 +1,13 @@
+import { ThrottlerModule } from '@nestjs/throttler';
+import {
+  PLACE_DIRECTORY,
+  type PlaceDirectoryPort,
+} from './application/ports/place-directory.port';
+import { GooglePlaceDirectoryAdapter } from './infrastructure/adapters/google-place-directory.adapter';
+import { ChangeMeetupSelectedPlaceUseCase } from './application/use-cases/change-meetup-selected-place.use-case';
+import { FinalizeDirectMeetupUseCase } from './application/use-cases/finalize-direct-meetup.use-case';
+import { DirectMeetupsController } from './presentation/http/direct-meetups.controller';
+import { PlacesController } from './presentation/http/places.controller';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -94,6 +104,7 @@ import {
 
 @Module({
   imports: [
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
     AuthModule,
     FriendsModule,
     RecommendationVotingModule,
@@ -109,6 +120,8 @@ import {
     ]),
   ],
   controllers: [
+    PlacesController,
+    DirectMeetupsController,
     MeetupsController,
     MeetupSchedulingController,
     MeetupInviteLinksController,
@@ -116,6 +129,34 @@ import {
     MeetupInviteLinkAcceptController,
   ],
   providers: [
+    {
+      provide: PLACE_DIRECTORY,
+      useFactory: (config: ConfigService) =>
+        new GooglePlaceDirectoryAdapter(
+          config.get<string>('googleMaps.apiKey') ?? '',
+        ),
+      inject: [ConfigService],
+    },
+    {
+      provide: ChangeMeetupSelectedPlaceUseCase,
+      useFactory: (store: MeetupStorePort, places: PlaceDirectoryPort) =>
+        new ChangeMeetupSelectedPlaceUseCase(store, places),
+      inject: [MEETUP_STORE, PLACE_DIRECTORY],
+    },
+    {
+      provide: FinalizeDirectMeetupUseCase,
+      useFactory: (store: MeetupStorePort) =>
+        new FinalizeDirectMeetupUseCase(store),
+      inject: [MEETUP_STORE],
+    },
+    {
+      provide: GetMeetupDetailQuery,
+      useFactory: (
+        store: MeetupStorePort,
+        history: RecommendationHistoryReader,
+      ) => new GetMeetupDetailQuery(store, history),
+      inject: [MEETUP_STORE, RecommendationHistoryReader],
+    },
     ...[
       ReplaceTimePollVotesUseCase,
       FinalizeTimePollUseCase,
@@ -272,13 +313,20 @@ import {
         store: MeetupStorePort,
         eligibility: InviteeEligibilityPort,
         config: ConfigService,
+        places: PlaceDirectoryPort,
       ) =>
         new CreateMeetupUseCase(
           store,
           eligibility,
           config.get<boolean>('MEETUP_TIME_POLL_CREATION_ENABLED') === true,
+          places,
         ),
-      inject: [MEETUP_STORE, INVITEE_ELIGIBILITY, ConfigService],
+      inject: [
+        MEETUP_STORE,
+        INVITEE_ELIGIBILITY,
+        ConfigService,
+        PLACE_DIRECTORY,
+      ],
     },
     {
       provide: InviteParticipantsUseCase,
@@ -326,7 +374,6 @@ import {
       RemoveParticipantUseCase,
       CancelMeetupUseCase,
       FinishMeetupUseCase,
-      GetMeetupDetailQuery,
       ListMeetupsQuery,
       MeetupMembershipReader,
       MeetupCandidateSearchReader,

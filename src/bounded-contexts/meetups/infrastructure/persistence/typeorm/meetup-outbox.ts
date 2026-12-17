@@ -58,6 +58,17 @@ export async function writeMeetupEvents(
       case 'MeetupFinalized':
         if (!state.scheduledAt)
           throw new Error('Finalized meetup requires a scheduled time');
+        if (state.directPlace) {
+          integration = {
+            ...metadata,
+            eventName: 'MeetupFinalized.v2',
+            placeSelectionMode: 'DIRECT',
+            provider: state.directPlace.provider,
+            providerPlaceId: state.directPlace.placeId,
+            scheduledAt: state.scheduledAt.toISOString(),
+          };
+          break;
+        }
         integration = {
           ...metadata,
           eventName: 'MeetupFinalized.v1',
@@ -96,7 +107,10 @@ export async function writeMeetupEvents(
         },
       );
     }
-    if (integration.eventName === 'MeetupFinalized.v1') {
+    if (
+      integration.eventName === 'MeetupFinalized.v1' ||
+      integration.eventName === 'MeetupFinalized.v2'
+    ) {
       const deliverAfter = new Date(
         Date.parse(integration.scheduledAt) - 30 * 60_000,
       );

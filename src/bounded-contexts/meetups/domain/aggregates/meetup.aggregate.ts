@@ -1,4 +1,10 @@
 import {
+  assertDirectPlace,
+  assertRecommendationMode,
+  type PlaceSelectionMode,
+  type SelectedPlace,
+} from '../value-objects/selected-place';
+import {
   isMeetupTravelMode,
   type MeetupTravelMode,
 } from '../value-objects/travel-mode';
@@ -55,8 +61,10 @@ export interface MeetupDetails {
   scheduledAt: Date | null;
   invitationDeadlineAt: Date;
   voteDeadlineAt?: Date | null;
-  searchRadiusM: number;
-  placeType: string;
+  searchRadiusM: number | null;
+  placeType: string | null;
+  placeSelectionMode?: PlaceSelectionMode;
+  directPlace?: SelectedPlace | null;
   recommendationMode: RecommendationMode;
 }
 
@@ -188,6 +196,12 @@ export class Meetup {
   ): Meetup {
     const details = validateDetails(input, now);
     const { preferenceDeadlineAt, timePoll } = input;
+    if (details.placeSelectionMode === 'DIRECT' && preferenceDeadlineAt) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Direct meetups do not collect preferences',
+      );
+    }
     if ((details.scheduledAt === null) !== (timePoll !== undefined)) {
       throw new MeetupError(
         'INVALID_INPUT',
@@ -195,7 +209,13 @@ export class Meetup {
       );
     }
     if (timePoll) {
-      validateTimePoll(timePoll, preferenceDeadlineAt, now);
+      validateTimePoll(
+        timePoll,
+        details.placeSelectionMode === 'DIRECT'
+          ? timePoll.deadlineAt
+          : preferenceDeadlineAt,
+        now,
+      );
     } else if (preferenceDeadlineAt && details.scheduledAt) {
       validatePreferenceDeadline(
         preferenceDeadlineAt,
@@ -319,7 +339,11 @@ export class Meetup {
       );
   }
 
-  update(actorId: string, patch: Partial<MeetupDetails>, now: Date): void {
+  update(
+    actorId: string,
+    patch: Partial<Omit<MeetupDetails, 'placeSelectionMode' | 'directPlace'>>,
+    now: Date,
+  ): void {
     this.assertOrganizer(actorId);
     this.assertEditable();
     this.assertInvitationOpen(now);
@@ -432,6 +456,7 @@ export class Meetup {
     poll: MeetupTimePoll,
     now: Date,
   ): void {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertOrganizer(actorId);
     this.assertEditable();
     this.assertScheduleRevision(expectedRevision);
@@ -667,6 +692,7 @@ export class Meetup {
   }
 
   assertCanVote(actorId: string, runScheduledAt: Date, now: Date): string {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertVisible(actorId);
     const participant = this.state.participants.find(
       (item) => item.userId === actorId && item.status === 'accepted',
@@ -701,6 +727,7 @@ export class Meetup {
     voterParticipantIds: string[],
     now: Date,
   ): void {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertOrganizer(actorId);
     if (!['inviting', 'choosing'].includes(this.state.status)) {
       throw new MeetupError(
@@ -738,6 +765,55 @@ export class Meetup {
     event.runId = input.runId;
     event.placeId = input.recommendationPlaceId;
     event.canonicalCandidateKey = input.canonicalCandidateKey;
+  }
+
+  assertCanChangeDirectPlace(actorId: string): void {
+    this.assertOrganizer(actorId);
+    this.assertDirectMode();
+    this.assertEditable();
+  }
+
+  changeDirectPlace(actorId: string, place: SelectedPlace, now: Date): boolean {
+    this.assertCanChangeDirectPlace(actorId);
+    assertDirectPlace(place);
+    if (this.state.directPlace?.placeId === place.placeId) return false;
+    this.state.directPlace = { ...place };
+    this.record('MeetupUpdated', now);
+    return true;
+  }
+
+  finalizeDirect(actorId: string, now: Date): boolean {
+    this.assertOrganizer(actorId);
+    this.assertDirectMode();
+    if (this.state.chosenAt) return false;
+    this.assertEditable();
+    if (!this.state.scheduledAt) {
+      throw new MeetupError(
+        'MEETUP_SCHEDULE_REQUIRED',
+        'Confirm the meetup time before finalizing',
+      );
+    }
+    assertDirectPlace(this.state.directPlace);
+    this.state.status = 'selected';
+    this.state.chosenAt = new Date(now);
+    this.state.chosenById = actorId;
+    this.record(
+      'MeetupFinalized',
+      now,
+      this.state.participants
+        .filter((participant) => participant.status === 'accepted')
+        .map((participant) => participant.userId),
+    );
+    return true;
+  }
+
+  private assertDirectMode(): void {
+    if (this.state.placeSelectionMode !== 'DIRECT') {
+      throw new MeetupError(
+        'MEETUP_PLACE_SELECTION_MODE_MISMATCH',
+        'This action requires a direct meetup',
+      );
+    }
   }
 
   assertRecommendationRevision(
@@ -871,6 +947,15 @@ export class Meetup {
     input: Pick<TimePollDecision, 'invitationDeadlineAt' | 'voteDeadlineAt'>,
     now: Date,
   ): void {
+    if (
+      this.state.placeSelectionMode === 'DIRECT' &&
+      input.voteDeadlineAt != null
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Direct meetups do not have a place voting deadline',
+      );
+    }
     const invitationDeadlineAt =
       input.invitationDeadlineAt ?? this.state.invitationDeadlineAt;
     const voteDeadlineAt =
@@ -916,6 +1001,7 @@ export class Meetup {
     now: Date,
     decision?: TimePollDecision,
   ): boolean {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertOrganizer(actorId);
     if (expectedRound !== (this.state.preferenceRound ?? 1)) {
       throw new MeetupError(
@@ -974,6 +1060,7 @@ export class Meetup {
   }
 
   assertPreferenceCollectionOpen(now: Date): void {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertPreferenceCollectionUnlocked();
     if (this.state.preferenceClosedAt) {
       throw new MeetupError(
@@ -995,6 +1082,7 @@ export class Meetup {
     now: Date,
     refresh = false,
   ): number {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertOrganizer(actorId);
     if (refresh) this.assertEditable();
     else this.assertPreferenceCollectionUnlocked();
@@ -1051,6 +1139,7 @@ export class Meetup {
     now: Date,
     preferenceDeadlineAt?: Date,
   ): boolean {
+    assertRecommendationMode(this.state.placeSelectionMode);
     this.assertOrganizer(actorId);
     this.assertEditable();
     const current = this.state.preferenceRound ?? 1;
@@ -1097,6 +1186,7 @@ export class Meetup {
     round: number | null | undefined,
     membershipKey: string | null | undefined,
   ): void {
+    assertRecommendationMode(this.state.placeSelectionMode);
     if (
       this.state.preferenceCollectionStatus !== 'LOCKED' ||
       this.state.preferenceRound !== round ||
@@ -1327,18 +1417,40 @@ function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
       'Vote deadline must be at or before the meetup schedule',
     );
   }
+  const placeSelectionMode = input.placeSelectionMode ?? 'RECOMMENDATION';
+  if (placeSelectionMode === 'DIRECT') {
+    assertDirectPlace(input.directPlace);
+    if (
+      input.searchRadiusM != null ||
+      input.placeType != null ||
+      input.voteDeadlineAt != null
+    ) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Direct meetups do not accept recommendation filters or a place voting deadline',
+      );
+    }
+  } else if (input.directPlace) {
+    throw new MeetupError(
+      'INVALID_INPUT',
+      'A direct place requires DIRECT mode',
+    );
+  }
   if (
-    !Number.isInteger(input.searchRadiusM) ||
-    input.searchRadiusM < 100 ||
-    input.searchRadiusM > 50000
+    placeSelectionMode === 'RECOMMENDATION' &&
+    (typeof input.searchRadiusM !== 'number' ||
+      !Number.isInteger(input.searchRadiusM) ||
+      input.searchRadiusM < 100 ||
+      input.searchRadiusM > 50000)
   )
     throw new MeetupError(
       'INVALID_INPUT',
       'Search radius must be between 100 and 50000 meters',
     );
   if (
-    typeof input.placeType !== 'string' ||
-    !/^[a-z][a-z0-9_]{0,99}$/.test(input.placeType)
+    placeSelectionMode === 'RECOMMENDATION' &&
+    (typeof input.placeType !== 'string' ||
+      !/^[a-z][a-z0-9_]{0,99}$/.test(input.placeType))
   )
     throw new MeetupError('INVALID_INPUT', 'Invalid place type');
   if (input.recommendationMode !== 'balanced')
@@ -1353,6 +1465,8 @@ function validateDetails(input: MeetupDetails, now: Date): MeetupDetails {
       : null,
     searchRadiusM: input.searchRadiusM,
     placeType: input.placeType,
+    placeSelectionMode,
+    directPlace: input.directPlace ? { ...input.directPlace } : null,
     recommendationMode: input.recommendationMode,
   };
 }

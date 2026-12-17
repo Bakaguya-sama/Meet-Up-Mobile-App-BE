@@ -3,15 +3,22 @@ import type {
   MeetupState,
 } from '../../../domain/aggregates/meetup.aggregate';
 
+import type {
+  PlaceSelectionMode,
+  SelectedPlace,
+} from '../../../domain/value-objects/selected-place';
+
 export type MeetupHistoryRecord = {
   id: string;
   title: string;
   description: string | null;
-  placeType: string;
+  placeType: string | null;
+  placeSelectionMode?: PlaceSelectionMode;
+  directPlace?: SelectedPlace | null;
   scheduledAt: Date;
   finishedAt: Date;
-  chosenRunId: string;
-  chosenRecommendationPlaceId: string;
+  chosenRunId: string | null;
+  chosenRecommendationPlaceId: string | null;
 };
 
 export const MEETUP_STORE = Symbol('MEETUP_STORE');

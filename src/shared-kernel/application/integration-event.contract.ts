@@ -13,10 +13,12 @@ export const INTEGRATION_EVENT_NAMES = [
   'RecommendationReady.v1',
   'VoteUpdated.v1',
   'MeetupFinalized.v1',
+  'MeetupFinalized.v2',
   'MeetupInviteLinkAccepted.v1',
   'MeetupChatMessageCreated.v1',
   'DirectChatMessageCreated.v1',
   'NearbyFriendDetected.v1',
+  'MomentCommentCreated.v1',
 ] as const;
 
 export type IntegrationEventName = (typeof INTEGRATION_EVENT_NAMES)[number];
@@ -86,6 +88,14 @@ export type MeetupFinalizedV1 = EventMetadata<'MeetupFinalized.v1'> & {
   scheduledAt: string;
 };
 
+export type MeetupFinalizedV2 = EventMetadata<'MeetupFinalized.v2'> & {
+  meetupId: string;
+  placeSelectionMode: 'DIRECT';
+  provider: 'GOOGLE_PLACES';
+  providerPlaceId: string;
+  scheduledAt: string;
+};
+
 export type MeetupInviteLinkAcceptedV1 =
   EventMetadata<'MeetupInviteLinkAccepted.v1'> & {
     meetupId: string;
@@ -114,6 +124,15 @@ export type NearbyFriendDetectedV1 =
     friendId: string;
   };
 
+export type MomentCommentCreatedV1 =
+  EventMetadata<'MomentCommentCreated.v1'> & {
+    postId: string;
+    commentId: string;
+    authorUserId: string;
+    recipientUserId: string;
+    parentCommentId?: string;
+  };
+
 export type IntegrationEvent =
   | MeetupCreatedV1
   | MeetupLifecycleV1
@@ -124,10 +143,12 @@ export type IntegrationEvent =
   | RecommendationReadyV1
   | VoteUpdatedV1
   | MeetupFinalizedV1
+  | MeetupFinalizedV2
   | MeetupInviteLinkAcceptedV1
   | MeetupChatMessageCreatedV1
   | DirectChatMessageCreatedV1
-  | NearbyFriendDetectedV1;
+  | NearbyFriendDetectedV1
+  | MomentCommentCreatedV1;
 
 export const EVENT_ERROR_CODES = {
   UNAUTHORIZED: 'UNAUTHORIZED',
@@ -153,6 +174,7 @@ const FORBIDDEN_SENSITIVE_KEYS = new Set([
   'token',
   'downloadurl',
   'textcontent',
+  'content',
   'attachments',
 ]);
 
@@ -215,6 +237,12 @@ export function isIntegrationEvent(value: unknown): value is IntegrationEvent {
         typeof value.voteCount === 'number' &&
         Number.isFinite(value.voteCount)
       );
+    case 'MeetupFinalized.v2':
+      return (
+        value.placeSelectionMode === 'DIRECT' &&
+        value.provider === 'GOOGLE_PLACES' &&
+        hasStrings(value, 'meetupId', 'providerPlaceId', 'scheduledAt')
+      );
     case 'MeetupFinalized.v1':
       return hasStrings(
         value,
@@ -244,6 +272,18 @@ export function isIntegrationEvent(value: unknown): value is IntegrationEvent {
       );
     case 'NearbyFriendDetected.v1':
       return hasStrings(value, 'friendId');
+    case 'MomentCommentCreated.v1':
+      return (
+        hasStrings(
+          value,
+          'postId',
+          'commentId',
+          'authorUserId',
+          'recipientUserId',
+        ) &&
+        (value.parentCommentId === undefined ||
+          typeof value.parentCommentId === 'string')
+      );
   }
 
   return false;

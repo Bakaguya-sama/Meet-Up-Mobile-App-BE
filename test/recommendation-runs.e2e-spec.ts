@@ -1,3 +1,6 @@
+import { PLACE_DIRECTORY } from '../src/bounded-contexts/meetups/application/ports/place-directory.port';
+import { GooglePlaceDirectoryAdapter } from '../src/bounded-contexts/meetups/infrastructure/adapters/google-place-directory.adapter';
+import { MeetupScheduleReader } from '../src/bounded-contexts/meetups/application/public/meetup-schedule-reader';
 import { OpenMeteoWeatherAdapter } from '../src/bounded-contexts/recommendations/infrastructure/adapters/open-meteo-weather.adapter';
 import type { WeatherPolicy } from '../src/bounded-contexts/recommendations/domain/recommendation-run';
 import { StartNewMeetupCollectionUseCase } from '../src/bounded-contexts/meetups/application/use-cases/start-new-meetup-collection.use-case';
@@ -135,6 +138,38 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     | 'budgetShadow'
     | 'parkGain'
     | 'parkDuplicate' = 'success';
+  let beforePlaceVerification: (() => Promise<void>) | undefined;
+  const directPlaceFetch = jest.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    const fields = new Headers(init?.headers).get('X-Goog-FieldMask');
+    if (url.pathname.endsWith(':searchText')) {
+      const { textQuery, pageToken } = JSON.parse(String(init?.body)) as { textQuery: string; pageToken?: string };
+      if (textQuery === 'empty') return Response.json({});
+      if (textQuery === 'error') return new Response(null, { status: 503 });
+      if (textQuery === 'timeout') {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+        });
+      }
+      const places = pageToken ? [{ id: 'test-place-b', displayName: { text: 'Second' } }] : [
+        { id: 'test-place-a', displayName: { text: 'First' }, formattedAddress: 'Address A' },
+        { id: 'test-place-b', displayName: { text: 'Second' } },
+      ];
+      return Response.json({ places, ...(!pageToken && { nextPageToken: 'second-page' }) });
+    }
+    const id = url.pathname.split('/').at(-1);
+    if (id === 'missing-place') return new Response(null, { status: 404 });
+    if (id === 'blocked-place') await beforePlaceVerification?.();
+    if (fields === 'id,businessStatus') return Response.json({ id });
+    return Response.json({
+      id,
+      displayName: { text: 'Place details' },
+      ...(id === 'test-place-a' && { rating: 4.4, userRatingCount: 320 }),
+      regularOpeningHours: { weekdayDescriptions: ['Monday: 8:00 AM ? 9:00 PM'] },
+      googleMapsUri: 'https://www.google.com/maps/search/?api=1&query=place',
+      attributions: [{ provider: 'Test provider' }],
+    });
+  });
   let routeRequestCount = 0;
   const e4Routes: Array<{ travelMode: string; origins: unknown[]; destinations: unknown[] }> = [];
   let radiusFixture: 'near' | 'split' | 'outlier' | 'twoSteps' | 'noRoute' | 'allNoRoute' | 'routesCap' | 'missingRoute' | 'rateLimited' | 'deadline' = 'split';
@@ -471,6 +506,11 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           } : {}),
         }),
       })
+      .overrideProvider(PLACE_DIRECTORY)
+      .useValue(new GooglePlaceDirectoryAdapter('fixture-key', (input, init) => {
+        if (String(input).endsWith('/blocked-place')) return directPlaceFetch(input, { ...init, signal: undefined });
+        return directPlaceFetch(input, init);
+      }, 250))
       .overrideProvider(PLACE_SEARCH)
       .useFactory({
         factory: () =>
@@ -660,6 +700,155 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       active_recommendation_run_id = NULL, preference_round = preference_round + 1 WHERE id = $1`,
       [meetupId],
     );
+  });
+
+  it('searches Google Places and reads place details through authenticated endpoints', async () => {
+    const auth = 'Bearer ' + await token();
+    const search = (body: object) => request(app.getHttpServer()).post('/api/v1/places/search')
+      .set('Authorization', auth).send(body);
+    const details = (id: string) => request(app.getHttpServer()).get('/api/v1/places/' + id)
+      .set('Authorization', auth);
+    directPlaceFetch.mockClear();
+    await request(app.getHttpServer()).post('/api/v1/places/search').send({ query: 'coffee' }).expect(401);
+    await search({ query: '   ' }).expect(400);
+    await search({ query: 'coffee', pageSize: 21 }).expect(400);
+    expect(directPlaceFetch).not.toHaveBeenCalled();
+    const first = await search({ query: ' coffee ', pageSize: 2 }).expect(200);
+    expect(first.body.places.map((place: { placeId: string }) => place.placeId)).toEqual(['test-place-a', 'test-place-b']);
+    expect(first.body.nextPageToken).toBe('second-page');
+    expect(JSON.parse(String(directPlaceFetch.mock.calls[0][1]?.body))).toEqual({ textQuery: 'coffee', pageSize: 2 });
+    const searchMask = new Headers(directPlaceFetch.mock.calls[0][1]?.headers).get('X-Goog-FieldMask');
+    expect(searchMask).toContain('nextPageToken');
+    expect(searchMask).not.toContain('rating');
+    await search({ query: 'coffee', pageSize: 2, pageToken: first.body.nextPageToken }).expect(200)
+      .expect(({ body }) => expect(body.nextPageToken).toBeNull());
+    expect(JSON.parse(String(directPlaceFetch.mock.calls[1][1]?.body)).pageToken).toBe('second-page');
+    await details('test-place-a').expect(200).expect(({ body }) => expect(body).toMatchObject({
+      rating: 4.4, userRatingCount: 320, attributions: [{ provider: 'Test provider' }],
+      regularOpeningHours: { weekdayDescriptions: [expect.any(String)] },
+    }));
+    const detailsMask = new Headers(directPlaceFetch.mock.calls[2][1]?.headers).get('X-Goog-FieldMask');
+    expect(detailsMask).toContain('rating');
+    expect(detailsMask).not.toContain('reviews');
+    await details('test-place-b').expect(200).expect(({ body }) => expect(body.rating).toBeUndefined());
+    await details('missing-place').expect(404);
+    await search({ query: 'empty' }).expect(200, { places: [], nextPageToken: null });
+    await search({ query: 'error' }).expect(503);
+    await search({ query: 'timeout' }).expect(503);
+  });
+
+  it.each(['fixed', 'poll'] as const)('persists and completes a DIRECT meetup with %s time', async (schedule) => {
+    const api = request(app.getHttpServer());
+    const base = '/api/v1/meetups';
+    const host = 'Bearer ' + await token();
+    const member = 'Bearer ' + await token(memberId, memberSessionId);
+    const outsider = 'Bearer ' + await token(outsiderId, outsiderSessionId);
+    const eligibility = jest.spyOn(app.get<InviteeEligibilityPort>(INVITEE_ELIGIBILITY), 'eligibleIds').mockResolvedValue([memberId]);
+    const creator = app.get(CreateMeetupUseCase) as unknown as { timePollCreationEnabled: boolean };
+    const pollFlag = jest.replaceProperty(creator, 'timePollCreationEnabled', false);
+    const place = (placeId: string) => ({ provider: 'GOOGLE_PLACES', placeId });
+    const time = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const title = 'Direct ' + randomUUID();
+    const fixed = time(90);
+    const options = [fixed, time(120)];
+    const payload = {
+      title, placeSelectionMode: 'DIRECT', selectedPlace: place('test-place-a'),
+      invitationDeadlineAt: time(40), inviteeIds: [memberId],
+      ...(schedule === 'fixed' ? { scheduledAt: fixed } : { timePoll: { options, deadlineAt: time(20) } }),
+    };
+    let id: string | undefined;
+    try {
+      if (schedule === 'poll') {
+        await api.post(base).set('Authorization', host).send({
+          title, invitationDeadlineAt: time(40), inviteeIds: [memberId],
+          timePoll: { options }, preferenceDeadlineAt: time(20), placeType: 'cafe', searchRadiusM: 1000,
+        }).expect(409).expect(({ body }) => expect(body.code).toBe('MEETUP_TIME_POLL_UNAVAILABLE'));
+      }
+      const beforeEvents = await db.query('SELECT count(*)::int AS count FROM outbox_events');
+      await api.post(base).set('Authorization', host).send({ ...payload, selectedPlace: place('missing-place') }).expect(404);
+      expect(await db.query('SELECT id FROM meetup_sessions WHERE title = $1', [title])).toEqual([]);
+      expect(await db.query('SELECT count(*)::int AS count FROM outbox_events')).toEqual(beforeEvents);
+      const created = await api.post(base).set('Authorization', host).send(payload).expect(201);
+      id = created.body.id;
+      const path = base + '/' + id;
+      expect(created.body).toMatchObject({ placeSelectionMode: 'DIRECT', selectedPlace: place('test-place-a'),
+        status: 'inviting', placeType: null, searchRadiusM: null, chosenRunId: null, chosenRecommendationPlaceId: null });
+      await api.get(path).set('Authorization', outsider).expect(404);
+      await api.post(path + '/invitations/accept').set('Authorization', member).expect(200);
+      await api.get(path).set('Authorization', member).expect(200)
+        .expect(({ body }) => expect(body.selectedPlace).toEqual(place('test-place-a')));
+      await api.patch(path + '/selected-place').set('Authorization', member).send(place('test-place-b')).expect(403);
+      await api.patch(path + '/selected-place').set('Authorization', host).send(place('test-place-b')).expect(200);
+      await api.post(path + '/finalize').set('Authorization', member).expect(403);
+      await api.get(path + '/preferences').set('Authorization', member).expect(409);
+      await api.post(path + '/preferences/suggest').set('Authorization', member).send({ message: 'cafe' }).expect(409);
+      await api.put(path + '/preferences').set('Authorization', member).send({ preferences: [] }).expect(409);
+      const unusedRun = path + '/recommendation-runs/' + randomUUID();
+      await api.put(unusedRun + '/vote').set('Authorization', member)
+        .send({ recommendationPlaceId: randomUUID() }).expect(409);
+      await api.post(unusedRun + '/finalize').set('Authorization', host).expect(409);
+      await api.post(path + '/recommendation-runs').set('Authorization', host)
+        .set('Idempotency-Key', randomUUID()).send(body()).expect(409)
+        .expect(({ body }) => expect(body.code).toBe('MEETUP_PLACE_SELECTION_MODE_MISMATCH'));
+      if (schedule === 'poll') {
+        const optionId = created.body.timePoll.options[0].id;
+        await api.post(path + '/finalize').set('Authorization', host).expect(409)
+          .expect(({ body }) => expect(body.code).toBe('MEETUP_SCHEDULE_REQUIRED'));
+        await api.put(path + '/time-poll/votes/me').set('Authorization', member).send({ optionIds: [optionId] }).expect(200);
+        await db.query("UPDATE meetup_time_polls SET deadline_at = NOW() WHERE meetup_id = $1", [id]);
+        await api.post(path + '/time-poll/finalize').set('Authorization', host).send({ optionId }).expect(200)
+          .expect(({ body }) => expect(body).toMatchObject({ status: 'inviting', scheduledAt: fixed, selectedPlace: place('test-place-b') }));
+      }
+      let verifyStarted!: () => void;
+      let releaseVerification!: () => void;
+      const started = new Promise<void>((resolveStarted) => { verifyStarted = resolveStarted; });
+      const release = new Promise<void>((resolveRelease) => { releaseVerification = resolveRelease; });
+      beforePlaceVerification = () => { verifyStarted(); return release; };
+      const pendingChange = api.patch(path + '/selected-place').set('Authorization', host).send(place('blocked-place')).then((response) => response);
+      try {
+        await started;
+        await api.post(path + '/finalize').set('Authorization', host).expect(200)
+          .expect(({ body }) => expect(body).toMatchObject({ status: 'selected', selectedPlace: place('test-place-b') }));
+      } finally {
+        releaseVerification();
+      }
+      expect((await pendingChange).status).toBe(409);
+      await api.post(path + '/finalize').set('Authorization', host).expect(200);
+      const events = await db.query(
+        "SELECT event_name, destination, payload FROM outbox_events WHERE payload->>'meetupId' = $1 AND event_name IN ('MeetupFinalized.v2', 'MeetupReminderDue.v1') ORDER BY event_name, destination", [id],
+      );
+      expect(events).toMatchObject([
+        { event_name: 'MeetupFinalized.v2', destination: 'push', payload: { providerPlaceId: 'test-place-b' } },
+        { event_name: 'MeetupFinalized.v2', destination: 'realtime', payload: { providerPlaceId: 'test-place-b' } },
+        { event_name: 'MeetupReminderDue.v1', destination: 'push' },
+      ]);
+      expect(await app.get(MeetupScheduleReader).reminderRecipients(events[2].payload, new Date())).toEqual({ recipients: expect.arrayContaining([actorId, memberId]) });
+      await api.post(path + '/finish').set('Authorization', host).expect(409);
+      await db.query(
+        "UPDATE meetup_sessions SET scheduled_at = NOW() - interval '1 minute', invitation_deadline_at = NOW() - interval '2 minutes' WHERE id = $1", [id],
+      );
+      await api.post(path + '/finish').set('Authorization', host).expect(200);
+      const calls = directPlaceFetch.mock.calls.length;
+      for (const [authorization, total] of [[member, 1], [outsider, 0]] as const) {
+        await api.get(base + '/history').query({ q: title, limit: 1 }).set('Authorization', authorization).expect(200)
+          .expect(({ body }) => {
+            expect(body.total).toBe(total);
+            if (total) expect(body.items[0]).toMatchObject({ meetupId: id, placeSelectionMode: 'DIRECT', selectedPlace: place('test-place-b') });
+          });
+      }
+      expect(directPlaceFetch).toHaveBeenCalledTimes(calls);
+      expect(await db.query('SELECT count(*)::int AS count FROM recommendation_runs WHERE meetup_id = $1', [id])).toEqual([{ count: 0 }]);
+    } finally {
+      beforePlaceVerification = undefined;
+      pollFlag.restore();
+      eligibility.mockRestore();
+      if (id) {
+        await db.query('DELETE FROM chat_conversation_members WHERE conversation_id IN (SELECT id FROM chat_conversations WHERE meetup_id = $1)', [id]);
+        await db.query('DELETE FROM chat_conversations WHERE meetup_id = $1', [id]);
+        await db.query('DELETE FROM meetup_sessions WHERE id = $1', [id]);
+        await db.query("DELETE FROM outbox_events WHERE payload->>'meetupId' = $1", [id]);
+      }
+    }
   });
 
   it('publishes the final scheduling routes and scopes in OpenAPI', () => {
@@ -1479,7 +1668,8 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
         pairsInScope: 6, pairsEvaluable: 4, possiblyOver: 3, topKNew: 1,
         baseline: { withoutUsableRange: 0 }, shadow: { withoutUsableRange: 1 },
       });
-      expect(evaluated.body.results).toEqual(baseline.body.results);
+      const withoutRunPlaceId = ({ recommendationPlaceId: _id, ...result }: { recommendationPlaceId: string }) => result;
+      expect(evaluated.body.results.map(withoutRunPlaceId)).toEqual(baseline.body.results.map(withoutRunPlaceId));
       expect(JSON.stringify(evaluated.body)).not.toMatch(/budgetVnd|priceRange|budgetShadow|lowerNanos/);
       const snapshots = await db.query(
         'SELECT to_jsonb(c) AS candidate FROM recommendation_candidates c WHERE c.run_id = $1',
@@ -1506,7 +1696,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       await replay(evaluated.body.id);
       expect([placeFieldMasks.length, routeRequestCount]).toEqual(calls);
       const group = await start(randomUUID(), { categoryMode: 'group_preferences', topK: 1, filters: { openingFilter: 'ANY', radiusMeters: 1000 } });
-      expect(group.body.results).toEqual(baseline.body.results);
+      expect(group.body.results.map(withoutRunPlaceId)).toEqual(baseline.body.results.map(withoutRunPlaceId));
       // Group mode gives remaining logical calls to food variants before more pages.
       expect(obs.mock.calls.at(-1)?.[0].budgetShadow).toMatchObject({ validMembersWithBudget: 1, pairsEvaluable: 1 });
       if (process.env.RECOMMENDATION_E1_REPORT === '1') {
@@ -1602,7 +1792,9 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
           .set('Authorization', actor).expect(200).expect(({ body }) => expect(body.replayConsistent).toBe(true));
         const detail = await request(app.getHttpServer()).get(base + '/recommendation-runs/' + run.body.id)
           .set('Authorization', actor).expect(200);
-        expect(detail.body.results).toEqual(run.body.results);
+        expect(detail.body.results).toEqual(run.body.results.map((result: { recommendationPlaceId: string }) =>
+          result.recommendationPlaceId === park.id ? { ...result, voteCount: 1 } : result,
+        ));
         expect(JSON.stringify(detail.body)).not.toMatch(/budgetVnd|priceRange|budgetShadow|lowerNanos/);
         expect([placeFieldMasks.length, routeRequestCount]).toEqual(calls);
         if (baselineDist) process.stdout.write('E2_ROLLBACK_REHEARSAL get, vote, rank and replay passed\n');

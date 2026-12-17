@@ -1,4 +1,5 @@
 import { type MeetupTravelMode } from '../../domain/value-objects/travel-mode';
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import type { PreferenceTagInput } from '../dto/meetup-request.dto';
 import type { MeetupMemberPreferenceResponseDto } from '../dto/meetup-response.dto';
@@ -64,6 +65,8 @@ export class SetMeetupMemberPreferenceUseCase {
     let replayed = false;
     try {
       await this.store.updateLocked(meetupId, async (meetup, confirmations) => {
+        meetup.assertVisible(actorId);
+        assertRecommendationMode(meetup.snapshot().placeSelectionMode);
         meetup.assertVisible(actorId);
         if (aiSuggestionId) {
           const receipt = await confirmations.findLatest(

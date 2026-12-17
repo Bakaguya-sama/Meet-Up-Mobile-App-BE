@@ -174,11 +174,7 @@ export interface LocationPermissionResponse {
 // ---------------------------------------------------------------------------
 
 export type FriendshipStatus =
-  | 'pending'
-  | 'accepted'
-  | 'rejected'
-  | 'unfriended'
-  | 'blocked';
+  'pending' | 'accepted' | 'rejected' | 'unfriended' | 'blocked';
 
 export interface FriendshipResponse {
   id: UUID;
@@ -276,13 +272,45 @@ export type MeetupStatus =
 export type ParticipantStatus =
   'invited' | 'accepted' | 'declined' | 'left' | 'removed';
 
+export type MeetupPlaceSelectionMode = 'RECOMMENDATION' | 'DIRECT';
+
+export interface DirectMeetupPlace {
+  provider: 'GOOGLE_PLACES';
+  placeId: string;
+}
+
+export type ChangeMeetupSelectedPlaceRequest = DirectMeetupPlace;
+
+export interface SearchPlacesRequest {
+  query: string;
+  pageSize?: number;
+  pageToken?: string;
+}
+
+export interface PlaceSearchResult {
+  placeId: string;
+  displayName: string;
+  formattedAddress?: string;
+  location?: { latitude: number; longitude: number };
+  googleMapsUri?: string;
+  attributions?: Array<{ provider?: string; providerUri?: string }>;
+}
+
+export interface SearchPlacesResponse {
+  places: PlaceSearchResult[];
+  nextPageToken: string | null;
+}
+
+export interface PlaceDetailsResponse extends PlaceSearchResult {
+  rating?: number;
+  userRatingCount?: number;
+  regularOpeningHours?: { weekdayDescriptions: string[] };
+}
+
 interface CreateMeetupBase {
   title: string;
   description?: string | null;
   invitationDeadlineAt: ISODateTime;
-  voteDeadlineAt?: ISODateTime | null;
-  searchRadiusM: number;
-  placeType: string;
   inviteeIds: UUID[];
 }
 
@@ -290,8 +318,13 @@ interface CreateMeetupBase {
  * API 33 (POST /api/v1/meetups). Send a fixed time or a poll, and omit the unused field.
  * The new FE sets a response deadline in both flows; legacy fixed-time requests may omit it.
  */
-export type CreateMeetupRequest = CreateMeetupBase &
-  (
+type CreateRecommendationMeetupRequest = CreateMeetupBase & {
+  placeSelectionMode?: 'RECOMMENDATION';
+  selectedPlace?: never;
+  voteDeadlineAt?: ISODateTime | null;
+  searchRadiusM: number;
+  placeType: string;
+} & (
     | {
         scheduledAt: ISODateTime;
         preferenceDeadlineAt?: ISODateTime;
@@ -305,6 +338,24 @@ export type CreateMeetupRequest = CreateMeetupBase &
         preferenceDeadlineAt: ISODateTime;
       }
   );
+
+export type CreateDirectMeetupRequest = CreateMeetupBase & {
+  placeSelectionMode: 'DIRECT';
+  selectedPlace: DirectMeetupPlace;
+  preferenceDeadlineAt?: never;
+  voteDeadlineAt?: never;
+  searchRadiusM?: never;
+  placeType?: never;
+} & (
+    | { scheduledAt: ISODateTime; timePoll?: never }
+    | {
+        scheduledAt?: never;
+        timePoll: { options: ISODateTime[]; deadlineAt: ISODateTime };
+      }
+  );
+
+export type CreateMeetupRequest =
+  CreateRecommendationMeetupRequest | CreateDirectMeetupRequest;
 
 export interface UpdateMeetupRequest {
   title?: string;
@@ -368,8 +419,10 @@ export interface MeetupSummaryResponse extends PreferenceCollectionState {
   preferenceDeadlinePassed?: boolean;
   invitationDeadlineAt: ISODateTime;
   voteDeadlineAt: ISODateTime | null;
-  searchRadiusM: number;
-  placeType: string;
+  searchRadiusM: number | null;
+  placeType: string | null;
+  placeSelectionMode: MeetupPlaceSelectionMode;
+  selectedPlace: { provider: string; placeId: string; name?: string } | null;
   status: MeetupStatus;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
@@ -466,6 +519,7 @@ export interface MeetupDetailResponse extends MeetupSummaryResponse {
 export type MeetupListResponse = OffsetPage<MeetupSummaryResponse>;
 
 export interface SelectedPlaceHistoryResponse {
+  placeId: string;
   recommendationPlaceId: UUID;
   canonicalCandidateKey: string;
   provider: string;
@@ -479,7 +533,9 @@ export interface MeetupHistoryItemResponse {
   description: string | null;
   scheduledAt: ISODateTime;
   finishedAt: ISODateTime;
-  selectedPlace: SelectedPlaceHistoryResponse;
+  placeType: string | null;
+  selectedPlace: SelectedPlaceHistoryResponse | DirectMeetupPlace;
+  placeSelectionMode: MeetupPlaceSelectionMode;
 }
 
 export type MeetupHistoryListResponse = OffsetPage<MeetupHistoryItemResponse>;
@@ -887,6 +943,7 @@ export interface FavoritePlaceResponse {
 // ---------------------------------------------------------------------------
 
 export type MomentAudience = 'members' | 'friends';
+export type MomentPostStatus = 'published' | 'hidden';
 export type MomentAttachmentKind = 'photo' | 'video';
 
 export interface MomentCapabilitiesResponse {
@@ -930,6 +987,7 @@ export interface MomentPostResponse {
   author: MomentAuthorResponse | null;
   content: string | null;
   audience: MomentAudience;
+  status: MomentPostStatus;
   createdAt: ISODateTime;
   likeCount: number;
   commentCount: number;
@@ -947,16 +1005,56 @@ export interface CreateMomentCommentRequest {
 }
 
 export interface MomentCommentResponse {
+  isDeleted: false;
   id: UUID;
   postId: UUID;
   authorId: UUID;
   content: string;
   createdAt: ISODateTime;
+  parentCommentId: UUID | null;
+  likeCount: number;
+  likedByMe: boolean;
   author: MomentAuthorResponse | null;
 }
 
+export interface DeletedMomentCommentResponse {
+  id: UUID;
+  postId: UUID;
+  createdAt: ISODateTime;
+  parentCommentId: null;
+  isDeleted: true;
+  authorId: null;
+  author: null;
+  content: null;
+  likeCount: 0;
+  likedByMe: false;
+}
+
+export interface UpdateMomentContentRequest {
+  content: string;
+}
+
+export interface ChangeMomentStatusRequest {
+  status: MomentPostStatus;
+}
+
+export interface MomentCommentLikeResponse {
+  commentId: UUID;
+  likeCount: number;
+  likedByMe: boolean;
+}
+
+export interface MomentCommentNotificationData {
+  type: 'moment.comment' | 'moment.comment_reply';
+  postId: UUID;
+  commentId: UUID;
+  notificationId: UUID;
+}
+
 export interface MomentCommentPageResponse {
-  items: MomentCommentResponse[];
+  items: Array<MomentCommentResponse | DeletedMomentCommentResponse>;
+  /** Deleted parents of replies on this page, when their parent is outside items. Merge by id. */
+  parentPlaceholders: DeletedMomentCommentResponse[];
   nextCursor: string | null;
 }
 
@@ -1021,11 +1119,29 @@ export interface DirectChatMessageResponse {
 
 /** FCM data for schedule and chat in §9.5. Fetch current HTTP state on open. */
 export type SchedulingAndChatPushData =
-  | { type: 'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder'; meetupId: UUID; notificationId: UUID }
+  | {
+      type:
+        'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder';
+      meetupId: UUID;
+      notificationId: UUID;
+    }
   | { type: 'meetup.cancelled'; meetupId: UUID }
-  | { type: 'meetup.finalized'; meetupId: UUID; placeId: UUID }
-  | { type: 'chat.meetup_message'; meetupId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID }
-  | { type: 'chat.direct_message'; peerId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID };
+  | { type: 'meetup.finalized'; meetupId: UUID; placeId?: UUID }
+  | {
+      type: 'chat.meetup_message';
+      meetupId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    }
+  | {
+      type: 'chat.direct_message';
+      peerId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    }
+  | MomentCommentNotificationData;
 // ---------------------------------------------------------------------------
 
 export interface RegisterDeviceTokenRequest {
@@ -1125,9 +1241,11 @@ export type IntegrationEventName =
   | 'RecommendationReady.v1'
   | 'VoteUpdated.v1'
   | 'MeetupFinalized.v1'
+  | 'MeetupFinalized.v2'
   | 'MeetupInviteLinkAccepted.v1'
   | 'MeetupChatMessageCreated.v1'
-  | 'DirectChatMessageCreated.v1';
+  | 'DirectChatMessageCreated.v1'
+  | 'MomentCommentCreated.v1';
 
 export interface EventMetadata<T extends IntegrationEventName> {
   eventId: UUID;
@@ -1147,7 +1265,9 @@ export interface MeetupLifecycleV1 extends EventMetadata<
 > {
   meetupId: UUID;
 }
-export interface MeetupScheduleEventV1 extends EventMetadata<'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1'> {
+export interface MeetupScheduleEventV1 extends EventMetadata<
+  'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1'
+> {
   meetupId: UUID;
   scheduledAt: ISODateTime;
   scheduleRevision: number;
@@ -1178,6 +1298,14 @@ export interface VoteUpdatedV1 extends EventMetadata<'VoteUpdated.v1'> {
   placeId: UUID;
   voteCount: number;
 }
+export interface MeetupFinalizedV2 extends EventMetadata<'MeetupFinalized.v2'> {
+  meetupId: UUID;
+  placeSelectionMode: 'DIRECT';
+  provider: 'GOOGLE_PLACES';
+  providerPlaceId: string;
+  scheduledAt: ISODateTime;
+}
+
 export interface MeetupFinalizedV1 extends EventMetadata<'MeetupFinalized.v1'> {
   meetupId: UUID;
   runId: UUID;
@@ -1202,6 +1330,13 @@ export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMes
   senderUserId: UUID;
   recipientUserId: UUID;
 }
+export interface MomentCommentCreatedV1 extends EventMetadata<'MomentCommentCreated.v1'> {
+  postId: UUID;
+  commentId: UUID;
+  authorUserId: UUID;
+  recipientUserId: UUID;
+  parentCommentId?: UUID;
+}
 
 export type IntegrationEvent =
   | MeetupCreatedV1
@@ -1213,6 +1348,8 @@ export type IntegrationEvent =
   | RecommendationReadyV1
   | VoteUpdatedV1
   | MeetupFinalizedV1
+  | MeetupFinalizedV2
   | MeetupInviteLinkAcceptedV1
   | MeetupChatMessageCreatedV1
-  | DirectChatMessageCreatedV1;
+  | DirectChatMessageCreatedV1
+  | MomentCommentCreatedV1;

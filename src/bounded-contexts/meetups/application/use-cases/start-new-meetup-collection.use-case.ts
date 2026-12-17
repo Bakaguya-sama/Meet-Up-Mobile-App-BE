@@ -1,3 +1,4 @@
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { createHash, randomUUID } from 'node:crypto';
 import type { RecommendationVotingReader } from '../../../recommendations/application/public/recommendation-voting-reader';
 import { MeetupError } from '../../domain/errors/meetup.error';
@@ -43,6 +44,7 @@ export class StartNewMeetupCollectionUseCase {
       meetupId,
       async (meetup, context) => {
         meetup.assertOrganizer(actorId);
+        assertRecommendationMode(meetup.snapshot().placeSelectionMode);
         const previous = await context.findCollectionStart(requestId);
         if (previous) {
           if (previous.requestHash !== requestHash) {

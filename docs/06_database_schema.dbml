@@ -1,8 +1,8 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
-  // Includes section 9.1 time polls and nullable meetup time. Schedule revision,
-  // reminders and Moments remain in docs/13_implementation_plan.md, section 9.
+  // Includes section 9.1 time polls and nullable meetup time, schedule revisions,
+  // reminders, and the Moments tables described in the backend contract.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'
@@ -50,6 +50,22 @@
     reviewing
     resolved
     dismissed
+  }
+
+  Enum moment_audience {
+    members
+    friends
+  }
+
+  Enum moment_post_status {
+    uploading
+    ready
+    deleted
+  }
+
+  Enum moment_attachment_kind {
+    photo
+    video
   }
 
   Table user_accounts {
@@ -176,7 +192,10 @@
     preference_closed_at timestamptz [note: 'Explicit early closure of the current preference round. Cleared on reopen.']
     invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
     vote_deadline_at timestamptz
-    search_radius_m integer [not null]
+    search_radius_m integer [note: 'Required for RECOMMENDATION; null for DIRECT.']
+    place_type varchar(100) [note: 'Recommendation category; null for DIRECT.']
+    place_selection_mode varchar(20) [not null, default: 'RECOMMENDATION', note: 'RECOMMENDATION or DIRECT, fixed at creation.']
+    direct_place jsonb [note: 'DIRECT only. Stores provider GOOGLE_PLACES and placeId. No Google presentation fields.']
     status meetup_status [not null, default: 'draft']
     preference_collection_status varchar(10) [not null, default: 'COLLECTING', note: 'LOCKED iff active recommendation run ID is set.']
     preference_round integer [not null, default: 1]
@@ -594,6 +613,129 @@
     Note: 'Private Cloudinary metadata only. Never store file bytes, public URLs, short-lived signed URLs or antivirus/quarantine state. Storage keys are deterministic per conversation/clientMessageId/file index/content fingerprint.'
   }
 
+  // Moments migrations: CreateMoments1792450000000,
+  // ExtendMomentsInteractions1792460000000, AddMomentPublicationStatus1792470000000.
+  // PostgreSQL partial predicates and descending index keys are documented in
+  // index notes. PostgreSQL migrations define the physical indexes and use
+  // non-deferrable foreign keys for Moments.
+  Table moment_posts {
+    id uuid [pk]
+    meetup_id uuid [not null]
+    author_id uuid [not null]
+    client_request_id uuid [not null]
+    request_hash varchar(64) [not null]
+    content varchar(2000)
+    audience moment_audience [not null, default: 'members']
+    status moment_post_status [not null, default: 'uploading']
+    publication_status varchar(16) [not null, default: 'published', note: 'Visibility state is separate from audience and upload status. Existing rows default to published.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null]
+    deleted_at timestamptz
+
+    Indexes {
+      (author_id, client_request_id) [unique, name: 'uq_moment_author_request']
+      (meetup_id, created_at, id) [name: 'idx_moment_meetup_feed', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+      (author_id, created_at, id) [name: 'idx_moment_author_feed', note: 'Partial index WHERE status = ready AND audience = friends; order uses created_at DESC, id DESC.']
+      (publication_status, created_at, id) [name: 'idx_moment_publication_status', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+    }
+
+    checks {
+      `publication_status IN ('published', 'hidden')` [name: 'moment_posts_publication_status_check']
+    }
+
+    Note: 'Post deletion is soft via status/deleted_at. A hidden post remains in the album of its author while they are an accepted meetup member. Other viewers only see published posts.'
+  }
+
+  Table moment_attachments {
+    id uuid [pk]
+    post_id uuid [not null]
+    position integer [not null]
+    kind moment_attachment_kind [not null]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null]
+    format varchar(32) [not null]
+    mime_type varchar(100) [not null]
+    byte_size integer [not null]
+    duration_seconds numeric(9,3)
+    thumbnail_url text
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, position) [unique, name: 'uq_moment_attachment_position']
+    }
+
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_attachments_resource_type_check']
+      `byte_size > 0` [name: 'moment_attachments_byte_size_check']
+    }
+
+    Note: 'Stores private media metadata only. Storage keys and provider URLs are never returned to clients.'
+  }
+
+  Table moment_reactions {
+    post_id uuid [not null]
+    user_id uuid [not null]
+    reaction varchar(16) [not null, default: 'like']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, user_id) [pk]
+    }
+
+    checks {
+      `reaction = 'like'` [name: 'moment_reactions_reaction_check']
+    }
+  }
+
+  Table moment_comments {
+    id uuid [pk]
+    post_id uuid [not null]
+    author_id uuid [not null]
+    content varchar(1000) [not null, note: 'Soft deletion clears this to an empty string. The API returns null for a deleted parent placeholder.']
+    parent_comment_id uuid [note: 'Null for root comments. The application permits replies to active roots in the same post. Soft deletion preserves this link.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null, default: `now()`]
+    deleted_at timestamptz
+
+    Indexes {
+      (post_id, created_at, id) [name: 'idx_moment_comments_page', note: 'Partial index WHERE deleted_at IS NULL.']
+      (parent_comment_id, created_at, id) [name: 'idx_moment_comment_replies', note: 'Partial index WHERE deleted_at IS NULL.']
+    }
+
+    Note: 'A soft-deleted root remains a placeholder while it has an active reply. Active replies retain parent_comment_id. Only active comments and replies count toward commentCount. The self-FK sets parent_comment_id to null on a physical delete.'
+  }
+
+  Table moment_comment_reactions {
+    comment_id uuid [not null]
+    user_id uuid [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (comment_id, user_id) [pk]
+    }
+  }
+
+  Table moment_media_cleanup {
+    id bigserial [pk]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null]
+    format varchar(32) [not null]
+    attempts integer [not null, default: 0]
+    next_attempt_at timestamptz [not null, default: `now()`]
+    last_error varchar(500)
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (storage_key, resource_type) [unique, name: 'uq_moment_cleanup_asset']
+    }
+
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_media_cleanup_resource_type_check']
+    }
+
+    Note: 'Durable retry queue for deleting private media after failed uploads or post/attachment deletion.'
+  }
+
   Table device_tokens {
     id uuid [pk]
     user_account_id uuid [not null]
@@ -643,7 +785,7 @@
       (status, created_at)
     }
 
-    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision.'
+    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision. MomentCommentCreated.v1 uses this existing table for realtime and push notifications; no separate Moment notification table is added.'
   }
 
   Table notification_deliveries {
@@ -738,8 +880,6 @@
 
   Ref: user_accounts.id < oauth_identities.user_account_id
   Ref: user_accounts.id < user_sessions.user_account_id
-  Ref: user_accounts.id < favorite_places.user_id
-  Ref: user_accounts.id < audit_logs.actor_id
   Ref: user_sessions.id < user_sessions.parent_session_id
   Ref: user_sessions.id < user_sessions.replaced_by_session_id
   Ref: user_accounts.id < friendships.user_a_id
@@ -781,8 +921,7 @@
     Ref: recommendation_feedback_events.(run_id, from_canonical_candidate_key) > recommendation_candidates.(run_id, canonical_candidate_key)
     Ref: recommendation_runs.id < recommendation_run_holds.run_id [delete: cascade]
   Ref: votes.(meetup_id, meetup_participant_id) > meetup_participants.(meetup_id, id)
-  Ref: user_accounts.id < favorite_places.user_id
-  Ref: place_snapshots.id < favorite_places.place_snapshot_id
+  Ref: user_accounts.id < favorite_places.user_id [delete: cascade]
   Ref: meetup_sessions.id < chat_conversations.meetup_id
   Ref: user_accounts.id < chat_conversations.direct_user_a_id
   Ref: user_accounts.id < chat_conversations.direct_user_b_id
@@ -793,12 +932,22 @@
   Ref: user_accounts.id < chat_messages.sender_user_id
   Ref: chat_messages.id < chat_message_attachments.message_id
   Ref: chat_messages.id < chat_conversations.last_message_id
+  Ref: meetup_sessions.id < moment_posts.meetup_id [delete: cascade]
+  Ref: user_accounts.id < moment_posts.author_id
+  Ref: moment_posts.id < moment_attachments.post_id [delete: cascade]
+  Ref: moment_posts.id < moment_reactions.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_reactions.user_id
+  Ref: moment_posts.id < moment_comments.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_comments.author_id
+  Ref: moment_comments.id < moment_comments.parent_comment_id [delete: set null]
+  Ref: moment_comments.id < moment_comment_reactions.comment_id [delete: cascade]
+  Ref: user_accounts.id < moment_comment_reactions.user_id
   Ref: user_accounts.id < device_tokens.user_account_id
   Ref: user_accounts.id < notification_campaigns.created_by_user_id
   Ref: user_accounts.id < user_reports.reporter_id
   Ref: user_accounts.id < user_reports.reported_user_id
   Ref: user_accounts.id < user_reports.handled_by_id
-  Ref: user_accounts.id < audit_logs.actor_id
+  Ref: user_accounts.id < audit_logs.actor_id [delete: restrict]
 
   // Redis keys. They are deliberately not relational tables and have TTL.
   // location:{userId} -> latitude, longitude, accuracy, updatedAt; TTL 5 minutes

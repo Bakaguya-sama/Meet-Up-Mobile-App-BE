@@ -1,30 +1,20 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-  ServiceUnavailableException,
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-  Inject,
-  Logger,
-} from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
+import type { MomentCommentCreatedV1 } from '../../../shared-kernel/application/integration-event.contract';
 import { extname } from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
 import { FriendshipReader } from '../../friends/application/public/friendship-reader';
 import { UserDirectory } from '../../auth/application/public/user-directory';
 import { MeetupMembershipReader } from '../../meetups/application/public/meetup-membership-reader';
+import { MomentError, momentError } from '../domain/errors/moment.error';
+import type { MomentsConfigPort } from './ports/moments-config.port';
+import type {
+  MomentMediaStoragePort,
+  MomentResourceType,
+  MomentStoredFile,
+} from './ports/moment-media-storage.port';
 import {
-  FILE_STORAGE,
-  type FileResourceType,
-  type FileStoragePort,
-  type StoredFile,
-} from '../../../infrastructure/files/file-storage.port';
-import {
-  MOMENTS_PERSISTENCE,
+  type MomentCommentRow,
+  type MomentPostAccess,
   type MomentsPersistencePort,
   type MomentsQueryPort,
 } from './ports/moments-persistence.port';
@@ -60,37 +50,15 @@ export interface MomentUpload {
   size: number;
 }
 
-@Injectable()
-export class MomentsService
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
-  private readonly logger = new Logger(MomentsService.name);
-  private cleanupTimer?: NodeJS.Timeout;
-
+export class MomentsService {
   constructor(
-    @Inject(MOMENTS_PERSISTENCE) private readonly db: MomentsPersistencePort,
-    private readonly config: ConfigService,
-    @Inject(FILE_STORAGE) private readonly storage: FileStoragePort,
+    private readonly db: MomentsPersistencePort,
+    private readonly config: MomentsConfigPort,
+    private readonly storage: MomentMediaStoragePort,
     private readonly memberships: MeetupMembershipReader,
     private readonly friendships: FriendshipReader,
     private readonly users: UserDirectory,
   ) {}
-
-  onApplicationBootstrap(): void {
-    this.cleanupTimer = setInterval(() => {
-      void this.retryCleanup().catch(() =>
-        this.logger.warn('Moment media cleanup retry failed'),
-      );
-    }, 30_000);
-    this.cleanupTimer.unref();
-    void this.retryCleanup().catch(() =>
-      this.logger.warn('Moment media cleanup retry failed'),
-    );
-  }
-
-  onApplicationShutdown(): void {
-    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
-  }
 
   capabilities() {
     return {
@@ -101,7 +69,7 @@ export class MomentsService
       maxVideoDurationSeconds: MAX_VIDEO_SECONDS,
       // Keep the capability endpoint and create path fail-closed when a
       // deployment has not loaded the feature flag.
-      videoEnabled: this.config.get<boolean>('moments.videoEnabled') ?? false,
+      videoEnabled: this.config.videoEnabled(),
       supportedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'],
       supportedVideoTypes: ['video/mp4', 'video/webm'],
       mediaUrlTtlSeconds: URL_TTL_SECONDS,
@@ -122,17 +90,19 @@ export class MomentsService
     const content = input.content?.trim() || null;
     const audience = input.audience ?? 'members';
     if (!content && !input.files.length)
-      throw new BadRequestException('A moment needs text or at least one file');
+      throw momentError.invalidInput(
+        'A moment needs text or at least one file',
+      );
     if (content && content.length > MOMENT_LIMITS.textLength)
-      throw new BadRequestException(
+      throw momentError.invalidInput(
         'Moment text cannot exceed 2000 characters',
       );
     if (!['members', 'friends'].includes(audience))
-      throw new BadRequestException('Invalid moment audience');
+      throw momentError.invalidInput('Invalid moment audience');
     if (
       !(await this.memberships.areAcceptedInMomentMeetup(meetupId, [actorId]))
     )
-      throw new ForbiddenException('Only current accepted members can post');
+      throw momentError.forbidden('Only current accepted members can post');
     const validated = await this.validateFiles(input.files);
     const requestHash = createHash('sha256')
       .update(
@@ -150,11 +120,11 @@ export class MomentsService
     )) as { id: string; request_hash: string; status: string }[];
     if (existing[0]) {
       if (existing[0].request_hash !== requestHash)
-        throw new ConflictException(
+        throw momentError.conflict(
           'clientRequestId was already used for different content',
         );
       if (existing[0].status !== 'ready')
-        throw new ConflictException(
+        throw momentError.conflict(
           'The original moment request did not complete',
         );
       return this.getPost(actorId, existing[0].id);
@@ -162,24 +132,24 @@ export class MomentsService
     // Rollback disables new video posts, but must not break an idempotent
     // replay of a post that was already committed while video was enabled.
     if (
-      !this.config.get<boolean>('moments.videoEnabled') &&
+      !this.config.videoEnabled() &&
       validated.some((file) => file.kind === 'video')
     )
-      throw new BadRequestException(
+      throw momentError.invalidInput(
         'Video moments are temporarily unavailable',
       );
 
     const uploaded: Array<{
-      file: StoredFile;
+      file: MomentStoredFile;
       item: (typeof validated)[number];
     }> = [];
     // Each retry gets its own object keys so a delayed cleanup from a failed
     // attempt can never delete the successful retry's assets.
     const uploadAttemptId = randomUUID();
-    let postId = randomUUID();
+    const postId = randomUUID();
     try {
       for (const [position, item] of validated.entries()) {
-        let file: StoredFile;
+        let file: MomentStoredFile;
         try {
           file = await this.storage.upload({
             buffer: item.file.buffer,
@@ -188,21 +158,25 @@ export class MomentsService
             key: `moments/${actorId}/${clientRequestId}/${uploadAttemptId}/${position}-${item.fingerprint}`,
           });
         } catch (error) {
-          if (error instanceof ServiceUnavailableException) throw error;
-          throw new ServiceUnavailableException('Moment media upload failed');
+          if (
+            error instanceof MomentError &&
+            error.code === 'MOMENT_MEDIA_UNAVAILABLE'
+          )
+            throw error;
+          throw momentError.mediaUnavailable('Moment media upload failed');
         }
         if (
           item.kind === 'video' &&
           (!file.durationSeconds || file.durationSeconds > MAX_VIDEO_SECONDS)
         ) {
           uploaded.push({ file, item });
-          throw new BadRequestException(
+          throw momentError.invalidInput(
             `Videos must be ${MAX_VIDEO_SECONDS} seconds or shorter`,
           );
         }
         if (item.kind === 'video' && !file.thumbnailUrl) {
           uploaded.push({ file, item });
-          throw new ServiceUnavailableException(
+          throw momentError.mediaUnavailable(
             'Video thumbnail processing failed',
           );
         }
@@ -211,7 +185,7 @@ export class MomentsService
       if (
         !(await this.memberships.areAcceptedInMomentMeetup(meetupId, [actorId]))
       )
-        throw new ForbiddenException(
+        throw momentError.forbidden(
           'Meetup membership changed while the files were uploading',
         );
       await this.db.transaction(async (manager) => {
@@ -284,8 +258,15 @@ export class MomentsService
     const meetup = meetupId.toLowerCase();
     this.validateLimit(limit);
     if (!(await this.memberships.areAcceptedInMomentMeetup(meetup, [actor])))
-      throw new ForbiddenException('Moment album is not available');
-    return this.listPosts(`p.meetup_id=$1`, [meetup], actor, cursor, limit);
+      throw momentError.forbidden('Moment album is not available');
+    return this.listPosts(
+      `p.meetup_id=$1`,
+      [meetup],
+      actor,
+      cursor,
+      limit,
+      true,
+    );
   }
 
   async listFeed(actorId: string, cursor?: string, limit = 20) {
@@ -305,15 +286,16 @@ export class MomentsService
 
   async getPost(actorId: string, postId: string) {
     const rows = (await this.db.query(
-      `SELECT p.id,p.meetup_id,p.author_id,p.content,p.audience,p.created_at,
+      `SELECT p.id,p.meetup_id,p.author_id,p.content,p.audience,p.publication_status,p.created_at,
               (SELECT count(*)::int FROM moment_reactions r WHERE r.post_id=p.id) AS like_count,
               (SELECT count(*)::int FROM moment_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count,
               EXISTS(SELECT 1 FROM moment_reactions r WHERE r.post_id=p.id AND r.user_id=$2) AS liked_by_me
-         FROM moment_posts p WHERE p.id=$1 AND p.status='ready'`,
+         FROM moment_posts p WHERE p.id=$1 AND p.status='ready'
+           AND (p.publication_status='published' OR p.author_id=$2)`,
       [postId.toLowerCase(), actorId.toLowerCase()],
     )) as MomentRow[];
     if (!rows[0] || !(await this.canRead(actorId, rows[0])))
-      throw new NotFoundException('Moment not found');
+      throw momentError.notFound('Moment not found');
     return this.attachmentsFor([rows[0]]).then(([item]) => item);
   }
 
@@ -323,11 +305,27 @@ export class MomentsService
       `SELECT id,author_id,status FROM moment_posts WHERE id=$1`,
       [postId.toLowerCase()],
     )) as { id: string; author_id: string; status: string }[];
-    if (!post[0]) throw new NotFoundException('Moment not found');
+    if (!post[0]) throw momentError.notFound('Moment not found');
     if (post[0].author_id !== actor)
-      throw new ForbiddenException('Only the author can delete this moment');
+      throw momentError.forbidden('Only the author can delete this moment');
     if (post[0].status === 'deleted') return;
-    await this.db.transaction(async (manager) => {
+    const deleted = await this.db.transaction(async (manager) => {
+      const locked = (await manager.query(
+        `SELECT author_id,status FROM moment_posts WHERE id=$1 FOR UPDATE`,
+        [post[0].id],
+      )) as Array<{ author_id: string; status: string }>;
+      if (!locked[0]) throw momentError.notFound('Moment not found');
+      if (locked[0].author_id !== actor)
+        throw momentError.forbidden('Only the author can delete this moment');
+      if (locked[0].status === 'deleted') return false;
+      if (locked[0].status !== 'ready')
+        throw momentError.conflict(
+          'Moment cannot be deleted in its current state',
+        );
+
+      // Locking the post first serializes deletion with attachment edits. Read
+      // attachments after acquiring that lock so cleanup includes any edit
+      // that committed while this delete was waiting.
       const files = (await manager.query(
         `SELECT storage_key,resource_type,format FROM moment_attachments WHERE post_id=$1`,
         [post[0].id],
@@ -337,21 +335,284 @@ export class MomentsService
         `UPDATE moment_posts SET status='deleted',deleted_at=now(),updated_at=now() WHERE id=$1`,
         [post[0].id],
       );
+      return true;
+    });
+    if (deleted) await this.retryCleanup();
+  }
+
+  async updateContent(actorId: string, postId: string, content: string) {
+    const actor = actorId.toLowerCase();
+    const post = await this.readablePost(actor, postId, true);
+    if (post.author_id !== actor)
+      throw momentError.forbidden('Only the author can edit this moment');
+    if (
+      !(await this.memberships.areAcceptedInMomentMeetup(post.meetup_id, [
+        actor,
+      ]))
+    )
+      throw momentError.forbidden('Current meetup membership is required');
+    const text = content.trim();
+    if (text.length > MOMENT_LIMITS.textLength)
+      throw momentError.invalidInput(
+        'Moment text cannot exceed 2000 characters',
+      );
+    await this.db.transaction(async (manager) => {
+      const locked = (await manager.query(
+        `SELECT status FROM moment_posts WHERE id=$1 AND author_id=$2 FOR UPDATE`,
+        [post.id, actor],
+      )) as Array<{ status: string }>;
+      if (!locked[0] || locked[0].status !== 'ready')
+        throw momentError.notFound('Moment not found');
+      const attachmentRows = (await manager.query(
+        `SELECT count(*)::int AS count FROM moment_attachments WHERE post_id=$1`,
+        [post.id],
+      )) as Array<{ count: number }>;
+      if (!text && Number(attachmentRows[0]?.count ?? 0) === 0)
+        throw momentError.invalidInput(
+          'A moment needs text or at least one file',
+        );
+      await manager.query(
+        `UPDATE moment_posts SET content=$2,updated_at=now() WHERE id=$1 AND status='ready'`,
+        [post.id, text || null],
+      );
+    });
+    return this.getPost(actor, post.id);
+  }
+
+  async addAttachments(actorId: string, postId: string, files: MomentUpload[]) {
+    const actor = actorId.toLowerCase();
+    const post = await this.readablePost(actor, postId, true);
+    if (post.author_id !== actor)
+      throw momentError.forbidden('Only the author can edit this moment');
+    if (
+      !(await this.memberships.areAcceptedInMomentMeetup(post.meetup_id, [
+        actor,
+      ]))
+    )
+      throw momentError.forbidden('Current meetup membership is required');
+    if (!files.length)
+      throw momentError.invalidInput('At least one file is required');
+    const validated = await this.validateFiles(files);
+    const current = (await this.db.query(
+      `SELECT count(*)::int AS count,coalesce(sum(byte_size),0)::int AS bytes FROM moment_attachments WHERE post_id=$1`,
+      [post.id],
+    )) as Array<{ count: number; bytes: number }>;
+    if (Number(current[0]?.count ?? 0) + validated.length > MAX_FILES)
+      throw momentError.invalidInput(
+        `At most ${MAX_FILES} files are allowed per moment`,
+      );
+    if (
+      Number(current[0]?.bytes ?? 0) +
+        validated.reduce((sum, item) => sum + item.size, 0) >
+      MAX_TOTAL_BYTES
+    )
+      throw momentError.invalidInput(
+        'Moment files exceed the 50 MB total limit',
+      );
+    if (
+      !this.config.videoEnabled() &&
+      validated.some((item) => item.kind === 'video')
+    )
+      throw momentError.invalidInput(
+        'Video moments are temporarily unavailable',
+      );
+    const uploaded: Array<{
+      file: MomentStoredFile;
+      item: (typeof validated)[number];
+    }> = [];
+    try {
+      for (const item of validated) {
+        let file: MomentStoredFile;
+        try {
+          file = await this.storage.upload({
+            buffer: item.file.buffer,
+            fileName: item.file.originalName,
+            resourceType: item.resourceType,
+            key: `moments/${actor}/${post.id}/edit-${randomUUID()}-${item.fingerprint}`,
+          });
+        } catch (error) {
+          if (
+            error instanceof MomentError &&
+            error.code === 'MOMENT_MEDIA_UNAVAILABLE'
+          )
+            throw error;
+          throw momentError.mediaUnavailable('Moment media upload failed');
+        }
+        if (
+          item.kind === 'video' &&
+          (!file.durationSeconds || file.durationSeconds > MAX_VIDEO_SECONDS)
+        ) {
+          uploaded.push({ file, item });
+          throw momentError.invalidInput(
+            `Videos must be ${MAX_VIDEO_SECONDS} seconds or shorter`,
+          );
+        }
+        if (item.kind === 'video' && !file.thumbnailUrl) {
+          uploaded.push({ file, item });
+          throw momentError.mediaUnavailable(
+            'Video thumbnail processing failed',
+          );
+        }
+        uploaded.push({ file, item });
+      }
+      if (
+        !(await this.memberships.areAcceptedInMomentMeetup(post.meetup_id, [
+          actor,
+        ]))
+      )
+        throw momentError.forbidden(
+          'Meetup membership changed while the files were uploading',
+        );
+      await this.db.transaction(async (manager) => {
+        const locked = (await manager.query(
+          `SELECT author_id,status FROM moment_posts WHERE id=$1 FOR UPDATE`,
+          [post.id],
+        )) as Array<{
+          author_id: string;
+          status: string;
+        }>;
+        const current = (await manager.query(
+          `SELECT COUNT(*)::int AS count,COALESCE(SUM(byte_size),0)::int AS bytes
+           FROM moment_attachments WHERE post_id=$1`,
+          [post.id],
+        )) as Array<{
+          count: number;
+          bytes: number;
+        }>;
+        const lockedPost = locked[0];
+        const currentAttachments = current[0];
+        if (
+          !lockedPost ||
+          lockedPost.status !== 'ready' ||
+          lockedPost.author_id !== actor
+        )
+          throw momentError.notFound('Moment not found');
+        if (
+          Number(currentAttachments?.count ?? 0) + uploaded.length >
+            MAX_FILES ||
+          Number(currentAttachments?.bytes ?? 0) +
+            uploaded.reduce((sum, item) => sum + item.item.size, 0) >
+            MAX_TOTAL_BYTES
+        )
+          throw momentError.conflict(
+            'Moment changed while its attachments were uploading; retry the edit',
+          );
+        const countRows = (await manager.query(
+          `SELECT coalesce(max(position),-1)::int AS last_position FROM moment_attachments WHERE post_id=$1`,
+          [post.id],
+        )) as Array<{ last_position: number }>;
+        let position = Number(countRows[0]?.last_position ?? -1) + 1;
+        for (const { file, item } of uploaded) {
+          await manager.query(
+            `INSERT INTO moment_attachments (id,post_id,position,kind,storage_key,resource_type,format,mime_type,byte_size,duration_seconds,thumbnail_url,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())`,
+            [
+              randomUUID(),
+              post.id,
+              position++,
+              item.kind,
+              file.key,
+              file.resourceType,
+              file.format,
+              item.mimeType,
+              file.bytes,
+              file.durationSeconds ?? null,
+              file.thumbnailUrl ?? null,
+            ],
+          );
+        }
+      });
+    } catch (error) {
+      if (uploaded.length)
+        await this.enqueueCleanup(uploaded.map(({ file }) => file));
+      throw error;
+    }
+    return this.getPost(actor, post.id);
+  }
+
+  async deleteAttachment(
+    actorId: string,
+    postId: string,
+    attachmentId: string,
+  ) {
+    const actor = actorId.toLowerCase();
+    const rows = (await this.db.query(
+      `SELECT p.id,p.author_id,p.content,p.meetup_id,a.id AS attachment_id,a.storage_key,a.resource_type,a.format,
+         (SELECT count(*)::int FROM moment_attachments WHERE post_id=p.id) AS attachment_count
+       FROM moment_posts p JOIN moment_attachments a ON a.post_id=p.id
+       WHERE p.id=$1 AND a.id=$2 AND p.status='ready'`,
+      [postId.toLowerCase(), attachmentId.toLowerCase()],
+    )) as Array<{
+      id: string;
+      author_id: string;
+      content: string | null;
+      meetup_id: string;
+      attachment_id: string;
+      storage_key: string;
+      resource_type: 'image' | 'video';
+      format: string;
+      attachment_count: number;
+    }>;
+    const row = rows[0];
+    if (!row) throw momentError.notFound('Moment attachment not found');
+    if (row.author_id !== actor)
+      throw momentError.forbidden('Only the author can edit this moment');
+    if (
+      !(await this.memberships.areAcceptedInMomentMeetup(row.meetup_id, [
+        actor,
+      ]))
+    )
+      throw momentError.forbidden('Current meetup membership is required');
+    await this.db.transaction(async (manager) => {
+      const locked = (await manager.query(
+        `SELECT id,author_id,status,content FROM moment_posts WHERE id=$1 FOR UPDATE`,
+        [row.id],
+      )) as Array<{
+        id: string;
+        author_id: string;
+        status: string;
+        content: string | null;
+      }>;
+      if (
+        !locked[0] ||
+        locked[0].status !== 'ready' ||
+        locked[0].author_id !== actor
+      )
+        throw momentError.notFound('Moment not found');
+      const attachments = (await manager.query(
+        `SELECT id,storage_key,resource_type,format FROM moment_attachments
+         WHERE id=$1 AND post_id=$2 FOR UPDATE`,
+        [row.attachment_id, row.id],
+      )) as CleanupRow[];
+      if (!attachments[0])
+        throw momentError.notFound('Moment attachment not found');
+      const counts = (await manager.query(
+        `SELECT count(*)::int AS count FROM moment_attachments WHERE post_id=$1`,
+        [row.id],
+      )) as Array<{ count: number }>;
+      if (Number(counts[0]?.count ?? 0) <= 1 && !locked[0].content)
+        throw momentError.invalidInput(
+          'A moment needs text or at least one file',
+        );
+      await this.insertCleanup(manager, attachments[0]);
+      await manager.query(`DELETE FROM moment_attachments WHERE id=$1`, [
+        attachments[0].id,
+      ]);
     });
     await this.retryCleanup();
+    return this.getPost(actor, row.id);
   }
 
   async setAudience(actorId: string, postId: string, audience: MomentAudience) {
     const actor = actorId.toLowerCase();
     if (!['members', 'friends'].includes(audience))
-      throw new BadRequestException('Invalid moment audience');
+      throw momentError.invalidInput('Invalid moment audience');
     const post = (await this.db.query(
       `SELECT id,meetup_id,author_id FROM moment_posts WHERE id=$1 AND status='ready'`,
       [postId.toLowerCase()],
     )) as { id: string; meetup_id: string; author_id: string }[];
-    if (!post[0]) throw new NotFoundException('Moment not found');
+    if (!post[0]) throw momentError.notFound('Moment not found');
     if (post[0].author_id !== actor)
-      throw new ForbiddenException(
+      throw momentError.forbidden(
         'Only the author can change this moment audience',
       );
     if (
@@ -359,12 +620,43 @@ export class MomentsService
         actor,
       ]))
     )
-      throw new ForbiddenException('Current meetup membership is required');
+      throw momentError.forbidden('Current meetup membership is required');
     await this.db.query(
       `UPDATE moment_posts SET audience=$2,updated_at=now() WHERE id=$1 AND status='ready'`,
       [post[0].id, audience],
     );
     return this.getPost(actor, post[0].id);
+  }
+
+  async setPublicationStatus(
+    actorId: string,
+    postId: string,
+    status: 'published' | 'hidden',
+  ) {
+    const actor = actorId.toLowerCase();
+    const posts = (await this.db.query(
+      `SELECT id,meetup_id,author_id FROM moment_posts WHERE id=$1 AND status='ready'`,
+      [postId.toLowerCase()],
+    )) as Array<{ id: string; meetup_id: string; author_id: string }>;
+    const post = posts[0];
+    if (!post) throw momentError.notFound('Moment not found');
+    if (post.author_id !== actor)
+      throw momentError.forbidden(
+        'Only the author can change this moment status',
+      );
+    if (
+      !(await this.memberships.areAcceptedInMomentMeetup(post.meetup_id, [
+        actor,
+      ]))
+    )
+      throw momentError.forbidden('Current meetup membership is required');
+    if (!['published', 'hidden'].includes(status))
+      throw momentError.invalidInput('Invalid moment status');
+    await this.db.query(
+      `UPDATE moment_posts SET publication_status=$2,updated_at=now() WHERE id=$1 AND status='ready'`,
+      [post.id, status],
+    );
+    return this.getPost(actor, post.id);
   }
 
   async setLike(actorId: string, postId: string, liked: boolean) {
@@ -390,82 +682,236 @@ export class MomentsService
     cursor?: string,
     limit = 30,
   ) {
-    const post = await this.readablePost(actorId, postId);
+    const actor = actorId.toLowerCase();
+    const post = await this.readablePost(actor, postId);
     this.validateLimit(limit);
-    const decoded = decodeCursor(cursor);
-    const rows = (await this.db.query(
-      `SELECT id,post_id,author_id,content,created_at FROM moment_comments
-       WHERE post_id=$1 AND deleted_at IS NULL
-         AND ($2::timestamptz IS NULL OR (created_at,id)<($2::timestamptz,$3::uuid))
-       ORDER BY created_at DESC,id DESC LIMIT $4`,
-      [post.id, decoded?.createdAt ?? null, decoded?.id ?? null, limit + 1],
-    )) as CommentRow[];
+    const rows = await this.db.listCommentRows({
+      postId: post.id,
+      actorId: actor,
+      cursor: decodeCursor(cursor),
+      limit: limit + 1,
+    });
     const page = rows.slice(0, limit);
     const authors = await this.users.findActiveByIds([
-      ...new Set(page.map((row) => row.author_id)),
+      ...new Set(
+        page.filter((row) => !row.deleted_at).map((row) => row.author_id),
+      ),
     ]);
     const authorsById = new Map(authors.map((author) => [author.id, author]));
-    return {
-      items: page.map((row) => ({
+    const pageIds = new Set(page.map((row) => row.id));
+    const placeholders = new Map<
+      string,
+      ReturnType<typeof deletedCommentDto>
+    >();
+    const items = page.map((row) => {
+      if (row.deleted_at)
+        return deletedCommentDto(row.id, row.post_id, row.created_at);
+      const parent = row.deleted_parent;
+      if (parent && !pageIds.has(parent.id)) {
+        placeholders.set(
+          parent.id,
+          deletedCommentDto(parent.id, row.post_id, parent.created_at),
+        );
+      }
+      return {
         ...commentDto(row),
         author: authorsById.get(row.author_id) ?? null,
-      })),
+      };
+    });
+    return {
+      items,
+      parentPlaceholders: [...placeholders.values()],
       nextCursor:
         rows.length > limit ? encodeCursor(page[page.length - 1]) : null,
     };
   }
 
   async addComment(actorId: string, postId: string, content: string) {
-    const post = await this.readablePost(actorId, postId);
-    const text = content.trim();
-    if (!text || text.length > MOMENT_LIMITS.commentLength)
-      throw new BadRequestException(
-        `Comment must be 1 to ${MOMENT_LIMITS.commentLength} characters`,
+    const actor = actorId.toLowerCase();
+    const post = await this.readablePost(actor, postId);
+    const text = commentText(content);
+    const comment = await this.withPublishedPost(post, (manager, lockedPost) =>
+      this.insertComment(manager, { actor, post: lockedPost, text }),
+    );
+    const [author] = await this.users.findActiveByIds([actor]);
+    return { ...commentDto(comment), author: author ?? null };
+  }
+
+  async addReply(actorId: string, commentId: string, content: string) {
+    const actor = actorId.toLowerCase();
+    const text = commentText(content);
+    const comment = await this.withActiveComment(
+      actor,
+      commentId,
+      (manager, post, parent) => {
+        if (parent.parent_comment_id) {
+          throw momentError.invalidInput(
+            'Replies can only target a top-level comment',
+          );
+        }
+        return this.insertComment(manager, { actor, post, text, parent });
+      },
+    );
+    const [author] = await this.users.findActiveByIds([actor]);
+    return { ...commentDto(comment), author: author ?? null };
+  }
+
+  private async insertComment(
+    manager: MomentsQueryPort,
+    {
+      actor,
+      post,
+      text,
+      parent,
+    }: {
+      actor: string;
+      post: MomentPostAccess;
+      text: string;
+      parent?: MomentCommentRow;
+    },
+  ) {
+    const comment = await manager.insertComment({
+      id: randomUUID(),
+      postId: post.id,
+      authorId: actor,
+      content: text,
+      parentId: parent?.id ?? null,
+    });
+    const recipientId = parent?.author_id ?? post.author_id;
+    if (recipientId !== actor) {
+      const event: MomentCommentCreatedV1 = {
+        eventId: randomUUID(),
+        eventName: 'MomentCommentCreated.v1',
+        occurredAt: new Date().toISOString(),
+        postId: post.id,
+        commentId: comment.id,
+        authorUserId: actor,
+        recipientUserId: recipientId,
+        ...(parent && { parentCommentId: parent.id }),
+      };
+      await manager.addOutbox(event, {
+        destination: 'realtime',
+        recipientIds: [recipientId],
+      });
+      await manager.addOutbox(
+        { ...event, eventId: randomUUID() },
+        { destination: 'push', recipientIds: [recipientId] },
       );
-    const id = randomUUID();
-    const rows = (await this.db.query(
-      `INSERT INTO moment_comments (id,post_id,author_id,content,created_at) VALUES ($1,$2,$3,$4,now()) RETURNING id,post_id,author_id,content,created_at`,
-      [id, post.id, actorId.toLowerCase(), text],
-    )) as CommentRow[];
-    const [author] = await this.users.findActiveByIds([actorId.toLowerCase()]);
-    return { ...commentDto(rows[0]), author: author ?? null };
+    }
+    return comment;
+  }
+
+  async updateComment(actorId: string, commentId: string, content: string) {
+    const actor = actorId.toLowerCase();
+    const text = commentText(content);
+    const updated = await this.withActiveComment(
+      actor,
+      commentId,
+      async (manager, _post, comment) => {
+        if (comment.author_id !== actor) {
+          throw momentError.forbidden(
+            'Only the comment author can edit this comment',
+          );
+        }
+        await manager.updateComment(comment.id, text);
+        const counts = await manager.commentReactions(comment.id, actor);
+        return { ...comment, ...counts, content: text };
+      },
+    );
+    const [author] = await this.users.findActiveByIds([actor]);
+    return { ...commentDto(updated), author: author ?? null };
+  }
+
+  async setCommentLike(actorId: string, commentId: string, liked: boolean) {
+    const actor = actorId.toLowerCase();
+    return this.withActiveComment(
+      actor,
+      commentId,
+      async (manager, _post, comment) => {
+        await manager.setCommentLike(comment.id, actor, liked);
+        const counts = await manager.commentReactions(comment.id, actor);
+        return {
+          commentId: comment.id,
+          likeCount: Number(counts.like_count),
+          likedByMe: Boolean(counts.liked_by_me),
+        };
+      },
+    );
   }
 
   async deleteComment(actorId: string, commentId: string): Promise<void> {
     const actor = actorId.toLowerCase();
-    const rows = (await this.db.query(
-      `SELECT c.id,c.author_id,p.author_id AS post_author,p.meetup_id,p.audience FROM moment_comments c JOIN moment_posts p ON p.id=c.post_id WHERE c.id=$1 AND c.deleted_at IS NULL AND p.status='ready'`,
-      [commentId.toLowerCase()],
-    )) as {
-      id: string;
-      author_id: string;
-      post_author: string;
-      meetup_id: string;
-      audience: 'members' | 'friends';
-    }[];
-    if (!rows[0]) throw new NotFoundException('Comment not found');
-    if (!(await this.canRead(actor, rows[0])))
-      throw new NotFoundException('Comment not found');
-    if (rows[0].author_id !== actor && rows[0].post_author !== actor)
-      throw new ForbiddenException(
-        'Only the comment or post author can delete this comment',
-      );
-    await this.db.query(
-      `UPDATE moment_comments SET deleted_at=now() WHERE id=$1`,
-      [rows[0].id],
+    await this.withActiveComment(
+      actor,
+      commentId,
+      async (manager, post, comment) => {
+        if (comment.author_id !== actor && post.author_id !== actor) {
+          throw momentError.forbidden(
+            'Only the comment or post author can delete this comment',
+          );
+        }
+        await manager.deleteComment(comment.id);
+      },
     );
+  }
+
+  private async withActiveComment<T>(
+    actor: string,
+    commentId: string,
+    work: (
+      manager: MomentsQueryPort,
+      post: MomentPostAccess,
+      comment: MomentCommentRow,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const id = commentId.toLowerCase();
+    const post = await this.db.findPublishedCommentPost(id);
+    if (!post || !(await this.canRead(actor, post))) {
+      throw momentError.notFound('Comment not found');
+    }
+    return this.withPublishedPost(
+      post,
+      async (manager, lockedPost) => {
+        const comment = await manager.lockActiveComment(lockedPost.id, id);
+        if (!comment) throw momentError.notFound('Comment not found');
+        return work(manager, lockedPost, comment);
+      },
+      'Comment not found',
+    );
+  }
+
+  private async withPublishedPost<T>(
+    authorizedPost: MomentPostAccess,
+    work: (manager: MomentsQueryPort, post: MomentPostAccess) => Promise<T>,
+    notFoundMessage = 'Moment not found',
+  ): Promise<T> {
+    return this.db.transaction(async (manager) => {
+      // Lock the post before any comment. If its audience changed after the
+      // access check, require a fresh request against the new visibility.
+      const post = await manager.lockPublishedPost(authorizedPost.id);
+      if (!post || post.audience !== authorizedPost.audience) {
+        throw momentError.notFound(notFoundMessage);
+      }
+      return work(manager, post);
+    });
   }
 
   async mediaUrl(actorId: string, attachmentId: string) {
     const rows = (await this.db.query(
-      `SELECT a.storage_key,a.resource_type,a.format,a.byte_size,p.id AS post_id,p.meetup_id,p.author_id,p.audience,p.status
+      `SELECT a.storage_key,a.resource_type,a.format,a.byte_size,p.id AS post_id,p.meetup_id,p.author_id,p.audience,p.status,p.publication_status
        FROM moment_attachments a JOIN moment_posts p ON p.id=a.post_id WHERE a.id=$1`,
       [attachmentId.toLowerCase()],
     )) as MediaRow[];
     const row = rows[0];
-    if (!row || row.status !== 'ready' || !(await this.canRead(actorId, row)))
-      throw new NotFoundException('Media not found');
-    const resourceType = row.resource_type as FileResourceType;
+    if (
+      !row ||
+      row.status !== 'ready' ||
+      (row.publication_status !== 'published' &&
+        row.author_id !== actorId.toLowerCase()) ||
+      !(await this.canRead(actorId, row))
+    )
+      throw momentError.notFound('Media not found');
+    const resourceType = row.resource_type as MomentResourceType;
     const expiresAt = new Date(Date.now() + URL_TTL_SECONDS * 1000);
     return {
       url: await this.storage.createPrivateDownloadUrl(
@@ -484,29 +930,36 @@ export class MomentsService
 
   async thumbnail(actorId: string, attachmentId: string) {
     const rows = (await this.db.query(
-      `SELECT a.thumbnail_url,p.meetup_id,p.author_id,p.audience,p.status
+      `SELECT a.thumbnail_url,p.meetup_id,p.author_id,p.audience,p.status,p.publication_status
        FROM moment_attachments a JOIN moment_posts p ON p.id=a.post_id WHERE a.id=$1`,
       [attachmentId.toLowerCase()],
     )) as Array<
       Pick<
         MediaRow,
-        'thumbnail_url' | 'meetup_id' | 'author_id' | 'audience' | 'status'
+        | 'thumbnail_url'
+        | 'meetup_id'
+        | 'author_id'
+        | 'audience'
+        | 'status'
+        | 'publication_status'
       >
     >;
     const item = rows[0];
     if (
       !item ||
       item.status !== 'ready' ||
+      (item.publication_status !== 'published' &&
+        item.author_id !== actorId.toLowerCase()) ||
       !item.thumbnail_url ||
       !(await this.canRead(actorId, item))
     )
-      throw new NotFoundException('Moment thumbnail not found');
+      throw momentError.notFound('Moment thumbnail not found');
     const thumbnailUrl = new URL(item.thumbnail_url);
     if (
       thumbnailUrl.protocol !== 'https:' ||
       !['res.cloudinary.com'].includes(thumbnailUrl.hostname)
     )
-      throw new ServiceUnavailableException(
+      throw momentError.mediaUnavailable(
         'Moment thumbnail provider is invalid',
       );
     let response: Response;
@@ -516,27 +969,25 @@ export class MomentsService
         signal: AbortSignal.timeout(10_000),
       });
     } catch {
-      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+      throw momentError.mediaUnavailable('Moment thumbnail is unavailable');
     }
     if (!response.ok)
-      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+      throw momentError.mediaUnavailable('Moment thumbnail is unavailable');
     if (
       !response.headers
         .get('content-type')
         ?.toLowerCase()
         .startsWith('image/jpeg')
     )
-      throw new ServiceUnavailableException(
-        'Moment thumbnail format is invalid',
-      );
+      throw momentError.mediaUnavailable('Moment thumbnail format is invalid');
     const maxThumbnailBytes = 2 * 1024 * 1024;
     const declaredSize = Number(response.headers.get('content-length') ?? 0);
     if (declaredSize > maxThumbnailBytes)
-      throw new ServiceUnavailableException(
+      throw momentError.mediaUnavailable(
         'Moment thumbnail exceeded its size limit',
       );
     if (!response.body)
-      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+      throw momentError.mediaUnavailable('Moment thumbnail is unavailable');
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let totalBytes = 0;
@@ -547,34 +998,42 @@ export class MomentsService
         totalBytes += value.byteLength;
         if (totalBytes > maxThumbnailBytes) {
           void reader.cancel().catch(() => undefined);
-          throw new ServiceUnavailableException(
+          throw momentError.mediaUnavailable(
             'Moment thumbnail exceeded its size limit',
           );
         }
         chunks.push(value);
       }
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException('Moment thumbnail is unavailable');
+      if (
+        error instanceof MomentError &&
+        error.code === 'MOMENT_MEDIA_UNAVAILABLE'
+      )
+        throw error;
+      throw momentError.mediaUnavailable('Moment thumbnail is unavailable');
     } finally {
       reader.releaseLock();
     }
     const bytes = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
     const actualType = await fileTypeFromBuffer(bytes);
     if (!actualType || actualType.mime !== 'image/jpeg')
-      throw new ServiceUnavailableException(
-        'Moment thumbnail format is invalid',
-      );
+      throw momentError.mediaUnavailable('Moment thumbnail format is invalid');
     return bytes;
   }
 
-  private async readablePost(actorId: string, postId: string) {
+  private async readablePost(
+    actorId: string,
+    postId: string,
+    includeHiddenForAuthor = false,
+  ) {
     const rows = (await this.db.query(
-      `SELECT id,meetup_id,author_id,audience FROM moment_posts WHERE id=$1 AND status='ready'`,
-      [postId.toLowerCase()],
+      `SELECT id,meetup_id,author_id,audience FROM moment_posts
+       WHERE id=$1 AND status='ready'
+         AND (publication_status='published' OR ($3::boolean AND author_id=$2))`,
+      [postId.toLowerCase(), actorId.toLowerCase(), includeHiddenForAuthor],
     )) as MomentRow[];
     if (!rows[0] || !(await this.canRead(actorId, rows[0])))
-      throw new NotFoundException('Moment not found');
+      throw momentError.notFound('Moment not found');
     return rows[0];
   }
 
@@ -606,16 +1065,18 @@ export class MomentsService
     actorId: string,
     cursor?: string,
     limit = 20,
+    includeOwnHidden = false,
   ) {
     const decoded = decodeCursor(cursor);
     const actorArg = args.length + 1;
     const cursorArg = actorArg + 1;
     const rows = (await this.db.query(
-      `SELECT p.id,p.meetup_id,p.author_id,p.content,p.audience,p.created_at,
+      `SELECT p.id,p.meetup_id,p.author_id,p.content,p.audience,p.publication_status,p.created_at,
               (SELECT count(*)::int FROM moment_reactions r WHERE r.post_id=p.id) AS like_count,
               (SELECT count(*)::int FROM moment_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count,
               EXISTS(SELECT 1 FROM moment_reactions r WHERE r.post_id=p.id AND r.user_id=$${actorArg}) AS liked_by_me
-         FROM moment_posts p WHERE p.status='ready' AND ${where}
+         FROM moment_posts p WHERE p.status='ready'
+            AND (p.publication_status='published'${includeOwnHidden ? ` OR p.author_id=$${actorArg}` : ''}) AND ${where}
            AND ($${cursorArg}::timestamptz IS NULL OR (p.created_at,p.id)<($${cursorArg}::timestamptz,$${cursorArg + 1}::uuid))
          ORDER BY p.created_at DESC,p.id DESC LIMIT $${cursorArg + 2}`,
       [
@@ -654,6 +1115,7 @@ export class MomentsService
       author: authorsById.get(row.author_id) ?? null,
       content: row.content ?? null,
       audience: row.audience,
+      status: row.publication_status ?? 'published',
       createdAt: new Date(row.created_at).toISOString(),
       likeCount: Number(row.like_count ?? 0),
       commentCount: Number(row.comment_count ?? 0),
@@ -675,9 +1137,9 @@ export class MomentsService
 
   private async validateFiles(files: MomentUpload[]) {
     if (files.length > MAX_FILES)
-      throw new BadRequestException(`At most ${MAX_FILES} files are allowed`);
+      throw momentError.invalidInput(`At most ${MAX_FILES} files are allowed`);
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_BYTES)
-      throw new BadRequestException(
+      throw momentError.invalidInput(
         'Moment files exceed the 50 MB total limit',
       );
     const result = [];
@@ -688,17 +1150,17 @@ export class MomentsService
         file.mimeType !== rule.mime ||
         file.size !== file.buffer.length
       )
-        throw new BadRequestException(
+        throw momentError.invalidInput(
           'File type, extension, or size is invalid',
         );
       const detected = await fileTypeFromBuffer(file.buffer);
       if (!detected || detected.mime !== rule.mime)
-        throw new BadRequestException(
+        throw momentError.invalidInput(
           'File signature does not match its declared type',
         );
       const max = rule.kind === 'video' ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES;
       if (!file.size || file.size > max)
-        throw new BadRequestException(
+        throw momentError.invalidInput(
           `Each ${rule.kind} must be between 1 byte and ${max} bytes`,
         );
       result.push({
@@ -717,21 +1179,17 @@ export class MomentsService
 
   private validateLimit(limit: number) {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE)
-      throw new BadRequestException(
+      throw momentError.invalidInput(
         `limit must be between 1 and ${MAX_PAGE_SIZE}`,
       );
   }
 
-  private async enqueueCleanup(files: StoredFile[]) {
+  private async enqueueCleanup(files: MomentStoredFile[]) {
     for (const file of files) {
-      try {
-        await this.db.query(
-          `INSERT INTO moment_media_cleanup (storage_key,resource_type,format) VALUES ($1,$2,$3) ON CONFLICT (storage_key,resource_type) DO NOTHING`,
-          [file.key, file.resourceType, file.format],
-        );
-      } catch {
-        this.logger.error('Could not persist a moment media cleanup record');
-      }
+      await this.db.query(
+        `INSERT INTO moment_media_cleanup (storage_key,resource_type,format) VALUES ($1,$2,$3) ON CONFLICT (storage_key,resource_type) DO NOTHING`,
+        [file.key, file.resourceType, file.format],
+      );
     }
   }
 
@@ -742,7 +1200,7 @@ export class MomentsService
     );
   }
 
-  private async retryCleanup() {
+  async retryCleanup() {
     const due = (await this.db.query(
       `SELECT id,storage_key,resource_type,format FROM moment_media_cleanup WHERE next_attempt_at<=now() ORDER BY id LIMIT 50`,
     )) as CleanupRow[];
@@ -751,7 +1209,7 @@ export class MomentsService
         await this.storage.delete({
           provider: 'cloudinary',
           key: item.storage_key,
-          resourceType: item.resource_type as FileResourceType,
+          resourceType: item.resource_type,
           format: item.format,
           bytes: 0,
         });
@@ -774,6 +1232,7 @@ interface MomentRow {
   author_id: string;
   content?: string | null;
   audience: 'members' | 'friends';
+  publication_status?: 'published' | 'hidden';
   created_at: Date | string;
   like_count?: number;
   comment_count?: number;
@@ -789,13 +1248,6 @@ interface AttachmentRow {
   duration_seconds: number | string | null;
   thumbnail_url: string | null;
 }
-interface CommentRow {
-  id: string;
-  post_id: string;
-  author_id: string;
-  content: string;
-  created_at: Date | string;
-}
 interface CleanupRow {
   id?: string | number;
   storage_key: string;
@@ -808,13 +1260,16 @@ interface MediaRow extends MomentRow {
   format: string;
   byte_size: number;
   status: string;
+  publication_status: 'published' | 'hidden';
   thumbnail_url: string | null;
 }
 
-function encodeCursor(row: MomentRow | CommentRow): string {
+function encodeCursor(row: MomentRow | MomentCommentRow): string {
   return Buffer.from(
     JSON.stringify({
-      createdAt: new Date(row.created_at!).toISOString(),
+      createdAt:
+        ('cursor_time' in row && row.cursor_time) ||
+        new Date(row.created_at).toISOString(),
       id: row.id,
     }),
   ).toString('base64url');
@@ -837,15 +1292,48 @@ function decodeCursor(
       throw new Error();
     return { createdAt: cursor.createdAt, id: cursor.id };
   } catch {
-    throw new BadRequestException('Invalid pagination cursor');
+    throw momentError.invalidInput('Invalid pagination cursor');
   }
 }
-function commentDto(row: CommentRow) {
+function commentText(content: string): string {
+  const text = content.trim();
+  if (!text || text.length > MOMENT_LIMITS.commentLength) {
+    throw momentError.invalidInput(
+      `Comment must be 1 to ${MOMENT_LIMITS.commentLength} characters`,
+    );
+  }
+  return text;
+}
+
+function deletedCommentDto(
+  id: string,
+  postId: string,
+  createdAt: Date | string,
+) {
+  return {
+    id,
+    postId,
+    createdAt: new Date(createdAt).toISOString(),
+    parentCommentId: null,
+    isDeleted: true as const,
+    authorId: null,
+    author: null,
+    content: null,
+    likeCount: 0,
+    likedByMe: false,
+  };
+}
+
+function commentDto(row: MomentCommentRow) {
   return {
     id: row.id,
     postId: row.post_id,
     authorId: row.author_id,
+    isDeleted: false as const,
     content: row.content,
     createdAt: new Date(row.created_at).toISOString(),
+    parentCommentId: row.parent_comment_id ?? null,
+    likeCount: Number(row.like_count ?? 0),
+    likedByMe: Boolean(row.liked_by_me),
   };
 }

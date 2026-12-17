@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RecommendationVotingReader } from '../../../recommendations/application/public/recommendation-voting-reader';
 import type { MeetupVotingUnitOfWork } from '../ports/meetup-voting-unit-of-work.port';
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { MeetupError } from '../../domain/errors/meetup.error';
 
 export class CastMeetupVoteUseCase {
@@ -21,6 +22,7 @@ export class CastMeetupVoteUseCase {
     recommendationPlaceId = recommendationPlaceId.toLowerCase();
     return this.voting.runLocked(meetupId, async (tx) => {
       tx.meetup.assertVisible(actorId.toLowerCase());
+      assertRecommendationMode(tx.meetup.snapshot().placeSelectionMode);
       const run = await this.recommendations.getDisplayedRun(meetupId, runId);
       if (!run)
         throw new MeetupError(

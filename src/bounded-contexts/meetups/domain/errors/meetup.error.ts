@@ -2,6 +2,9 @@ import { DomainError } from '../../../../shared-kernel/domain/domain-error';
 
 export type MeetupErrorCode =
   | 'INVALID_INPUT'
+  | 'MEETUP_PLACE_SELECTION_MODE_MISMATCH'
+  | 'PLACE_NOT_FOUND'
+  | 'PLACE_LOOKUP_UNAVAILABLE'
   | 'MEETUP_SCHEDULE_REVISION_MISMATCH'
   | 'MEETUP_COLLECTION_CYCLE_MISMATCH'
   | 'IDEMPOTENCY_KEY_REUSED'

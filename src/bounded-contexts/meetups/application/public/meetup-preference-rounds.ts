@@ -1,3 +1,4 @@
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import {
   acceptedMembershipKey,
   type MeetupState,
@@ -65,6 +66,7 @@ export class MeetupPreferenceRounds {
     let result!: T;
     await this.store.updateLocked(meetupId, async (meetup) => {
       const state = meetup.snapshot();
+      assertRecommendationMode(state.placeSelectionMode);
       const initial = preferenceRoundView(state);
       result = await work({
         state: initial,

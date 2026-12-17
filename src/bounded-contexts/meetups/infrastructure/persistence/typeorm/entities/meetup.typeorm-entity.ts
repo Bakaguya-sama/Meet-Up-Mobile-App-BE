@@ -1,3 +1,7 @@
+import type {
+  PlaceSelectionMode,
+  SelectedPlace,
+} from '../../../../domain/value-objects/selected-place';
 import { Check, Column, Entity, Index, PrimaryColumn } from 'typeorm';
 import { MEETUP_STATUSES } from '../../../../domain/aggregates/meetup.aggregate';
 import type {
@@ -50,8 +54,18 @@ export class MeetupEntity implements Omit<MeetupState, 'participants'> {
   chosenById: string | null;
   @Column('timestamptz', { name: 'chosen_at', nullable: true })
   chosenAt: Date | null;
-  @Column('integer', { name: 'search_radius_m' }) searchRadiusM: number;
-  @Column('varchar', { name: 'place_type', length: 100 }) placeType: string;
+  @Column('integer', { name: 'search_radius_m', nullable: true })
+  searchRadiusM: number | null;
+  @Column('varchar', { name: 'place_type', length: 100, nullable: true })
+  placeType: string | null;
+  @Column('varchar', {
+    name: 'place_selection_mode',
+    length: 20,
+    default: 'RECOMMENDATION',
+  })
+  placeSelectionMode: PlaceSelectionMode;
+  @Column('jsonb', { name: 'direct_place', nullable: true })
+  directPlace: SelectedPlace | null;
   @Column('varchar', {
     name: 'recommendation_mode',
     length: 30,

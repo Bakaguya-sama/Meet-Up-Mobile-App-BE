@@ -34,9 +34,11 @@ export class OutboxDispatcher {
   ): Promise<void | string> {
     if (destination === 'realtime') {
       if (
-        ['MeetupChatMessageCreated.v1', 'DirectChatMessageCreated.v1'].includes(
-          event.eventName,
-        )
+        [
+          'MeetupChatMessageCreated.v1',
+          'DirectChatMessageCreated.v1',
+          'MomentCommentCreated.v1',
+        ].includes(event.eventName)
       ) {
         for (const recipientId of new Set(recipientIds)) {
           await this.realtime.publish({
@@ -44,7 +46,9 @@ export class OutboxDispatcher {
             eventName:
               event.eventName === 'MeetupChatMessageCreated.v1'
                 ? 'meetup:chat-message'
-                : 'direct:chat-message',
+                : event.eventName === 'DirectChatMessageCreated.v1'
+                  ? 'direct:chat-message'
+                  : 'moment:comment-created',
             eventId: event.eventId,
             payload: event,
           });
@@ -91,6 +95,7 @@ export class OutboxDispatcher {
     const scheduled = event.eventName === 'MeetupReminderDue.v1';
     const meetupChat = event.eventName === 'MeetupChatMessageCreated.v1';
     const directChat = event.eventName === 'DirectChatMessageCreated.v1';
+    const momentComment = event.eventName === 'MomentCommentCreated.v1';
     let recipients = [...new Set(recipientIds)];
     if (scheduled) {
       if (!this.schedules)
@@ -122,11 +127,20 @@ export class OutboxDispatcher {
         return 'Direct chat recipient no longer eligible';
       recipients = [event.recipientUserId];
     }
+    if (momentComment) {
+      if (
+        !recipients.includes(event.recipientUserId) ||
+        event.recipientUserId === event.authorUserId
+      )
+        return 'Moment comment recipient is not eligible';
+      recipients = [event.recipientUserId];
+    }
     const notification = pushContent(event);
     const trackDevices =
       scheduled ||
       meetupChat ||
       directChat ||
+      momentComment ||
       event.eventName === 'MeetupTimeConfirmed.v1' ||
       event.eventName === 'MeetupScheduleChanged.v1';
     const results = await Promise.allSettled(
@@ -211,6 +225,22 @@ function pushContent(event: IntegrationEvent) {
           notificationId: event.eventId,
         },
       };
+    case 'MomentCommentCreated.v1':
+      return {
+        title: event.parentCommentId ? 'New reply' : 'New comment',
+        body: event.parentCommentId
+          ? 'Someone replied to your comment.'
+          : 'Someone commented on your post.',
+        data: {
+          type: event.parentCommentId
+            ? 'moment.comment_reply'
+            : 'moment.comment',
+          postId: event.postId,
+          commentId: event.commentId,
+          notificationId: event.eventId,
+        },
+      };
+    case 'MeetupFinalized.v2':
     case 'MeetupFinalized.v1':
       return {
         title: 'Meetup finalized',
@@ -218,7 +248,9 @@ function pushContent(event: IntegrationEvent) {
         data: {
           type: 'meetup.finalized',
           meetupId: event.meetupId,
-          placeId: event.placeId,
+          ...(event.eventName === 'MeetupFinalized.v1' && {
+            placeId: event.placeId,
+          }),
         },
       };
     case 'MeetupCreated.v1':
@@ -268,6 +300,9 @@ function roomForEvent(event: IntegrationEvent): string {
     return event.meetupId
       ? realtimeRooms.meetup(event.meetupId)
       : realtimeRooms.user(event.ownerId);
+  }
+  if (event.eventName === 'MomentCommentCreated.v1') {
+    return realtimeRooms.user(event.authorUserId);
   }
 
   return realtimeRooms.meetup(event.meetupId);

@@ -1,3 +1,4 @@
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import type { MeetupMemberPreferenceResponseDto } from '../dto/meetup-response.dto';
 import type { MeetupStorePort } from '../ports/persistence/meetup-store.port';
@@ -16,6 +17,7 @@ export class GetMeetupMemberPreferenceUseCase {
   ): Promise<MeetupMemberPreferenceResponseDto> {
     const state = await this.store.findVisible(meetupId, actorId.toLowerCase());
     if (!state) throw new MeetupError('MEETUP_NOT_FOUND', 'Meetup not found');
+    assertRecommendationMode(state.placeSelectionMode);
     const targetId = (targetUserId ?? actorId).toLowerCase();
     const participant = state.participants.find(
       (p) =>

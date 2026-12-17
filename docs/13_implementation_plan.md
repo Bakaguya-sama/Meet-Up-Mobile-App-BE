@@ -1683,3 +1683,10 @@ Mục này theo dõi toàn bộ gói mở rộng Meetup. Thứ tự bàn giao l�
 3. [ ] Bàn giao contract FE sau khi BE triển khai từng mốc. Đính kèm fixture, kết quả kiểm thử quyền, giới hạn thực tế và cách tắt riêng video khi cần rollback.
 
 **Exit gate 9.9** — Android demo bài có nhiều tệp ảnh/video, phát video trong album và feed, thử lại sau mạng lỗi, từ chối tệp vượt giới hạn và xóa tài nguyên. Các gate quyền theo 9.7–9.8 vẫn đạt. Khi tắt video, album bài chữ và ảnh tiếp tục hoạt động theo kịch bản release đã kiểm thử.
+
+### 9.10. Tự chọn địa điểm khi tạo meetup
+
+- API tìm kiếm và chi tiết gọi Google Places qua adapter riêng. Tự chọn địa điểm luôn khả dụng và dùng credential Google Maps hiện có.
+- Migration `1792480000000` bổ sung mode và định danh địa điểm trực tiếp. Dữ liệu cũ mặc định RECOMMENDATION. Organizer có thể đổi nơi trước khi chốt. Chốt trực tiếp yêu cầu giờ chính thức.
+- Poll DIRECT dùng `timePoll.deadlineAt`. Cờ tạo poll hiện hữu tiếp tục điều khiển thao tác recommendation. Reminder và lịch sử nhận cả hai nguồn địa điểm. Event chốt trực tiếp dùng `MeetupFinalized.v2`.
+- Nghiệm thu từ hai tài khoản qua giờ cố định và time poll, nhận lời, chốt, nhắc hẹn và hoàn tất. Chạy hồi quy recommendation với PostgreSQL. [Hợp đồng FE](fe-integration/fe-api-integration.md#tự-chọn-địa-điểm-direct) · [Thiết kế giao diện](24_meetup_scheduling_fe_design.md#tự-chọn-địa-điểm)

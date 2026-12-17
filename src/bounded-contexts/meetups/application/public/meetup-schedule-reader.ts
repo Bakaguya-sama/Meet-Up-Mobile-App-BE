@@ -13,7 +13,7 @@ export class MeetupScheduleReader {
     if (
       !meetup ||
       meetup.status !== 'selected' ||
-      !meetup.chosenRecommendationPlaceId
+      !(meetup.chosenRecommendationPlaceId || meetup.directPlace)
     ) {
       return { recipients: [], reason: 'REMINDER_MEETUP_NOT_SELECTED' };
     }

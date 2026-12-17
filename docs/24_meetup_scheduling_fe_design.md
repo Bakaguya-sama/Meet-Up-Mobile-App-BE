@@ -22,6 +22,12 @@ Thiết kế trên Android cho các vai trò host, thành viên và bạn bè c�
 - **Tạo mới.** Organizer thấy nút này trong phần gợi ý của meetup. Khi bấm, FE mở form trống để nhập các lựa chọn giờ và hạn phản hồi cho đợt mới. Hộp xác nhận nêu rằng gợi ý và phiếu quán hiện tại sẽ chuyển sang lịch sử, cả nhóm sẽ được mời vote giờ và gửi sở thích mới. Sau khi lưu, hiển thị **Đang chọn giờ**, mở hai khu vực lưu độc lập và hiện form sở thích của đợt mới. AI chỉ khả dụng trong khu vực sở thích. Cách chốt sau hạn hoặc đóng sớm theo 9.2.
 - Sau reconnect, lấy chi tiết mới trước khi tiếp tục thao tác. Nếu màn hình cũ chứa lựa chọn chưa lưu, giữ bản nháp cục bộ để người dùng xem lại và xác nhận, đồng thời tránh gửi tự động vào đợt mới. Khi giờ mới đã chốt và hết hạn hoặc đã đóng sở thích, bật **Tìm địa điểm**. Backend trả phiên bản lịch, đợt và vòng sở thích để FE gắn với thao tác đang hiển thị. Chỉ bật vote quán khi run hiện hành đã hoàn tất.
 
+### Tự chọn địa điểm
+
+Organizer chọn **Gợi ý cho nhóm** hoặc **Tự chọn địa điểm**, rồi chọn **Giờ cố định** hoặc **Bình chọn giờ**. Với nhánh tự chọn, gõ từ khóa để nhận danh sách, mở một kết quả để xem rating và giờ mở cửa nếu có, rồi xác nhận nơi gặp. Meetup mới ở trạng thái `inviting`. Người có quyền xem thấy địa điểm ngay. Có thể đổi nơi trước khi organizer xác nhận **Chốt meetup**.
+
+Với time poll, thành viên chỉ vote giờ. Organizer chốt giờ qua time poll rồi chốt meetup ở thao tác riêng. Sau khi chốt, dùng chung luồng nhắc hẹn, chat, chỉ đường và lịch sử. Kiểm thử cả hai cách chọn giờ khi cờ tạo poll của recommendation tắt. [Hợp đồng API của DIRECT](fe-integration/fe-api-integration.md#tự-chọn-địa-điểm-direct)
+
 ## Nội dung và trạng thái cần mockup
 
 - **Kết thúc thu thập sớm khi poll còn mở**. Host chọn một giờ còn ở tương lai rồi xác nhận, ví dụ **Chốt 19:30 và kết thúc bình chọn giờ, thu thập sở thích ngay**. Sau thành công, hiển thị giờ chính thức và cho host bấm **Tìm địa điểm**. Nếu poll vừa hết hạn lúc gửi, tải lại chi tiết và chuyển sang **Chốt giờ**.
