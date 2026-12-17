@@ -613,6 +613,11 @@
     Note: 'Private Cloudinary metadata only. Never store file bytes, public URLs, short-lived signed URLs or antivirus/quarantine state. Storage keys are deterministic per conversation/clientMessageId/file index/content fingerprint.'
   }
 
+  // Moments migrations: CreateMoments1792450000000,
+  // ExtendMomentsInteractions1792460000000, AddMomentPublicationStatus1792470000000.
+  // PostgreSQL partial predicates and descending index keys are documented in
+  // index notes. PostgreSQL migrations define the physical indexes and use
+  // non-deferrable foreign keys for Moments.
   Table moment_posts {
     id uuid [pk]
     meetup_id uuid [not null]
@@ -622,7 +627,7 @@
     content varchar(2000)
     audience moment_audience [not null, default: 'members']
     status moment_post_status [not null, default: 'uploading']
-    publication_status varchar(16) [not null, default: 'published', note: 'CHECK: published or hidden. Visibility state is separate from audience.']
+    publication_status varchar(16) [not null, default: 'published', note: 'Visibility state is separate from audience and upload status. Existing rows default to published.']
     created_at timestamptz [not null]
     updated_at timestamptz [not null]
     deleted_at timestamptz
@@ -634,7 +639,11 @@
       (publication_status, created_at, id) [name: 'idx_moment_publication_status', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
     }
 
-    Note: 'Post text is edited in place. Media is stored in moment_attachments. Post deletion is soft via status/deleted_at; publication_status controls hidden/published visibility.'
+    checks {
+      `publication_status IN ('published', 'hidden')` [name: 'moment_posts_publication_status_check']
+    }
+
+    Note: 'Post deletion is soft via status/deleted_at. A hidden post remains in the album of its author while they are an accepted meetup member. Other viewers only see published posts.'
   }
 
   Table moment_attachments {
@@ -643,10 +652,10 @@
     position integer [not null]
     kind moment_attachment_kind [not null]
     storage_key varchar(512) [not null]
-    resource_type varchar(16) [not null, note: 'CHECK: image or video.']
+    resource_type varchar(16) [not null]
     format varchar(32) [not null]
     mime_type varchar(100) [not null]
-    byte_size integer [not null, note: 'CHECK: greater than 0.']
+    byte_size integer [not null]
     duration_seconds numeric(9,3)
     thumbnail_url text
     created_at timestamptz [not null]
@@ -655,17 +664,26 @@
       (post_id, position) [unique, name: 'uq_moment_attachment_position']
     }
 
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_attachments_resource_type_check']
+      `byte_size > 0` [name: 'moment_attachments_byte_size_check']
+    }
+
     Note: 'Stores private media metadata only. Storage keys and provider URLs are never returned to clients.'
   }
 
   Table moment_reactions {
     post_id uuid [not null]
     user_id uuid [not null]
-    reaction varchar(16) [not null, default: 'like', note: 'CHECK: like only.']
+    reaction varchar(16) [not null, default: 'like']
     created_at timestamptz [not null]
 
     Indexes {
       (post_id, user_id) [pk]
+    }
+
+    checks {
+      `reaction = 'like'` [name: 'moment_reactions_reaction_check']
     }
   }
 
@@ -673,8 +691,8 @@
     id uuid [pk]
     post_id uuid [not null]
     author_id uuid [not null]
-    content varchar(1000) [not null]
-    parent_comment_id uuid [note: 'Null for top-level comments; replies reference their top-level comment. FK deletes set this to null.']
+    content varchar(1000) [not null, note: 'Soft deletion clears this to an empty string. The API returns null for a deleted parent placeholder.']
+    parent_comment_id uuid [note: 'Null for root comments. The application permits replies to active roots in the same post. Soft deletion preserves this link.']
     created_at timestamptz [not null]
     updated_at timestamptz [not null, default: `now()`]
     deleted_at timestamptz
@@ -683,6 +701,8 @@
       (post_id, created_at, id) [name: 'idx_moment_comments_page', note: 'Partial index WHERE deleted_at IS NULL.']
       (parent_comment_id, created_at, id) [name: 'idx_moment_comment_replies', note: 'Partial index WHERE deleted_at IS NULL.']
     }
+
+    Note: 'A soft-deleted root remains a placeholder while it has an active reply. Active replies retain parent_comment_id. Only active comments and replies count toward commentCount. The self-FK sets parent_comment_id to null on a physical delete.'
   }
 
   Table moment_comment_reactions {
@@ -698,7 +718,7 @@
   Table moment_media_cleanup {
     id bigserial [pk]
     storage_key varchar(512) [not null]
-    resource_type varchar(16) [not null, note: 'CHECK: image or video.']
+    resource_type varchar(16) [not null]
     format varchar(32) [not null]
     attempts integer [not null, default: 0]
     next_attempt_at timestamptz [not null, default: `now()`]
@@ -707,6 +727,10 @@
 
     Indexes {
       (storage_key, resource_type) [unique, name: 'uq_moment_cleanup_asset']
+    }
+
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_media_cleanup_resource_type_check']
     }
 
     Note: 'Durable retry queue for deleting private media after failed uploads or post/attachment deletion.'
@@ -856,8 +880,6 @@
 
   Ref: user_accounts.id < oauth_identities.user_account_id
   Ref: user_accounts.id < user_sessions.user_account_id
-  Ref: user_accounts.id < favorite_places.user_id
-  Ref: user_accounts.id < audit_logs.actor_id
   Ref: user_sessions.id < user_sessions.parent_session_id
   Ref: user_sessions.id < user_sessions.replaced_by_session_id
   Ref: user_accounts.id < friendships.user_a_id
@@ -899,8 +921,7 @@
     Ref: recommendation_feedback_events.(run_id, from_canonical_candidate_key) > recommendation_candidates.(run_id, canonical_candidate_key)
     Ref: recommendation_runs.id < recommendation_run_holds.run_id [delete: cascade]
   Ref: votes.(meetup_id, meetup_participant_id) > meetup_participants.(meetup_id, id)
-  Ref: user_accounts.id < favorite_places.user_id
-  Ref: place_snapshots.id < favorite_places.place_snapshot_id
+  Ref: user_accounts.id < favorite_places.user_id [delete: cascade]
   Ref: meetup_sessions.id < chat_conversations.meetup_id
   Ref: user_accounts.id < chat_conversations.direct_user_a_id
   Ref: user_accounts.id < chat_conversations.direct_user_b_id
@@ -926,7 +947,7 @@
   Ref: user_accounts.id < user_reports.reporter_id
   Ref: user_accounts.id < user_reports.reported_user_id
   Ref: user_accounts.id < user_reports.handled_by_id
-  Ref: user_accounts.id < audit_logs.actor_id
+  Ref: user_accounts.id < audit_logs.actor_id [delete: restrict]
 
   // Redis keys. They are deliberately not relational tables and have TTL.
   // location:{userId} -> latitude, longitude, accuracy, updatedAt; TTL 5 minutes
