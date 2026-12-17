@@ -82,31 +82,95 @@ export const updateMeetupSchema: SchemaObject = {
     },
   },
 };
+export const directSelectedPlaceSchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['provider', 'placeId'],
+  properties: {
+    provider: { type: 'string', enum: ['GOOGLE_PLACES'] },
+    placeId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,300}$' },
+  },
+};
+
+const placeSelectionModeSchema: SchemaObject = {
+  type: 'string',
+  enum: ['RECOMMENDATION', 'DIRECT'],
+};
+
+const selectedPlaceSchema: SchemaObject = {
+  type: 'object',
+  required: ['provider', 'placeId'],
+  properties: {
+    provider: { type: 'string' },
+    placeId: { type: 'string' },
+    name: { type: 'string' },
+    recommendationPlaceId: uuid,
+    canonicalCandidateKey: { type: 'string' },
+    providerPlaceId: { type: 'string' },
+  },
+};
+
 export const createMeetupSchema: SchemaObject = {
   ...updateMeetupSchema,
-  required: [
-    'title',
-    'invitationDeadlineAt',
-    'searchRadiusM',
-    'placeType',
-    'inviteeIds',
-  ],
+  required: ['title', 'invitationDeadlineAt', 'inviteeIds'],
   oneOf: [
-    { required: ['scheduledAt'], not: { required: ['timePoll'] } },
     {
-      required: ['timePoll', 'preferenceDeadlineAt'],
-      not: { required: ['scheduledAt'] },
+      required: ['searchRadiusM', 'placeType'],
+      properties: {
+        placeSelectionMode: { type: 'string', enum: ['RECOMMENDATION'] },
+      },
+      not: { required: ['selectedPlace'] },
+      oneOf: [
+        { required: ['scheduledAt'], not: { required: ['timePoll'] } },
+        {
+          required: ['timePoll', 'preferenceDeadlineAt'],
+          not: { required: ['scheduledAt'] },
+          properties: {
+            timePoll: { type: 'object', not: { required: ['deadlineAt'] } },
+          },
+        },
+      ],
+    },
+    {
+      required: ['placeSelectionMode', 'selectedPlace'],
+      properties: { placeSelectionMode: { type: 'string', enum: ['DIRECT'] } },
+      not: {
+        anyOf: [
+          'searchRadiusM',
+          'placeType',
+          'preferenceDeadlineAt',
+          'voteDeadlineAt',
+        ].map((field) => ({ required: [field] })),
+      },
+      oneOf: [
+        { required: ['scheduledAt'], not: { required: ['timePoll'] } },
+        {
+          required: ['timePoll'],
+          not: { required: ['scheduledAt'] },
+          properties: {
+            timePoll: { type: 'object', required: ['deadlineAt'] },
+          },
+        },
+      ],
     },
   ],
   properties: {
     ...updateMeetupSchema.properties,
     ...inviteParticipantsSchema.properties,
+    placeSelectionMode: {
+      ...placeSelectionModeSchema,
+      default: 'RECOMMENDATION',
+    },
+    selectedPlace: directSelectedPlaceSchema,
     preferenceDeadlineAt: date,
     timePoll: {
       type: 'object',
       additionalProperties: false,
       required: ['options'],
-      properties: { options: { type: 'array', minItems: 2, items: date } },
+      properties: {
+        options: { type: 'array', minItems: 2, items: date },
+        deadlineAt: date,
+      },
     },
   },
 };
@@ -126,6 +190,15 @@ export const meetupSummarySchema: SchemaObject = {
 
     ...updateMeetupSchema.properties,
     scheduledAt: nullableDate,
+    placeSelectionMode: placeSelectionModeSchema,
+    selectedPlace: { ...selectedPlaceSchema, nullable: true },
+    searchRadiusM: {
+      type: 'integer',
+      nullable: true,
+      minimum: 100,
+      maximum: 50000,
+    },
+    placeType: { type: 'string', nullable: true },
     scheduleStatus: { type: 'string', enum: ['PENDING'] },
     preferenceDeadlineAt: date,
     preferenceDeadlinePassed: { type: 'boolean' },
@@ -243,6 +316,7 @@ export const meetupHistoryPageSchema: SchemaObject = {
           'meetupId',
           'title',
           'placeType',
+          'placeSelectionMode',
           'scheduledAt',
           'finishedAt',
           'selectedPlace',
@@ -251,26 +325,11 @@ export const meetupHistoryPageSchema: SchemaObject = {
           meetupId: uuid,
           title: { type: 'string' },
           description: { type: 'string', nullable: true },
-          placeType: { type: 'string', example: 'cafe' },
+          placeType: { type: 'string', example: 'cafe', nullable: true },
+          placeSelectionMode: placeSelectionModeSchema,
           scheduledAt: date,
           finishedAt: date,
-          selectedPlace: {
-            type: 'object',
-            required: [
-              'recommendationPlaceId',
-              'canonicalCandidateKey',
-              'provider',
-              'providerPlaceId',
-              'name',
-            ],
-            properties: {
-              recommendationPlaceId: uuid,
-              canonicalCandidateKey: { type: 'string' },
-              provider: { type: 'string' },
-              providerPlaceId: { type: 'string' },
-              name: { type: 'string' },
-            },
-          },
+          selectedPlace: selectedPlaceSchema,
         },
       },
     },

@@ -1,3 +1,4 @@
+import { AddDirectMeetupPlace1792480000000 } from '../src/infrastructure/database/migrations/1792480000000-add-direct-meetup-place';
 import { SetMeetupMemberPreferenceUseCase } from '../src/bounded-contexts/meetups/application/use-cases/set-meetup-member-preference.use-case';
 import { RenameNotificationDeliveries1792440000000 } from '../src/infrastructure/database/migrations/1792440000000-rename-notification-deliveries';
 import { ScheduleOutboxPushDelivery1792430000000 } from '../src/infrastructure/database/migrations/1792430000000-schedule-outbox-push-delivery';
@@ -105,13 +106,14 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         FinalizeMeetupTimePolls1792410000000,
         VersionMeetupSchedulesAndCollections1792420000000,
         ScheduleOutboxPushDelivery1792430000000,
-        RenameNotificationDeliveries1792440000000,
+        RenameNotificationDeliveries1792440000000,        AddDirectMeetupPlace1792480000000,
         CreateRecommendationResults1792110000000,
         AddMeetupVoting1792150000000,
       ],
     }).initialize();
     await db.runMigrations();
     // Prove the notification and poll migrations are reversible before inserting fixtures.
+    await db.undoLastMigration(); // direct meetup place
     await db.undoLastMigration(); // notification delivery table rename
     await db.undoLastMigration();
     await db.undoLastMigration();
@@ -220,6 +222,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => { meetup.leave(bob, new Date()); });
       expect((await store.findVisible(id, alice))?.timePollVotes?.counts).toEqual({});
       expect(await db.query('SELECT option_id FROM meetup_time_votes WHERE poll_id = $1', [timePoll!.id])).toHaveLength(2);
+      await db.undoLastMigration(); // direct meetup place
       await db.undoLastMigration(); // notification delivery table rename
       await db.undoLastMigration(); // scheduled outbox delivery
       await db.undoLastMigration(); // versioned schedules and collections
@@ -237,6 +240,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
       await store.updateLocked(id, (meetup) => {
         meetup.finalizeTimePoll(alice, { optionId: timePoll!.options[0].id, requestHash: 'a'.repeat(64) }, new Date());
       });
+      await db.undoLastMigration(); // direct meetup place
       await db.undoLastMigration(); // notification delivery table rename
       try {
         await expect(db.undoLastMigration()).rejects.toThrow(
@@ -442,6 +446,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const current = await catalog();
     expect(current).toHaveLength(29);
     expect(await db.query('SELECT count(*)::int AS count FROM activity_tags')).toEqual([{ count: 34 }]);
+    await db.undoLastMigration(); // direct meetup place
     await db.undoLastMigration(); // notification delivery table rename
     await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
@@ -544,6 +549,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     const second = randomUUID();
     const hash = 'a'.repeat(64);
     const response = { meetupId, budgetVnd: 0 };
+    await db.undoLastMigration(); // direct meetup place
     await db.undoLastMigration(); // notification delivery table rename
     await db.undoLastMigration(); // scheduled outbox delivery
     await db.undoLastMigration(); // versioned schedules and collections
@@ -572,6 +578,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
         { user_id: alice, receipt: { suggestionId: single, payloadHash: hash, response } },
         { user_id: bob, receipt: null },
       ]));
+      await db.undoLastMigration(); // direct meetup place
       await db.undoLastMigration(); // notification delivery table rename
       await db.undoLastMigration(); // scheduled outbox delivery
       await db.undoLastMigration(); // versioned schedules and collections
@@ -598,6 +605,7 @@ integration('Meetup PostgreSQL transactions and migrations', () => {
     expect(state).toMatchObject({
       id,
       status: 'inviting',
+      placeSelectionMode: 'RECOMMENDATION',
       recommendationMode: 'balanced',
       placeType: 'cafe',
     });

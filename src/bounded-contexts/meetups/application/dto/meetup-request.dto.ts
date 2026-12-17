@@ -1,4 +1,9 @@
 import {
+  GOOGLE_PLACE_ID,
+  PLACE_SELECTION_MODES,
+  type PlaceSelectionMode,
+} from '../../domain/value-objects/selected-place';
+import {
   MEETUP_TRAVEL_MODES,
   type MeetupTravelMode,
 } from '../../domain/value-objects/travel-mode';
@@ -76,7 +81,21 @@ export class InviteParticipantsRequest {
 
 const timezoneOffset = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
 
+export class SelectedPlaceRequest {
+  @IsIn(['GOOGLE_PLACES'])
+  provider: 'GOOGLE_PLACES';
+
+  @IsString()
+  @Matches(GOOGLE_PLACE_ID)
+  placeId: string;
+}
+
 export class MeetupTimePollRequest {
+  @ValidateIf(optional)
+  @IsISO8601({ strict: true })
+  @Matches(timezoneOffset)
+  deadlineAt?: string;
+
   @IsArray()
   @ArrayMinSize(2)
   @IsISO8601({ strict: true }, { each: true })
@@ -85,6 +104,16 @@ export class MeetupTimePollRequest {
 }
 
 export class CreateMeetupRequest extends InviteParticipantsRequest {
+  @ValidateIf(optional)
+  @IsIn(PLACE_SELECTION_MODES)
+  placeSelectionMode?: PlaceSelectionMode;
+
+  @ValidateIf(optional)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SelectedPlaceRequest)
+  selectedPlace?: SelectedPlaceRequest;
+
   @Transform(trim)
   @IsString()
   @Length(1, 150)
@@ -120,14 +149,22 @@ export class CreateMeetupRequest extends InviteParticipantsRequest {
   @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
   voteDeadlineAt?: string | null;
 
+  @ValidateIf(
+    (input: CreateMeetupRequest, value: unknown) =>
+      input.placeSelectionMode !== 'DIRECT' || value !== undefined,
+  )
   @IsInt()
   @Min(100)
   @Max(50000)
-  searchRadiusM: number;
+  searchRadiusM?: number;
 
+  @ValidateIf(
+    (input: CreateMeetupRequest, value: unknown) =>
+      input.placeSelectionMode !== 'DIRECT' || value !== undefined,
+  )
   @IsString()
   @Matches(/^[a-z][a-z0-9_]{0,99}$/)
-  placeType: string;
+  placeType?: string;
 }
 
 export class UpdateMeetupRequest {

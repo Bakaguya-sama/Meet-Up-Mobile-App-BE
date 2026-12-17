@@ -211,6 +211,7 @@ function pushContent(event: IntegrationEvent) {
           notificationId: event.eventId,
         },
       };
+    case 'MeetupFinalized.v2':
     case 'MeetupFinalized.v1':
       return {
         title: 'Meetup finalized',
@@ -218,7 +219,9 @@ function pushContent(event: IntegrationEvent) {
         data: {
           type: 'meetup.finalized',
           meetupId: event.meetupId,
-          placeId: event.placeId,
+          ...(event.eventName === 'MeetupFinalized.v1' && {
+            placeId: event.placeId,
+          }),
         },
       };
     case 'MeetupCreated.v1':

@@ -1,3 +1,4 @@
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { preferenceResponsesExpired } from '../../domain/aggregates/meetup.aggregate';
 import { randomUUID } from 'node:crypto';
 import { MeetupError } from '../../domain/errors/meetup.error';
@@ -130,6 +131,7 @@ export class SuggestMeetupPreferencesUseCase {
       );
     }
     const meetup = await this.store.findVisible(meetupId, actorId);
+    assertRecommendationMode(meetup?.placeSelectionMode);
     if (meetup)
       assertMeetupCollection(
         meetup,

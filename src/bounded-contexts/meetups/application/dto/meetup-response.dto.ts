@@ -53,6 +53,8 @@ export interface MeetupPreferencesSummaryResponseDto {
 export function toMeetupSummary(state: Omit<MeetupState, 'participants'>) {
   return {
     id: state.id,
+    placeSelectionMode: state.placeSelectionMode ?? 'RECOMMENDATION',
+    selectedPlace: state.directPlace ?? null,
     organizerId: state.organizerId,
     preferenceCollectionStatus:
       state.preferenceCollectionStatus ?? 'COLLECTING',

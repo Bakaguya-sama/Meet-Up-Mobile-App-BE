@@ -27,7 +27,8 @@ Outbox worker chỉ gửi push sau khi transaction nghiệp vụ đã commit. Bu
 | `MeetupTimeConfirmed.v1` | `meetup.time_confirmed` | Invited và accepted trừ organizer, khi poll chốt thường hoặc chốt sớm. |
 | `MeetupScheduleChanged.v1` | `meetup.schedule_changed` | Invited và accepted trừ organizer, khi giờ chính thức thực sự đổi. |
 | `MeetupCancelled.v1` | `meetup.cancelled` | Invited và accepted trừ organizer, khi hủy. |
-| `MeetupFinalized.v1` | `meetup.finalized` | Accepted trừ organizer, khi chốt địa điểm. |
+| `MeetupFinalized.v1` | `meetup.finalized` | Accepted trừ organizer khi chốt từ recommendation. |
+| `MeetupFinalized.v2` | `meetup.finalized` | Accepted trừ organizer khi chốt meetup `DIRECT`. Event có `placeSelectionMode`, `provider`, `providerPlaceId` và `scheduledAt`. Push dùng `meetupId` để mở detail. |
 | `MeetupReminderDue.v1` | `meetup.reminder` | Accepted tại lúc đọc lại trạng thái để gửi, gồm organizer. |
 | `MeetupChatMessageCreated.v1` | `chat.meetup_message` | Thành viên đủ quyền chat tại lúc gửi tin và lúc giao push, trừ người gửi. |
 | `DirectChatMessageCreated.v1` | `chat.direct_message` | Chỉ người nhận, nếu cuộc trò chuyện còn khớp và friendship vẫn accepted. |

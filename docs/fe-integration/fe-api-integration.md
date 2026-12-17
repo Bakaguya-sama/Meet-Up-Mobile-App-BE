@@ -77,7 +77,11 @@ Nguồn chuẩn: 18 file controller, 20 controller class, 98 HTTP route decorato
 
 | STT | Nhóm        | Tên                      | Method + Endpoint                                                    | Auth                 | Input                                                                                                                                                                 | Response                                                              | Error                                                                                             | Mục đích                                                                                                                                                                                                                                                                                           |
 | --- | ----------- | ------------------------ | -------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 33 | Meetups | Create meetup | `POST /api/v1/meetups` | Bearer user | `CreateMeetupRequest`: `scheduledAt` hoặc `timePoll.options` + `preferenceDeadlineAt` | `201 MeetupDetailResponse` | `400 INVALID_INPUT / MEETUP_INVITEE_UNAVAILABLE`<br>`409 MEETUP_TIME_POLL_UNAVAILABLE` | Organizer tự accepted. Xem [API 33](#api-33--tạo-meetup). |
+| 33 | Meetups | Create meetup | `POST /api/v1/meetups` | Bearer user | `CreateMeetupRequest`, gồm mode địa điểm và một cách chọn giờ | `201 MeetupDetailResponse` | `400 INVALID_INPUT` / `MEETUP_INVITEE_UNAVAILABLE`<br>`404 PLACE_NOT_FOUND`<br>`409 MEETUP_TIME_POLL_UNAVAILABLE`<br>`503 PLACE_LOOKUP_UNAVAILABLE` | Organizer tự accepted. Xem [API 33](#api-33--tạo-meetup). |
+| 33a | Places | Search | `POST /api/v1/places/search` | Bearer user | `SearchPlacesRequest` | `200 SearchPlacesResponse` | `400 INVALID_INPUT`<br>`429`<br>`503 PLACE_LOOKUP_UNAVAILABLE` | Tìm trước khi có meetup ID. [Luồng DIRECT](#tự-chọn-địa-điểm-direct). |
+| 33b | Places | Details | `GET /api/v1/places/:placeId` | Bearer user | Google place ID | `200 PlaceDetailsResponse` | `400 INVALID_INPUT`<br>`404 PLACE_NOT_FOUND`<br>`429`<br>`503 PLACE_LOOKUP_UNAVAILABLE` | Hiện chi tiết khi mở kết quả. [Luồng DIRECT](#tự-chọn-địa-điểm-direct). |
+| 33c | Meetups | Change direct place | `PATCH /api/v1/meetups/:meetupId/selected-place` | Bearer organizer | `ChangeMeetupSelectedPlaceRequest` | `200 MeetupDetailResponse` | `403 MEETUP_FORBIDDEN`<br>`404 PLACE_NOT_FOUND` / `MEETUP_NOT_FOUND`<br>`409 MEETUP_PLACE_SELECTION_MODE_MISMATCH` / `MEETUP_NOT_EDITABLE`<br>`503 PLACE_LOOKUP_UNAVAILABLE` | Đổi nơi trước khi chốt. [Luồng DIRECT](#tự-chọn-địa-điểm-direct). |
+| 33d | Meetups | Finalize direct | `POST /api/v1/meetups/:meetupId/finalize` | Bearer organizer | UUID path, body trống | `200 MeetupDetailResponse` | `403 MEETUP_FORBIDDEN`<br>`404 MEETUP_NOT_FOUND`<br>`409 MEETUP_SCHEDULE_REQUIRED` / `MEETUP_PLACE_SELECTION_MODE_MISMATCH` / `MEETUP_NOT_EDITABLE` | Retry trả trạng thái đã lưu. [Luồng DIRECT](#tự-chọn-địa-điểm-direct). |
 | 34  | Meetups     | List meetups             | `GET /api/v1/meetups`                                                | Bearer user          | Query `offset?`, `limit?`<br>Type: `MeetupPageParams`                                                                                                                 | `200 MeetupListResponse`                                              | `401/403`                                                                                         | Invited/accepted/closed visible                                                                                                                                                                                                                                                                    |
 | 35  | Meetups     | History                  | `GET /api/v1/meetups/history`                                        | Bearer user          | Paging                                                                                                                                                                | `200 MeetupHistoryListResponse`                                       | `401/403`                                                                                         | Finished meetup + selected snapshot                                                                                                                                                                                                                                                                |
 | 36  | Meetups     | Detail                   | `GET /api/v1/meetups/:meetupId`                                      | Bearer visible actor | meetupId UUID                                                                                                                                                         | `200 MeetupDetailResponse`                                            | `404 – MEETUP_NOT_FOUND`                                                                          | Canonical state cho UI                                                                                                                                                                                                                                                                             |
@@ -101,6 +105,8 @@ Nguồn chuẩn: 18 file controller, 20 controller class, 98 HTTP route decorato
 | 53  | Invite link | Accept                   | `POST /api/v1/meetup-invites/:token/accept`                          | Bearer user          | opaque token                                                                                                                                                          | `200 AcceptMeetupInviteResponse`                                      | `404/429`                                                                                         | Join bằng link                                                                                                                                                                                                                                                                                     |
 
 ### API 33 — Tạo meetup
+
+Xem [Tự chọn địa điểm](#tự-chọn-địa-điểm-direct) cho request `DIRECT`. Các payload dưới đây dùng mode mặc định `RECOMMENDATION`.
 
 `POST /api/v1/meetups` yêu cầu Bearer token của người dùng và trả `201 MeetupDetailResponse`. Organizer tự động ở trạng thái `accepted`.
 
@@ -144,6 +150,87 @@ Cả hai gửi `title` (1–150 ký tự sau khi trim), `invitationDeadlineAt`, 
 - Gửi datetime ISO 8601 có `Z` hoặc UTC offset. Poll cần ít nhất hai lựa chọn tương lai khác nhau theo thời điểm tuyệt đối. `preferenceDeadlineAt` phải ở tương lai và sớm hơn giờ hẹn cố định hoặc lựa chọn sớm nhất. Trong poll, backend dùng một hạn để khởi tạo cả `timePoll.deadlineAt` và hạn preferences vòng đầu. Host có thể chốt và đóng cả hai trước hạn theo Mục 9.2. Cả hai nhánh yêu cầu hạn nhận thành viên còn ở tương lai. Với giờ cố định, hạn nhận thành viên và hạn vote địa điểm nếu có phải ở trước hoặc bằng giờ hẹn.
 - `400 INVALID_INPUT` khi trộn hai nhánh, thiếu giờ/poll, thiếu hạn của nhánh poll hoặc dữ liệu sai. `400 MEETUP_INVITEE_UNAVAILABLE` khi invitee không đủ điều kiện. `409 MEETUP_TIME_POLL_UNAVAILABLE` khi nhánh tạo poll đang tắt. FE giữ dữ liệu form, báo poll chưa khả dụng và cho organizer chủ động chuyển sang **Hẹn ngay một giờ**.
 - Tạo poll mặc định tắt qua `MEETUP_TIME_POLL_CREATION_ENABLED`. Migration schema riêng lẻ chưa phát hành khả năng tạo poll. FE triển khai đọc meetup pending trước khi bật khả năng gửi nhánh poll. Xem [API vote giờ, chốt giờ và đóng thu thập sớm](#mục-92--bình-chọn-giờ-chốt-giờ-và-đóng-preferences-sớm).
+
+### Tự chọn địa điểm (DIRECT)
+
+Chọn địa điểm và chọn giờ là hai lựa chọn riêng. Form **Tự chọn địa điểm** luôn khả dụng. Request cũ bỏ `placeSelectionMode` tiếp tục dùng `RECOMMENDATION`. Cờ tạo poll cũ vẫn áp dụng cho recommendation. `DIRECT` hỗ trợ cả giờ cố định và poll khi cờ này tắt.
+
+1. **Tìm kiếm.** Gửi `POST /api/v1/places/search`. `query` được trim và dài 1–250 ký tự. `pageSize` mặc định 10, nhận 1–20. Nếu có `nextPageToken`, giữ nguyên `query` và `pageSize` khi gửi token vào `pageToken`. Danh sách rỗng vẫn trả 200. Lỗi 503 giữ nội dung form và cho thử lại.
+2. **Xem chi tiết.** Gọi `GET /api/v1/places/:placeId` khi mở một kết quả. Hiện các trường có dữ liệu, gồm rating và số lượt đánh giá. Hiển thị attribution của Google và bên cung cấp theo yêu cầu. Nút **Mở Google Maps** mở `googleMapsUri` khi có.
+3. **Chọn địa điểm này.** Giữ `provider` và `placeId` trên form. BE xác minh khi tạo hoặc đổi nơi. Nếu nhận `404 PLACE_NOT_FOUND`, giữ dữ liệu khác trên form để organizer chọn nơi khác.
+4. **Mời và chốt giờ.** Sau khi tạo, meetup ở `inviting` và người có quyền xem đã thấy `selectedPlace`. Khách nhận lời, chat và vote giờ nếu có poll. Dùng API vote và chốt giờ hiện tại. Chốt giờ chỉ ghi `scheduledAt`. Với `DIRECT`, bỏ các trường dành cho sở thích, vote địa điểm và bộ lọc recommendation.
+5. **Chốt meetup.** Organizer gọi API 33d khi có giờ chính thức. Sau khi chuyển sang `selected`, lời mời đang chờ không thể được nhận theo quy tắc hiện tại. Retry trả trạng thái đã lưu. Chỉ đổi nơi trước khi chốt. `placeType` và `searchRadiusM` là `null` nên các truy vấn lọc theo `placeType` không trả meetup `DIRECT`. Các thao tác preferences, AI, run, vote địa điểm và chốt theo run trả `409 MEETUP_PLACE_SELECTION_MODE_MISMATCH` trên `DIRECT`.
+6. **Hoàn tất và lịch sử.** Dùng API 44 sau giờ bắt đầu. Detail và history trả định danh nơi gặp. FE tải Place Details khi cần tên, địa chỉ hoặc rating. Khi tải chi tiết lỗi, vẫn giữ meetup và có thể mở Google Maps theo định danh.
+
+**Tìm kiếm và xem chi tiết**
+
+```json
+{"query":"cà phê Hồ Con Rùa","pageSize":10}
+```
+
+```json
+{"places":[{"placeId":"example-place","displayName":"Cà phê A","formattedAddress":"Quận 3, TP. Hồ Chí Minh"}],"nextPageToken":null}
+```
+
+Ví dụ response từ `GET /api/v1/places/example-place` khi có rating và URL.
+
+```json
+{"placeId":"example-place","displayName":"Cà phê A","rating":4.4,"userRatingCount":320,"googleMapsUri":"https://www.google.com/maps/search/?api=1&query=Ca%20phe%20A&query_place_id=example-place"}
+```
+
+**Tạo với giờ cố định**
+
+```json
+{
+  "title": "Gặp bạn",
+  "placeSelectionMode": "DIRECT",
+  "selectedPlace": {"provider": "GOOGLE_PLACES", "placeId": "example-place"},
+  "inviteeIds": ["fc327420-7e63-4c9c-a994-12297dd4d749"],
+  "invitationDeadlineAt": "2027-03-02T17:00:00+07:00",
+  "scheduledAt": "2027-03-02T19:30:00+07:00"
+}
+```
+
+**Tạo với bình chọn giờ**
+
+```json
+{
+  "title": "Gặp bạn",
+  "placeSelectionMode": "DIRECT",
+  "selectedPlace": {"provider": "GOOGLE_PLACES", "placeId": "example-place"},
+  "inviteeIds": ["fc327420-7e63-4c9c-a994-12297dd4d749"],
+  "invitationDeadlineAt": "2027-03-02T17:00:00+07:00",
+  "timePoll": {
+    "options": ["2027-03-02T19:30:00+07:00", "2027-03-02T20:00:00+07:00"],
+    "deadlineAt": "2027-03-02T18:00:00+07:00"
+  }
+}
+```
+
+Trích response 201 với giờ cố định.
+
+```json
+{"status":"inviting","placeSelectionMode":"DIRECT","scheduledAt":"2027-03-02T12:30:00.000Z","selectedPlace":{"provider":"GOOGLE_PLACES","placeId":"example-place"},"chosenRunId":null,"chosenRecommendationPlaceId":null,"searchRadiusM":null,"placeType":null}
+```
+
+Với poll, response 201 có `scheduledAt: null`, `scheduleStatus: "PENDING"` và `timePoll` chứa ID các lựa chọn và `deadlineAt`. Response `DIRECT` bỏ trường `preferenceDeadlineAt`.
+
+**Đổi nơi, chốt và lịch sử**
+
+Gửi `PATCH /api/v1/meetups/:meetupId/selected-place` với body bên dưới. Response 200 là detail với `selectedPlace` mới.
+
+```json
+{"provider":"GOOGLE_PLACES","placeId":"another-place"}
+```
+
+Gửi `POST /api/v1/meetups/:meetupId/finalize` với body trống. Response 200 có `status: "selected"`, `chosenAt`, `chosenById` và `selectedPlace`. Hai ID liên quan đến run là `null`.
+
+Sau khi hoàn tất, `GET /api/v1/meetups/history?offset=0&limit=20` trả trang theo quyền thành viên. Ví dụ một item `DIRECT`.
+
+```json
+{"items":[{"meetupId":"5dd7645e-58df-4f46-9517-8fcfcc30b986","title":"Gặp bạn","description":null,"placeType":null,"placeSelectionMode":"DIRECT","scheduledAt":"2027-03-02T12:30:00.000Z","finishedAt":"2027-03-02T14:00:00.000Z","selectedPlace":{"provider":"GOOGLE_PLACES","placeId":"another-place"}}],"total":1,"offset":0,"limit":20}
+```
+
 
 ### BE-33 — Preview và tham gia bằng link
 
@@ -246,6 +333,8 @@ Sau hạn hoặc khi host đã đóng sớm, sở thích chuyển chỉ đọc. 
 Ở 9.1, PUT và AI Suggest/confirmation mới sau hạn trả `409 PREFERENCE_DEADLINE_PASSED`. Retry đúng payload đã commit vẫn replay. Run mới bị từ chối với `409 MEETUP_SCHEDULE_REQUIRED` nếu chưa có giờ chính thức, hoặc `409 PREFERENCE_COLLECTION_OPEN` nếu còn hạn preferences. Khi mở vòng mới có hạn qua route reopen hiện có, gửi `expectedRound` cùng `preferenceDeadlineAt` mới. Client legacy chưa có hạn tiếp tục dùng luồng cũ.
 
 #### Mục 9.2 — Bình chọn giờ, chốt giờ và đóng preferences sớm
+
+Meetup [DIRECT](#tự-chọn-địa-điểm-direct) dùng cùng API vote và chốt giờ với deadline từ `timePoll.deadlineAt`. Đóng preferences sớm chỉ áp dụng cho recommendation.
 
 **Tách hai khu vực trên FE**, kể cả khi đặt trên cùng màn hình chi tiết. Mỗi khu vực có nút lưu, validation, loading, lỗi và retry riêng:
 
@@ -462,9 +551,11 @@ Attachment chỉ trả metadata và không lộ storage key/provider URL. Dùng 
 | R4  | `location:updated`                                                                        | server → client           | `{ownerId,meetupId,location:ProjectedLocationResponse}` | —                                                                              | `LocationUpdatedPayload`                     |
 | R5  | `meetup:chat-message`                                                                     | server → user room        | `MeetupChatMessageCreatedV1` reference-only             | —                                                                              | `MeetupChatMessageCreatedV1`                 |
 | R6  | `direct:chat-message`                                                                     | server → user room        | `DirectChatMessageCreatedV1` reference-only             | —                                                                              | `DirectChatMessageCreatedV1`                 |
-| R7  | Integration event name (`MeetupCreated.v1`, `VoteUpdated.v1`, `MeetupFinalized.v1`, v.v.) | server → user/meetup room | Union `IntegrationEvent`                                | —                                                                              | `IntegrationEvent`                           |
+| R7  | Integration event name (`MeetupCreated.v1`, `VoteUpdated.v1`, `MeetupFinalized.v1`, `MeetupFinalized.v2`, v.v.) | server → user/meetup room | Union `IntegrationEvent`                                | —                                                                              | `IntegrationEvent`                           |
 
 Sau event, FE refetch endpoint canonical; event không phải full UI model.
+
+Meetup `DIRECT` phát realtime `MeetupFinalized.v2`. Khi nhận event hoặc push `meetup.finalized`, FE mở lại detail theo `meetupId` để lấy giờ và `selectedPlace`. Push của `DIRECT` bỏ `placeId`. Recommendation tiếp tục dùng event `MeetupFinalized.v1` và push hiện có.
 
 ## 9. Swagger/OpenAPI đối chiếu
 

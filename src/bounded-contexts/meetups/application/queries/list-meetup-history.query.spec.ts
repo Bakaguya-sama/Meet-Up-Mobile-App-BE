@@ -64,6 +64,7 @@ describe('ListMeetupHistoryQuery', () => {
           title: 'Coffee Catchup',
           description: null,
           placeType: 'cafe',
+          placeSelectionMode: 'RECOMMENDATION',
           scheduledAt: scheduledAt.toISOString(),
           finishedAt: finishedAt.toISOString(),
           selectedPlace: {
@@ -71,6 +72,7 @@ describe('ListMeetupHistoryQuery', () => {
             canonicalCandidateKey: 'google-places:abc',
             provider: 'google-places',
             providerPlaceId: 'abc',
+            placeId: 'abc',
             name: 'The Coffee House',
           },
         },

@@ -23,18 +23,28 @@ export class ListMeetupHistoryQuery {
         ? { placeTypes: filters.placeTypes }
         : {}),
     });
-    const references = page.items.map((item) => ({
-      meetupId: item.id,
-      runId: item.chosenRunId,
-      recommendationPlaceId: item.chosenRecommendationPlaceId,
-    }));
-    const snapshots =
-      await this.recommendationHistory.getSelectedPlaceSnapshots(references);
+    const references = page.items.flatMap((item) =>
+      item.chosenRunId && item.chosenRecommendationPlaceId
+        ? [
+            {
+              meetupId: item.id,
+              runId: item.chosenRunId,
+              recommendationPlaceId: item.chosenRecommendationPlaceId,
+            },
+          ]
+        : [],
+    );
+    const snapshots = references.length
+      ? await this.recommendationHistory.getSelectedPlaceSnapshots(references)
+      : [];
     const snapshotsByPlaceId = new Map(
       snapshots.map((snapshot) => [snapshot.recommendationPlaceId, snapshot]),
     );
     const items = page.items.map((meetup) => {
-      const place = snapshotsByPlaceId.get(meetup.chosenRecommendationPlaceId);
+      if (meetup.directPlace) return toMeetupHistoryItem(meetup);
+      const place = meetup.chosenRecommendationPlaceId
+        ? snapshotsByPlaceId.get(meetup.chosenRecommendationPlaceId)
+        : undefined;
       if (
         !place ||
         place.meetupId !== meetup.id ||

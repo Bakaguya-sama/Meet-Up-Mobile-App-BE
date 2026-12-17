@@ -386,6 +386,8 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
         'meetup.placeType',
         'meetup.scheduledAt',
         'meetup.finishedAt',
+        'meetup.placeSelectionMode',
+        'meetup.directPlace',
         'meetup.chosenRunId',
         'meetup.chosenRecommendationPlaceId',
       ])
@@ -393,8 +395,10 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       .andWhere(
         'meetup.finishedAt IS NOT NULL AND meetup.scheduledAt IS NOT NULL',
       )
-      .andWhere('meetup.chosenRunId IS NOT NULL')
-      .andWhere('meetup.chosenRecommendationPlaceId IS NOT NULL');
+      .andWhere(
+        '((meetup.chosenRunId IS NOT NULL AND meetup.chosenRecommendationPlaceId IS NOT NULL) OR (meetup.placeSelectionMode = :direct AND meetup.directPlace IS NOT NULL AND meetup.chosenAt IS NOT NULL))',
+        { direct: 'DIRECT' },
+      );
 
     this.applyListFilters(queryBuilder, input, 'history');
 
@@ -405,11 +409,7 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
       .limit(input.limit)
       .getManyAndCount();
     const items: MeetupHistoryRecord[] = rows.flatMap((row) => {
-      if (
-        !row.finishedAt ||
-        !row.chosenRunId ||
-        !row.chosenRecommendationPlaceId
-      ) {
+      if (!row.finishedAt || !row.scheduledAt) {
         return [];
       }
       return [
@@ -418,7 +418,9 @@ export class TypeOrmMeetupRepository implements MeetupStorePort {
           title: row.title,
           description: row.description,
           placeType: row.placeType,
-          scheduledAt: row.scheduledAt!,
+          placeSelectionMode: row.placeSelectionMode,
+          directPlace: row.directPlace,
+          scheduledAt: row.scheduledAt,
           finishedAt: row.finishedAt,
           chosenRunId: row.chosenRunId,
           chosenRecommendationPlaceId: row.chosenRecommendationPlaceId,

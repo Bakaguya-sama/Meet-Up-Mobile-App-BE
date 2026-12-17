@@ -3,21 +3,25 @@ import type { SelectedPlaceHistorySnapshot } from '../../../recommendations/appl
 
 export function toMeetupHistoryItem(
   meetup: MeetupHistoryRecord,
-  place: SelectedPlaceHistorySnapshot,
+  place?: SelectedPlaceHistorySnapshot,
 ) {
   return {
     meetupId: meetup.id,
+    placeSelectionMode: meetup.placeSelectionMode ?? 'RECOMMENDATION',
     title: meetup.title,
     description: meetup.description,
     placeType: meetup.placeType,
     scheduledAt: meetup.scheduledAt.toISOString(),
     finishedAt: meetup.finishedAt.toISOString(),
-    selectedPlace: {
-      recommendationPlaceId: place.recommendationPlaceId,
-      canonicalCandidateKey: place.canonicalCandidateKey,
-      provider: place.provider,
-      providerPlaceId: place.providerPlaceId,
-      name: place.name,
-    },
+    selectedPlace: place
+      ? {
+          recommendationPlaceId: place.recommendationPlaceId,
+          canonicalCandidateKey: place.canonicalCandidateKey,
+          provider: place.provider,
+          providerPlaceId: place.providerPlaceId,
+          name: place.name,
+          placeId: place.providerPlaceId,
+        }
+      : meetup.directPlace!,
   };
 }

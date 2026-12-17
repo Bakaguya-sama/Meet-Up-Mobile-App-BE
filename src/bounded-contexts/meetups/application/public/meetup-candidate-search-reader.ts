@@ -1,3 +1,4 @@
+import { assertRecommendationMode } from '../../domain/value-objects/selected-place';
 import { MeetupError } from '../../domain/errors/meetup.error';
 import type { MeetupStorePort } from '../ports/persistence/meetup-store.port';
 
@@ -28,6 +29,7 @@ export class MeetupCandidateSearchReader {
         'Only the organizer can search for candidate places',
       );
     }
+    assertRecommendationMode(meetup.placeSelectionMode);
     if (!['inviting', 'choosing'].includes(meetup.status)) {
       throw new MeetupError(
         'MEETUP_INVALID_TRANSITION',
@@ -53,6 +55,12 @@ export class MeetupCandidateSearchReader {
       throw new MeetupError(
         'MEETUP_INSUFFICIENT_PARTICIPANTS',
         'At least two accepted members are required to search for places',
+      );
+    }
+    if (meetup.placeType === null || meetup.searchRadiusM === null) {
+      throw new MeetupError(
+        'INVALID_INPUT',
+        'Missing recommendation search settings',
       );
     }
     return {
