@@ -17,6 +17,7 @@ export const INTEGRATION_EVENT_NAMES = [
   'MeetupChatMessageCreated.v1',
   'DirectChatMessageCreated.v1',
   'NearbyFriendDetected.v1',
+  'MomentCommentCreated.v1',
 ] as const;
 
 export type IntegrationEventName = (typeof INTEGRATION_EVENT_NAMES)[number];
@@ -114,6 +115,15 @@ export type NearbyFriendDetectedV1 =
     friendId: string;
   };
 
+export type MomentCommentCreatedV1 =
+  EventMetadata<'MomentCommentCreated.v1'> & {
+    postId: string;
+    commentId: string;
+    authorUserId: string;
+    recipientUserId: string;
+    parentCommentId?: string;
+  };
+
 export type IntegrationEvent =
   | MeetupCreatedV1
   | MeetupLifecycleV1
@@ -127,7 +137,8 @@ export type IntegrationEvent =
   | MeetupInviteLinkAcceptedV1
   | MeetupChatMessageCreatedV1
   | DirectChatMessageCreatedV1
-  | NearbyFriendDetectedV1;
+  | NearbyFriendDetectedV1
+  | MomentCommentCreatedV1;
 
 export const EVENT_ERROR_CODES = {
   UNAUTHORIZED: 'UNAUTHORIZED',
@@ -153,6 +164,7 @@ const FORBIDDEN_SENSITIVE_KEYS = new Set([
   'token',
   'downloadurl',
   'textcontent',
+  'content',
   'attachments',
 ]);
 
@@ -244,6 +256,18 @@ export function isIntegrationEvent(value: unknown): value is IntegrationEvent {
       );
     case 'NearbyFriendDetected.v1':
       return hasStrings(value, 'friendId');
+    case 'MomentCommentCreated.v1':
+      return (
+        hasStrings(
+          value,
+          'postId',
+          'commentId',
+          'authorUserId',
+          'recipientUserId',
+        ) &&
+        (value.parentCommentId === undefined ||
+          typeof value.parentCommentId === 'string')
+      );
   }
 
   return false;

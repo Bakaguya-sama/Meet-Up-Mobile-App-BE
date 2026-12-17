@@ -1,10 +1,13 @@
-import { ConflictException, type ConfigService } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { MomentError } from '../domain/errors/moment.error';
 import type { FriendshipReader } from '../../friends/application/public/friendship-reader';
 import type { UserDirectory } from '../../auth/application/public/user-directory';
 import type { MeetupMembershipReader } from '../../meetups/application/public/meetup-membership-reader';
-import type { FileStoragePort } from '../../../infrastructure/files/file-storage.port';
-import type { MomentsPersistencePort } from './ports/moments-persistence.port';
+import type { MomentMediaStoragePort } from './ports/moment-media-storage.port';
+import type {
+  MomentsPersistencePort,
+  MomentsQueryPort,
+} from './ports/moments-persistence.port';
 import { MomentsService } from './moments.service';
 
 describe('MomentsService create idempotency', () => {
@@ -30,8 +33,9 @@ describe('MomentsService create idempotency', () => {
         }),
       )
       .digest('hex');
+    const transaction = jest.fn();
     const db: MomentsPersistencePort = {
-      query: jest.fn(async (sql: string) => {
+      query: jest.fn((sql: string) => {
         if (sql.includes('SELECT id,request_hash,status FROM moment_posts'))
           return [{ id: postId, request_hash: hash, status: 'ready' }];
         if (sql.includes('SELECT p.id,p.meetup_id,p.author_id'))
@@ -52,7 +56,7 @@ describe('MomentsService create idempotency', () => {
           return [];
         throw new Error(`Unexpected query: ${sql}`);
       }),
-      transaction: jest.fn(),
+      transaction,
     };
     const memberships = {
       areAcceptedInMomentMeetup: jest.fn().mockResolvedValue(true),
@@ -64,10 +68,11 @@ describe('MomentsService create idempotency', () => {
           { id: authorId, displayName: 'Author', avatarUrl: null },
         ]),
     } as unknown as UserDirectory;
-    const storage = { upload: jest.fn() } as unknown as FileStoragePort;
+    const upload = jest.fn();
+    const storage = { upload } as unknown as MomentMediaStoragePort;
     const service = new MomentsService(
       db,
-      { get: jest.fn().mockReturnValue(false) } as unknown as ConfigService,
+      { videoEnabled: jest.fn().mockReturnValue(false) },
       storage,
       memberships,
       {} as FriendshipReader,
@@ -93,8 +98,8 @@ describe('MomentsService create idempotency', () => {
     });
 
     expect(result.id).toBe(postId);
-    expect(storage.upload).not.toHaveBeenCalled();
-    expect(db.transaction).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it('does not replay a request from a different meetup', async () => {
@@ -104,8 +109,19 @@ describe('MomentsService create idempotency', () => {
     const secondMeetupId = '33333333-3333-4333-8333-333333333333';
     const clientRequestId = '44444444-4444-4444-8444-444444444444';
     let storedHash: string | undefined;
+    const manager: MomentsQueryPort = {
+      query: jest.fn((sql: string, parameters?: unknown[]) => {
+        if (sql.includes('INSERT INTO moment_posts'))
+          storedHash = parameters?.[4] as string;
+        return Promise.resolve([]);
+      }),
+      addOutbox: jest.fn().mockResolvedValue(undefined),
+    };
+    const transaction = jest.fn(
+      <T>(work: (manager: MomentsQueryPort) => Promise<T>) => work(manager),
+    );
     const db: MomentsPersistencePort = {
-      query: jest.fn(async (sql: string) => {
+      query: jest.fn((sql: string) => {
         if (sql.includes('SELECT id,request_hash,status FROM moment_posts')) {
           return storedHash
             ? [{ id: postId, request_hash: storedHash, status: 'ready' }]
@@ -130,15 +146,7 @@ describe('MomentsService create idempotency', () => {
           return [];
         throw new Error(`Unexpected query: ${sql}`);
       }),
-      transaction: jest.fn(async (work) =>
-        work({
-          query: jest.fn(async (sql: string, parameters?: unknown[]) => {
-            if (sql.includes('INSERT INTO moment_posts'))
-              storedHash = parameters?.[4] as string;
-            return [];
-          }),
-        }),
-      ),
+      transaction,
     };
     const memberships = {
       areAcceptedInMomentMeetup: jest.fn().mockResolvedValue(true),
@@ -152,8 +160,8 @@ describe('MomentsService create idempotency', () => {
     } as unknown as UserDirectory;
     const service = new MomentsService(
       db,
-      { get: jest.fn().mockReturnValue(false) } as unknown as ConfigService,
-      {} as FileStoragePort,
+      { videoEnabled: jest.fn().mockReturnValue(false) },
+      {} as MomentMediaStoragePort,
       memberships,
       {} as FriendshipReader,
       users,
@@ -175,7 +183,66 @@ describe('MomentsService create idempotency', () => {
         content: 'Coffee after work',
         files: [],
       }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(db.transaction).toHaveBeenCalledTimes(1);
+    ).rejects.toMatchObject({
+      code: 'MOMENT_CONFLICT',
+    } satisfies Partial<MomentError>);
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MomentsService deletion serialization', () => {
+  it('locks the post before selecting attachments for cleanup', async () => {
+    const postId = '11111111-1111-4111-8111-111111111111';
+    const authorId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const statements: string[] = [];
+    const manager: MomentsQueryPort = {
+      query: jest.fn((sql: string) => {
+        statements.push(sql);
+        if (sql.includes('SELECT author_id,status FROM moment_posts'))
+          return Promise.resolve([{ author_id: authorId, status: 'ready' }]);
+        if (sql.includes('SELECT storage_key,resource_type,format'))
+          return Promise.resolve([
+            {
+              storage_key: 'moments/post/attachment',
+              resource_type: 'image',
+              format: 'jpg',
+            },
+          ]);
+        return Promise.resolve([]);
+      }),
+      addOutbox: jest.fn().mockResolvedValue(undefined),
+    };
+    const db: MomentsPersistencePort = {
+      query: jest.fn((sql: string) => {
+        if (sql.includes('SELECT id,author_id,status FROM moment_posts'))
+          return Promise.resolve([
+            { id: postId, author_id: authorId, status: 'ready' },
+          ]);
+        return Promise.resolve([]);
+      }),
+      transaction: async <T>(work: (query: MomentsQueryPort) => Promise<T>) =>
+        work(manager),
+    };
+    const service = new MomentsService(
+      db,
+      { videoEnabled: () => false },
+      {
+        delete: jest.fn().mockResolvedValue(undefined),
+      } as unknown as MomentMediaStoragePort,
+      {} as MeetupMembershipReader,
+      {} as FriendshipReader,
+      {} as UserDirectory,
+    );
+
+    await service.delete(authorId, postId);
+
+    const lockIndex = statements.findIndex((sql) =>
+      sql.includes('SELECT author_id,status FROM moment_posts'),
+    );
+    const attachmentIndex = statements.findIndex((sql) =>
+      sql.includes('SELECT storage_key,resource_type,format'),
+    );
+    expect(lockIndex).toBeGreaterThanOrEqual(0);
+    expect(attachmentIndex).toBeGreaterThan(lockIndex);
   });
 });

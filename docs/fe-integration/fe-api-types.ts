@@ -174,11 +174,7 @@ export interface LocationPermissionResponse {
 // ---------------------------------------------------------------------------
 
 export type FriendshipStatus =
-  | 'pending'
-  | 'accepted'
-  | 'rejected'
-  | 'unfriended'
-  | 'blocked';
+  'pending' | 'accepted' | 'rejected' | 'unfriended' | 'blocked';
 
 export interface FriendshipResponse {
   id: UUID;
@@ -887,6 +883,7 @@ export interface FavoritePlaceResponse {
 // ---------------------------------------------------------------------------
 
 export type MomentAudience = 'members' | 'friends';
+export type MomentPostStatus = 'published' | 'hidden';
 export type MomentAttachmentKind = 'photo' | 'video';
 
 export interface MomentCapabilitiesResponse {
@@ -930,6 +927,7 @@ export interface MomentPostResponse {
   author: MomentAuthorResponse | null;
   content: string | null;
   audience: MomentAudience;
+  status: MomentPostStatus;
   createdAt: ISODateTime;
   likeCount: number;
   commentCount: number;
@@ -952,7 +950,31 @@ export interface MomentCommentResponse {
   authorId: UUID;
   content: string;
   createdAt: ISODateTime;
+  parentCommentId: UUID | null;
+  likeCount: number;
+  likedByMe: boolean;
   author: MomentAuthorResponse | null;
+}
+
+export interface UpdateMomentContentRequest {
+  content: string;
+}
+
+export interface ChangeMomentStatusRequest {
+  status: MomentPostStatus;
+}
+
+export interface MomentCommentLikeResponse {
+  commentId: UUID;
+  likeCount: number;
+  likedByMe: boolean;
+}
+
+export interface MomentCommentNotificationData {
+  type: 'moment.comment' | 'moment.comment_reply';
+  postId: UUID;
+  commentId: UUID;
+  notificationId: UUID;
 }
 
 export interface MomentCommentPageResponse {
@@ -1021,11 +1043,28 @@ export interface DirectChatMessageResponse {
 
 /** FCM data for schedule and chat in §9.5. Fetch current HTTP state on open. */
 export type SchedulingAndChatPushData =
-  | { type: 'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder'; meetupId: UUID; notificationId: UUID }
+  | {
+      type:
+        'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder';
+      meetupId: UUID;
+      notificationId: UUID;
+    }
   | { type: 'meetup.cancelled'; meetupId: UUID }
   | { type: 'meetup.finalized'; meetupId: UUID; placeId: UUID }
-  | { type: 'chat.meetup_message'; meetupId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID }
-  | { type: 'chat.direct_message'; peerId: UUID; conversationId: UUID; messageId: UUID; notificationId: UUID };
+  | {
+      type: 'chat.meetup_message';
+      meetupId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    }
+  | {
+      type: 'chat.direct_message';
+      peerId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    };
 // ---------------------------------------------------------------------------
 
 export interface RegisterDeviceTokenRequest {
@@ -1127,7 +1166,8 @@ export type IntegrationEventName =
   | 'MeetupFinalized.v1'
   | 'MeetupInviteLinkAccepted.v1'
   | 'MeetupChatMessageCreated.v1'
-  | 'DirectChatMessageCreated.v1';
+  | 'DirectChatMessageCreated.v1'
+  | 'MomentCommentCreated.v1';
 
 export interface EventMetadata<T extends IntegrationEventName> {
   eventId: UUID;
@@ -1147,7 +1187,9 @@ export interface MeetupLifecycleV1 extends EventMetadata<
 > {
   meetupId: UUID;
 }
-export interface MeetupScheduleEventV1 extends EventMetadata<'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1'> {
+export interface MeetupScheduleEventV1 extends EventMetadata<
+  'MeetupTimeConfirmed.v1' | 'MeetupScheduleChanged.v1'
+> {
   meetupId: UUID;
   scheduledAt: ISODateTime;
   scheduleRevision: number;
@@ -1201,6 +1243,13 @@ export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMes
   messageId: UUID;
   senderUserId: UUID;
   recipientUserId: UUID;
+}
+export interface MomentCommentCreatedV1 extends EventMetadata<'MomentCommentCreated.v1'> {
+  postId: UUID;
+  commentId: UUID;
+  authorUserId: UUID;
+  recipientUserId: UUID;
+  parentCommentId?: UUID;
 }
 
 export type IntegrationEvent =

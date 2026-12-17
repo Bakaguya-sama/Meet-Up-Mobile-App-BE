@@ -195,6 +195,86 @@ describe('OutboxDispatcher nearby notification', () => {
   });
 });
 
+describe('OutboxDispatcher moment comment notifications', () => {
+  it('notifies the post author for a new comment without including comment text', async () => {
+    const realtime = { publish: jest.fn() };
+    const push = { send: jest.fn() };
+    const dispatcher = new OutboxDispatcher(realtime, push);
+    const event = {
+      eventId: 'event-comment',
+      eventName: 'MomentCommentCreated.v1' as const,
+      occurredAt: '2030-01-01T00:00:00Z',
+      postId: 'post',
+      commentId: 'comment',
+      authorUserId: 'commenter',
+      recipientUserId: 'post-author',
+    };
+
+    await dispatcher.dispatch(event, 'realtime', ['post-author']);
+    await dispatcher.dispatch(event, 'push', ['post-author']);
+
+    expect(realtime.publish).toHaveBeenCalledWith({
+      room: 'user:post-author',
+      eventName: 'moment:comment-created',
+      eventId: event.eventId,
+      payload: event,
+    });
+    expect(push.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'post-author',
+        title: 'New comment',
+        data: {
+          type: 'moment.comment',
+          postId: 'post',
+          commentId: 'comment',
+          notificationId: event.eventId,
+        },
+      }),
+    );
+    expect(JSON.stringify(push.send.mock.calls)).not.toContain('text');
+  });
+
+  it('notifies the parent comment author for a reply and suppresses self-notifications', async () => {
+    const push = { send: jest.fn() };
+    const dispatcher = new OutboxDispatcher({ publish: jest.fn() }, push);
+    const event = {
+      eventId: 'event-reply',
+      eventName: 'MomentCommentCreated.v1' as const,
+      occurredAt: '2030-01-01T00:00:00Z',
+      postId: 'post',
+      commentId: 'reply',
+      parentCommentId: 'parent',
+      authorUserId: 'replier',
+      recipientUserId: 'parent-author',
+    };
+
+    await dispatcher.dispatch(event, 'push', ['parent-author', 'replier']);
+    expect(push.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientId: 'parent-author',
+        title: 'New reply',
+        data: {
+          type: 'moment.comment_reply',
+          postId: 'post',
+          commentId: 'reply',
+          notificationId: event.eventId,
+        },
+      }),
+    );
+
+    await dispatcher.dispatch(
+      {
+        ...event,
+        authorUserId: 'parent-author',
+        recipientUserId: 'parent-author',
+      },
+      'push',
+      ['parent-author'],
+    );
+    expect(push.send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('OutboxDispatcher preference collection', () => {
   it('notifies the specified personal rooms so invited participants can refresh state', async () => {
     const realtime = { publish: jest.fn() };

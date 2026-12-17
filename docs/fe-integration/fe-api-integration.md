@@ -429,10 +429,19 @@ Sau commit, `MeetupMemberChanged.v1` được gửi vào user room của organiz
 | `GET` | `/api/v1/moments/feed?cursor=&limit=20` | Bài `friends` của bạn bè hiện còn accepted. |
 | `GET` | `/api/v1/moments/:postId` | Chi tiết link trực tiếp, áp dụng cùng quyền như album/feed. |
 | `PUT` | `/api/v1/moments/:postId/audience` | Body `{ "audience": "members" | "friends" }`; chỉ tác giả đang là thành viên accepted đổi được. |
+| `PUT` | `/api/v1/moments/:postId/status` | Body `{ "status": "published" | "hidden" }`; bài hidden không hiện với viewer khác và chỉ tác giả đang accepted đổi được. |
+| `PATCH` | `/api/v1/moments/:postId` | Body `{ "content": "..." }`; có thể gửi chuỗi rỗng nếu bài vẫn còn attachment. |
+| `POST` | `/api/v1/moments/:postId/attachments` | Multipart lặp field `files`; tác giả thêm ảnh/video vào bài hiện có. |
+| `DELETE` | `/api/v1/moments/:postId/attachments/:attachmentId` | Tác giả xóa một attachment; bài cần còn nội dung hoặc media khác. |
 | `DELETE` | `/api/v1/moments/:postId` | Tác giả xóa mềm bài; media được đưa vào hàng cleanup có retry. |
 | `PUT` / `DELETE` | `/api/v1/moments/:postId/like` | Like/unlike idempotent; response là `MomentPostResponse` đã cập nhật. |
 | `GET` / `POST` | `/api/v1/moments/:postId/comments` | Comment phân trang hoặc tạo comment 1–1000 ký tự. |
+| `PATCH` | `/api/v1/moments/comments/:commentId` | Tác giả comment sửa nội dung của mình. |
+| `POST` | `/api/v1/moments/comments/:commentId/replies` | Tạo reply một cấp; response có `parentCommentId`. |
+| `PUT` / `DELETE` | `/api/v1/moments/comments/:commentId/like` | Like/unlike comment idempotent. |
 | `DELETE` | `/api/v1/moments/comments/:commentId` | Commenter hoặc tác giả bài được xóa comment. |
+
+Post responses include `status` (`published` or `hidden`) separately from `audience` (`members` or `friends`). Hidden posts are omitted from album/feed and cannot be opened through direct links or media URLs by other viewers; the author can still open and edit the hidden post. A top-level comment triggers `moment:comment-created` realtime and push for the post author. A reply triggers the same event and a push for the parent comment author. Event payloads contain IDs, not comment text.
 
 Bài mặc định chỉ dành cho thành viên meetup. Feed bạn bè chỉ cấp quyền nếu friendship hiện vẫn accepted; block/unfriend làm mất quyền ở feed, detail, comment, like và media. Bài trong feed không trả `meetupId` hay chi tiết meetup; quyền xem album vẫn kiểm tra riêng. Người ngoài, người chỉ được mời, người đã rời hoặc bị loại không được đọc album hay xin media URL. Backend hiện không có API báo cáo bài/comment.
 

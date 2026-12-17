@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { TypeOrmTransactionalOutbox } from '../../../../../infrastructure/outbox/persistence/typeorm-outbox.port';
 import type {
   MomentsPersistencePort,
   MomentsQueryPort,
@@ -14,6 +15,12 @@ export class TypeOrmMomentsPersistence implements MomentsPersistencePort {
   }
 
   transaction<T>(work: (manager: MomentsQueryPort) => Promise<T>): Promise<T> {
-    return this.dataSource.transaction((manager) => work(manager));
+    return this.dataSource.transaction((manager) =>
+      work({
+        query: (sql, parameters) => manager.query(sql, parameters),
+        addOutbox: (event, delivery) =>
+          new TypeOrmTransactionalOutbox(manager).add(event, delivery),
+      }),
+    );
   }
 }

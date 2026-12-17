@@ -64,6 +64,33 @@ describe('integration event contract', () => {
     ).toBe(true);
   });
 
+  it('accepts privacy-safe moment comment and reply notification events', () => {
+    expect(
+      isIntegrationEvent({
+        eventId,
+        eventName: 'MomentCommentCreated.v1',
+        occurredAt: '2026-12-17T00:00:00.000Z',
+        postId: '3cac3fec-7fb1-4ef4-8a4e-77f0177e510d',
+        commentId: '483379b5-6fbf-46b2-bab9-d67fbe1c5cbf',
+        authorUserId: 'a6d1f34d-09e9-49b5-bf30-3cb989dbd95c',
+        recipientUserId: 'd54a1f2c-5cc3-4aed-b4d9-69374b05a88b',
+        parentCommentId: 'e028c77f-4a8c-4aa9-87e2-85f7428a8de6',
+      }),
+    ).toBe(true);
+    expect(
+      isIntegrationEvent({
+        eventId,
+        eventName: 'MomentCommentCreated.v1',
+        occurredAt: '2026-12-17T00:00:00.000Z',
+        postId: '3cac3fec-7fb1-4ef4-8a4e-77f0177e510d',
+        commentId: '483379b5-6fbf-46b2-bab9-d67fbe1c5cbf',
+        authorUserId: 'a6d1f34d-09e9-49b5-bf30-3cb989dbd95c',
+        recipientUserId: 'd54a1f2c-5cc3-4aed-b4d9-69374b05a88b',
+        content: 'comment text is not allowed in durable events',
+      }),
+    ).toBe(false);
+  });
+
   it('rejects signed attachment URLs in durable chat events', () => {
     expect(
       isIntegrationEvent({

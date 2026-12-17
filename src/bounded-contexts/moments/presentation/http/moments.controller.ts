@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Put,
@@ -56,8 +57,17 @@ export class MomentPageRequest {
 export class CreateMomentCommentRequest {
   @IsString() @Length(1, 1000) content: string;
 }
+export class UpdateMomentCommentRequest {
+  @IsString() @Length(1, 1000) content: string;
+}
 export class ChangeMomentAudienceRequest {
   @IsIn(['members', 'friends']) audience: 'members' | 'friends';
+}
+export class ChangeMomentStatusRequest {
+  @IsIn(['published', 'hidden']) status: 'published' | 'hidden';
+}
+export class UpdateMomentContentRequest {
+  @IsString() @Length(0, 2000) content: string;
 }
 
 @ApiTags('Moments')
@@ -147,6 +157,42 @@ export class MomentsController {
     return { deleted: true };
   }
 
+  @Patch('moments/:postId')
+  @Header('Cache-Control', 'no-store')
+  updateContent(
+    @CurrentUser('id') actor: string,
+    @Param('postId', new ParseUUIDPipe()) id: string,
+    @Body() body: UpdateMomentContentRequest,
+  ) {
+    return this.moments.updateContent(actor, id, body.content);
+  }
+
+  @Post('moments/:postId/attachments')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FilesInterceptor('files', 5, {
+      limits: { fileSize: 20 * 1024 * 1024, files: 5 },
+    }),
+  )
+  @Header('Cache-Control', 'no-store')
+  addAttachments(
+    @CurrentUser('id') actor: string,
+    @Param('postId', new ParseUUIDPipe()) id: string,
+    @UploadedFiles() files: Express.Multer.File[] = [],
+  ) {
+    return this.moments.addAttachments(actor, id, files.map(toMomentUpload));
+  }
+
+  @Delete('moments/:postId/attachments/:attachmentId')
+  @Header('Cache-Control', 'no-store')
+  deleteAttachment(
+    @CurrentUser('id') actor: string,
+    @Param('postId', new ParseUUIDPipe()) postId: string,
+    @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
+  ) {
+    return this.moments.deleteAttachment(actor, postId, attachmentId);
+  }
+
   @Put('moments/:postId/audience')
   @Header('Cache-Control', 'no-store')
   changeAudience(
@@ -155,6 +201,16 @@ export class MomentsController {
     @Body() body: ChangeMomentAudienceRequest,
   ) {
     return this.moments.setAudience(actor, id, body.audience);
+  }
+
+  @Put('moments/:postId/status')
+  @Header('Cache-Control', 'no-store')
+  changeStatus(
+    @CurrentUser('id') actor: string,
+    @Param('postId', new ParseUUIDPipe()) id: string,
+    @Body() body: ChangeMomentStatusRequest,
+  ) {
+    return this.moments.setPublicationStatus(actor, id, body.status);
   }
 
   @Put('moments/:postId/like')
@@ -193,6 +249,44 @@ export class MomentsController {
     @Body() body: CreateMomentCommentRequest,
   ) {
     return this.moments.addComment(actor, id, body.content);
+  }
+
+  @Post('moments/comments/:commentId/replies')
+  @Header('Cache-Control', 'no-store')
+  replyToComment(
+    @CurrentUser('id') actor: string,
+    @Param('commentId', new ParseUUIDPipe()) id: string,
+    @Body() body: CreateMomentCommentRequest,
+  ) {
+    return this.moments.addReply(actor, id, body.content);
+  }
+
+  @Patch('moments/comments/:commentId')
+  @Header('Cache-Control', 'no-store')
+  updateComment(
+    @CurrentUser('id') actor: string,
+    @Param('commentId', new ParseUUIDPipe()) id: string,
+    @Body() body: UpdateMomentCommentRequest,
+  ) {
+    return this.moments.updateComment(actor, id, body.content);
+  }
+
+  @Put('moments/comments/:commentId/like')
+  @Header('Cache-Control', 'no-store')
+  likeComment(
+    @CurrentUser('id') actor: string,
+    @Param('commentId', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.moments.setCommentLike(actor, id, true);
+  }
+
+  @Delete('moments/comments/:commentId/like')
+  @Header('Cache-Control', 'no-store')
+  unlikeComment(
+    @CurrentUser('id') actor: string,
+    @Param('commentId', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.moments.setCommentLike(actor, id, false);
   }
 
   @Delete('moments/comments/:commentId')

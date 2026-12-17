@@ -12,20 +12,27 @@ The existing `MeetupMemberChanged.v1` outbox event is committed with the members
 
 All routes require a signed-in user and return `Cache-Control: no-store`.
 
-| Method and path                                     | Purpose                                                                                            |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `GET /moments/capabilities`                         | Limits, allowed photo/video MIME types, URL lifetime, and video rollback flag.                     |
-| `GET /meetups/{meetupId}/moments?cursor=&limit=20`  | Stable cursor-paginated album for current accepted members of a selected or finished meetup.       |
-| `POST /meetups/{meetupId}/moments`                  | Multipart create with `clientRequestId`, optional `content`, optional `audience`, and repeated `files` fields. |
-| `GET /moments/feed?cursor=&limit=20`                | Friend-audience posts from currently accepted friends.                                             |
-| `GET /moments/{postId}`                             | Direct-link detail under the same current membership/friendship policy.                            |
-| `PUT /moments/{postId}/audience`                    | Author changes audience to `members` or `friends`; membership is rechecked.                        |
-| `DELETE /moments/{postId}`                          | Author soft-deletes the post and queues asset cleanup.                                             |
-| `PUT` / `DELETE /moments/{postId}/like`             | Idempotent one-like-per-user reaction.                                                             |
-| `GET` / `POST /moments/{postId}/comments`           | Cursor-paginated comments and comment creation.                                                    |
-| `DELETE /moments/comments/{commentId}`              | Comment author or post author may remove a comment.                                                |
-| `GET /moments/attachments/{attachmentId}/url`       | Rechecks access before issuing a five-minute authenticated Cloudinary URL.                         |
-| `GET /moments/attachments/{attachmentId}/thumbnail` | Rechecks access and proxies the authenticated Cloudinary poster; the provider URL is not returned. |
+| Method and path                                       | Purpose                                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /moments/capabilities`                           | Limits, allowed photo/video MIME types, URL lifetime, and video rollback flag.                                 |
+| `GET /meetups/{meetupId}/moments?cursor=&limit=20`    | Stable cursor-paginated album for current accepted members of a selected or finished meetup.                   |
+| `POST /meetups/{meetupId}/moments`                    | Multipart create with `clientRequestId`, optional `content`, optional `audience`, and repeated `files` fields. |
+| `GET /moments/feed?cursor=&limit=20`                  | Friend-audience posts from currently accepted friends.                                                         |
+| `GET /moments/{postId}`                               | Direct-link detail under the same current membership/friendship policy.                                        |
+| `PUT /moments/{postId}/audience`                      | Author changes audience to `members` or `friends`; membership is rechecked.                                    |
+| `PUT /moments/{postId}/status`                        | Author publishes or hides the post; current accepted meetup membership is required.                            |
+| `PATCH /moments/{postId}`                             | Author edits text content; current accepted meetup membership is required.                                     |
+| `POST /moments/{postId}/attachments`                  | Author appends photo/video files using repeated `files` fields.                                                |
+| `DELETE /moments/{postId}/attachments/{attachmentId}` | Author removes one attachment; deletion is queued for retry cleanup.                                           |
+| `DELETE /moments/{postId}`                            | Author soft-deletes the post and queues asset cleanup.                                                         |
+| `PUT` / `DELETE /moments/{postId}/like`               | Idempotent one-like-per-user reaction.                                                                         |
+| `GET` / `POST /moments/{postId}/comments`             | Cursor-paginated comments and comment creation.                                                                |
+| `PATCH /moments/comments/{commentId}`                 | Comment author edits their own comment.                                                                        |
+| `POST /moments/comments/{commentId}/replies`          | Creates a one-level reply to a top-level comment.                                                              |
+| `PUT` / `DELETE /moments/comments/{commentId}/like`   | Idempotent one-like-per-user comment reaction.                                                                 |
+| `DELETE /moments/comments/{commentId}`                | Comment author or post author may remove a comment.                                                            |
+| `GET /moments/attachments/{attachmentId}/url`         | Rechecks access before issuing a five-minute authenticated Cloudinary URL.                                     |
+| `GET /moments/attachments/{attachmentId}/thumbnail`   | Rechecks access and proxies the authenticated Cloudinary poster; the provider URL is not returned.             |
 
 Post creation is deduplicated by `(authorId, clientRequestId)` and a content hash. The server validates file signature, declared MIME type, and extension. One post accepts up to five files, photos up to 10 MiB each, videos up to 20 MiB each, and 50 MiB total. Supported formats are JPEG, PNG, WebP, MP4, and WebM. Videos must be at most 60 seconds; duration is taken from Cloudinary's upload response. A post is inserted only after all uploads succeed. Failed uploads and deletion enqueue Cloudinary assets for retry cleanup. Media keys are never returned to clients.
 
@@ -45,4 +52,10 @@ Video upload is disabled by default. Set `MOMENTS_VIDEO_ENABLED=true` only when 
 
 ## Persistence
 
-Migration `1792450000000-create-moments` creates the private post, attachment, reaction, comment, and durable media-cleanup tables. Membership and friendship are read through their bounded contexts' public readers. Moments does not add post/media state to the Meetup aggregate.
+Migration `1792450000000-create-moments` creates the private post, attachment, reaction, comment, and durable media-cleanup tables. Migration `1792460000000-extend-moments-interactions` adds reply and comment-reaction persistence. Migration `1792470000000-add-moment-publication-status` adds the independent `published`/`hidden` state. Membership and friendship are read through their bounded contexts' public readers. Moments does not add post/media state to the Meetup aggregate.
+
+## Post edits and comment interactions
+
+`PATCH /moments/{postId}` accepts `{ "content": "..." }`; an empty string clears text only when at least one attachment remains. Adding files uses `POST /moments/{postId}/attachments` with repeated multipart `files` fields and follows the same MIME, size, duration, and video feature-flag rules as creation. Removing an attachment uses its attachment ID; a post must retain text or at least one file. `PUT /moments/{postId}/audience` sets who can view (`members` or `friends`). `PUT /moments/{postId}/status` accepts `{ "status": "published" | "hidden" }`; hidden posts disappear from feeds and albums and are unavailable through direct links and media URLs to other viewers. The author can still open and edit their hidden post. Both changes are restricted to the author while they remain an accepted meetup member.
+
+Only the comment author can edit a comment. The comment author or post author can delete it. Replies target top-level comments and are returned in the same cursor-paginated list with `parentCommentId`. Comment `PUT` and `DELETE` likes are idempotent. A new top-level comment creates `MomentCommentCreated.v1` realtime and push notifications for the post author; a reply notifies the parent comment author. The actor is excluded from their own notification. Notification payloads contain identifiers only, not comment text. There is no report endpoint in this backend release.
