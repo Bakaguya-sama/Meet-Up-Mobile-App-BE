@@ -1,8 +1,8 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
-  // Includes section 9.1 time polls and nullable meetup time. Schedule revision,
-  // reminders and Moments remain in docs/13_implementation_plan.md, section 9.
+  // Includes section 9.1 time polls and nullable meetup time, schedule revisions,
+  // reminders, and the Moments tables described in the backend contract.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'
@@ -50,6 +50,22 @@
     reviewing
     resolved
     dismissed
+  }
+
+  Enum moment_audience {
+    members
+    friends
+  }
+
+  Enum moment_post_status {
+    uploading
+    ready
+    deleted
+  }
+
+  Enum moment_attachment_kind {
+    photo
+    video
   }
 
   Table user_accounts {
@@ -597,6 +613,105 @@
     Note: 'Private Cloudinary metadata only. Never store file bytes, public URLs, short-lived signed URLs or antivirus/quarantine state. Storage keys are deterministic per conversation/clientMessageId/file index/content fingerprint.'
   }
 
+  Table moment_posts {
+    id uuid [pk]
+    meetup_id uuid [not null]
+    author_id uuid [not null]
+    client_request_id uuid [not null]
+    request_hash varchar(64) [not null]
+    content varchar(2000)
+    audience moment_audience [not null, default: 'members']
+    status moment_post_status [not null, default: 'uploading']
+    publication_status varchar(16) [not null, default: 'published', note: 'CHECK: published or hidden. Visibility state is separate from audience.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null]
+    deleted_at timestamptz
+
+    Indexes {
+      (author_id, client_request_id) [unique, name: 'uq_moment_author_request']
+      (meetup_id, created_at, id) [name: 'idx_moment_meetup_feed', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+      (author_id, created_at, id) [name: 'idx_moment_author_feed', note: 'Partial index WHERE status = ready AND audience = friends; order uses created_at DESC, id DESC.']
+      (publication_status, created_at, id) [name: 'idx_moment_publication_status', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+    }
+
+    Note: 'Post text is edited in place. Media is stored in moment_attachments. Post deletion is soft via status/deleted_at; publication_status controls hidden/published visibility.'
+  }
+
+  Table moment_attachments {
+    id uuid [pk]
+    post_id uuid [not null]
+    position integer [not null]
+    kind moment_attachment_kind [not null]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null, note: 'CHECK: image or video.']
+    format varchar(32) [not null]
+    mime_type varchar(100) [not null]
+    byte_size integer [not null, note: 'CHECK: greater than 0.']
+    duration_seconds numeric(9,3)
+    thumbnail_url text
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, position) [unique, name: 'uq_moment_attachment_position']
+    }
+
+    Note: 'Stores private media metadata only. Storage keys and provider URLs are never returned to clients.'
+  }
+
+  Table moment_reactions {
+    post_id uuid [not null]
+    user_id uuid [not null]
+    reaction varchar(16) [not null, default: 'like', note: 'CHECK: like only.']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, user_id) [pk]
+    }
+  }
+
+  Table moment_comments {
+    id uuid [pk]
+    post_id uuid [not null]
+    author_id uuid [not null]
+    content varchar(1000) [not null]
+    parent_comment_id uuid [note: 'Null for top-level comments; replies reference their top-level comment. FK deletes set this to null.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null, default: `now()`]
+    deleted_at timestamptz
+
+    Indexes {
+      (post_id, created_at, id) [name: 'idx_moment_comments_page', note: 'Partial index WHERE deleted_at IS NULL.']
+      (parent_comment_id, created_at, id) [name: 'idx_moment_comment_replies', note: 'Partial index WHERE deleted_at IS NULL.']
+    }
+  }
+
+  Table moment_comment_reactions {
+    comment_id uuid [not null]
+    user_id uuid [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (comment_id, user_id) [pk]
+    }
+  }
+
+  Table moment_media_cleanup {
+    id bigserial [pk]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null, note: 'CHECK: image or video.']
+    format varchar(32) [not null]
+    attempts integer [not null, default: 0]
+    next_attempt_at timestamptz [not null, default: `now()`]
+    last_error varchar(500)
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (storage_key, resource_type) [unique, name: 'uq_moment_cleanup_asset']
+    }
+
+    Note: 'Durable retry queue for deleting private media after failed uploads or post/attachment deletion.'
+  }
+
   Table device_tokens {
     id uuid [pk]
     user_account_id uuid [not null]
@@ -646,7 +761,7 @@
       (status, created_at)
     }
 
-    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision.'
+    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision. MomentCommentCreated.v1 uses this existing table for realtime and push notifications; no separate Moment notification table is added.'
   }
 
   Table notification_deliveries {
@@ -796,6 +911,16 @@
   Ref: user_accounts.id < chat_messages.sender_user_id
   Ref: chat_messages.id < chat_message_attachments.message_id
   Ref: chat_messages.id < chat_conversations.last_message_id
+  Ref: meetup_sessions.id < moment_posts.meetup_id [delete: cascade]
+  Ref: user_accounts.id < moment_posts.author_id
+  Ref: moment_posts.id < moment_attachments.post_id [delete: cascade]
+  Ref: moment_posts.id < moment_reactions.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_reactions.user_id
+  Ref: moment_posts.id < moment_comments.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_comments.author_id
+  Ref: moment_comments.id < moment_comments.parent_comment_id [delete: set null]
+  Ref: moment_comments.id < moment_comment_reactions.comment_id [delete: cascade]
+  Ref: user_accounts.id < moment_comment_reactions.user_id
   Ref: user_accounts.id < device_tokens.user_account_id
   Ref: user_accounts.id < notification_campaigns.created_by_user_id
   Ref: user_accounts.id < user_reports.reporter_id
