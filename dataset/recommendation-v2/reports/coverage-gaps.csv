@@ -1,0 +1,6 @@
+"family","decision","reason","status"
+"round","Lock round/revision và thay đổi membership trong lúc đặt chỗ","Cần driver PostgreSQL và round transaction","not_run"
+"lifecycle","Kết quả về muộn và chạy song song cùng key trên transaction thật","Cần driver PostgreSQL và barrier tại adapter","not_run"
+"feedback","Impression/vote/đổi vote/chốt gắn đúng run","Cần driver HTTP và persistence cho Meetups","not_run"
+"places","Timeout Places cùng deadline và tiếp tục qua nhiều vòng","Đã có adapter fixture cho retry 503, 403 và JSON không hợp lệ","not_run"
+"opening","Ngoại lệ DST của timezone IANA và ngày lễ thay đổi lịch thực","Fixture gốc dùng HCMC và có CURRENT/REGULAR, offset, IANA và period malformed","not_run"

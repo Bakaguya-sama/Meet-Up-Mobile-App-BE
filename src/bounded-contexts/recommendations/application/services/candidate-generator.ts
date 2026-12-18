@@ -29,6 +29,7 @@ export class CandidateGenerator {
   constructor(
     private readonly places: PlaceSearchPort,
     private readonly config: RecommendationConfig,
+    private readonly trace?: (stage: string, evidence: object) => void,
   ) {}
 
   async generate(
@@ -180,6 +181,10 @@ export class CandidateGenerator {
           selected.add(`${candidate.provider}:${candidate.providerPlaceId}`);
       }
     }
+    this.trace?.('retrieval-cap', {
+      cap: this.config.candidateMaxCount,
+      discarded: [...unique].filter((key) => !selected.has(key)),
+    });
     return {
       candidates: candidates.filter((candidate) =>
         selected.has(`${candidate.provider}:${candidate.providerPlaceId}`),

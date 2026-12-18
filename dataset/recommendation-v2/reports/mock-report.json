@@ -1,0 +1,39 @@
+{
+  "mode": "mock",
+  "designItems": 272,
+  "experimental": 6,
+  "scenariosExecuted": 266,
+  "variantsExecuted": 267,
+  "executions": 267,
+  "passed": 267,
+  "failed": [],
+  "assertions": {
+    "total": 1103,
+    "passed": 1103
+  },
+  "mutations": [
+    {
+      "mutation": "ETA",
+      "detected": true
+    },
+    {
+      "mutation": "filter",
+      "detected": true
+    },
+    {
+      "mutation": "missing-trace",
+      "detected": true
+    }
+  ],
+  "reproducibility": {
+    "checked": 267,
+    "mismatches": []
+  },
+  "pendingBranchFamilies": 5,
+  "weatherComparison": {
+    "offElements": 6,
+    "filteredElements": 4,
+    "avoidedElements": 2
+  },
+  "scope": "Application use cases with synthetic ports and in-memory persistence. Assertion coverage is limited to the listed branches."
+}
