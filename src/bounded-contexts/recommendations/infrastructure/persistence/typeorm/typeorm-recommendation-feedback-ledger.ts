@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import type {
   RecommendationFeedbackLedger,
   RecordFeedbackInput,
@@ -35,22 +35,79 @@ export class TypeOrmRecommendationFeedbackLedger implements RecommendationFeedba
         runId,
       );
       await assertCandidate(manager, runId, input.canonicalCandidateKey);
-      return insertIdempotently(
-        manager,
+      const normalizedId = input.eventId.toLowerCase();
+      const payloadHash = hash(payload);
+      const existingByEvent = await manager.findOne(
         RecommendationImpressionEntity,
-        input.eventId,
-        payload,
         {
-          eventId: input.eventId.toLowerCase(),
-          runId,
-          meetupParticipantId: participant.id,
-          canonicalCandidateKey: input.canonicalCandidateKey,
-          rank: input.rank,
-          payloadHash: hash(payload),
-          shownAt: validDate(input.shownAt),
-          createdAt: new Date(),
+          where: { eventId: normalizedId },
+          lock: { mode: 'pessimistic_read' },
         },
       );
+      if (existingByEvent) {
+        return equalPayload(
+          existingByEvent.payloadHash,
+          payloadHash,
+          normalizedId,
+        );
+      }
+      const existingBySlot = await manager.findOne(
+        RecommendationImpressionEntity,
+        {
+          where: {
+            runId,
+            meetupParticipantId: participant.id,
+            canonicalCandidateKey: input.canonicalCandidateKey,
+          },
+          lock: { mode: 'pessimistic_read' },
+        },
+      );
+      if (existingBySlot) {
+        return { eventId: existingBySlot.eventId, idempotent: true };
+      }
+      const inserted = await manager.query<Array<{ event_id: string }>>(
+        `INSERT INTO recommendation_impressions
+          (event_id, run_id, meetup_participant_id, canonical_candidate_key, rank, payload_hash, shown_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT DO NOTHING
+         RETURNING event_id`,
+        [
+          normalizedId,
+          runId,
+          participant.id,
+          input.canonicalCandidateKey,
+          input.rank,
+          payloadHash,
+          validDate(input.shownAt),
+          new Date(),
+        ],
+      );
+      if (inserted.length === 0) {
+        const concurrentByEvent = await manager.findOneBy(
+          RecommendationImpressionEntity,
+          { eventId: normalizedId },
+        );
+        if (concurrentByEvent) {
+          return equalPayload(
+            concurrentByEvent.payloadHash,
+            payloadHash,
+            normalizedId,
+          );
+        }
+        const concurrentBySlot = await manager.findOneBy(
+          RecommendationImpressionEntity,
+          {
+            runId,
+            meetupParticipantId: participant.id,
+            canonicalCandidateKey: input.canonicalCandidateKey,
+          },
+        );
+        if (concurrentBySlot) {
+          return { eventId: concurrentBySlot.eventId, idempotent: true };
+        }
+        throw new Error('Failed to record recommendation impression');
+      }
+      return { eventId: normalizedId, idempotent: false };
     });
   }
 
@@ -88,24 +145,18 @@ export class TypeOrmRecommendationFeedbackLedger implements RecommendationFeedba
       }
       if (input.fromCanonicalCandidateKey)
         await assertCandidate(manager, runId, input.fromCanonicalCandidateKey);
-      return insertIdempotently(
-        manager,
-        RecommendationFeedbackEventEntity,
-        input.eventId,
-        payload,
-        {
-          eventId: input.eventId.toLowerCase(),
-          runId,
-          meetupParticipantId: participant.id,
-          eventType: input.eventType,
-          canonicalCandidateKey: input.canonicalCandidateKey ?? null,
-          fromCanonicalCandidateKey: input.fromCanonicalCandidateKey ?? null,
-          payloadHash: hash(payload),
-          occurredAt: validDate(input.occurredAt),
-          metadata: {},
-          createdAt: new Date(),
-        },
-      );
+      return insertFeedbackEventIdempotently(manager, input.eventId, payload, {
+        eventId: input.eventId.toLowerCase(),
+        runId,
+        meetupParticipantId: participant.id,
+        eventType: input.eventType,
+        canonicalCandidateKey: input.canonicalCandidateKey ?? null,
+        fromCanonicalCandidateKey: input.fromCanonicalCandidateKey ?? null,
+        payloadHash: hash(payload),
+        occurredAt: validDate(input.occurredAt),
+        metadata: {},
+        createdAt: new Date(),
+      });
     });
   }
 }
@@ -146,30 +197,44 @@ async function assertCandidate(
     );
 }
 
-async function insertIdempotently<
-  T extends { eventId: string; payloadHash: string },
->(
+async function insertFeedbackEventIdempotently(
   manager: EntityManager,
-  entity: new () => T,
   eventId: string,
   payload: object,
-  values: T,
+  values: RecommendationFeedbackEventEntity,
 ) {
   const normalizedId = eventId.toLowerCase();
   const payloadHash = hash(payload);
-  const existing = await manager.findOne(entity, {
-    where: { eventId: normalizedId } as never,
+  const existing = await manager.findOne(RecommendationFeedbackEventEntity, {
+    where: { eventId: normalizedId },
     lock: { mode: 'pessimistic_read' },
   });
   if (existing)
     return equalPayload(existing.payloadHash, payloadHash, normalizedId);
-  try {
-    await manager.insert(entity, values as never);
-  } catch (error) {
-    if (!isUnique(error)) throw error;
-    const concurrent = await manager.findOneByOrFail(entity, {
-      eventId: normalizedId,
-    } as never);
+  const inserted = await manager.query<Array<{ event_id: string }>>(
+    `INSERT INTO recommendation_feedback_events
+      (event_id, run_id, meetup_participant_id, event_type, canonical_candidate_key, from_canonical_candidate_key, payload_hash, occurred_at, metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+     ON CONFLICT (event_id) DO NOTHING
+     RETURNING event_id`,
+    [
+      normalizedId,
+      values.runId,
+      values.meetupParticipantId,
+      values.eventType,
+      values.canonicalCandidateKey,
+      values.fromCanonicalCandidateKey,
+      payloadHash,
+      values.occurredAt,
+      JSON.stringify(values.metadata),
+      values.createdAt,
+    ],
+  );
+  if (inserted.length === 0) {
+    const concurrent = await manager.findOneByOrFail(
+      RecommendationFeedbackEventEntity,
+      { eventId: normalizedId },
+    );
     return equalPayload(concurrent.payloadHash, payloadHash, normalizedId);
   }
   return { eventId: normalizedId, idempotent: false };
@@ -206,10 +271,4 @@ function validDate(value: string): Date {
       'Invalid event timestamp',
     );
   return result;
-}
-function isUnique(error: unknown): boolean {
-  return (
-    error instanceof QueryFailedError &&
-    (error.driverError as { code?: string }).code === '23505'
-  );
 }

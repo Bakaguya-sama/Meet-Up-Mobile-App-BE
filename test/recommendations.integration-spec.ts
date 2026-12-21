@@ -786,6 +786,12 @@ describe('Recommendation PostgreSQL repository and migration cycle', () => {
     await expect(
       feedback.impression(actorId, meetupId, feedbackRun.id, {
         ...impression,
+        eventId: randomUUID(),
+      }),
+    ).resolves.toMatchObject({ eventId: impression.eventId, idempotent: true });
+    await expect(
+      feedback.impression(actorId, meetupId, feedbackRun.id, {
+        ...impression,
         rank: 2,
       }),
     ).rejects.toMatchObject({ code: 'RECOMMENDATION_EVENT_ID_REUSED' });

@@ -75,20 +75,46 @@ export class TypeOrmMeetupInviteLinkRepository implements MeetupInviteLinkStoreP
         'link.expiresAt AS "expiresAt"',
         'meetup.title AS title',
         'meetup.scheduledAt AS "scheduledAt"',
+        'meetup.status AS status',
+        'meetup.invitationDeadlineAt AS "invitationDeadlineAt"',
       ])
       .where('link.token_hash = :tokenHash', { tokenHash })
       .andWhere('link.revoked_at IS NULL')
       .andWhere('link.expires_at > :now', { now })
-      .andWhere('meetup.invitation_deadline_at > :now', { now })
-      .andWhere('meetup.status IN (:...statuses)', {
-        statuses: ['inviting', 'choosing'],
-      })
       .getRawOne<{
         title: string;
         scheduledAt: Date | null;
         expiresAt: Date;
+        status: string;
+        invitationDeadlineAt: Date;
       }>();
-    return row ?? null;
+    if (!row) return null;
+    if (row.status === 'cancelled') {
+      throw new MeetupInviteLinkError(
+        'MEETUP_CANCELLED',
+        'Meetup has been cancelled',
+      );
+    }
+    if (row.status === 'selected' || row.status === 'finished') {
+      throw new MeetupInviteLinkError(
+        'MEETUP_FINALIZED',
+        'Meetup is no longer accepting participants',
+      );
+    }
+    if (
+      new Date(row.invitationDeadlineAt).getTime() <= now.getTime() ||
+      (row.status !== 'inviting' && row.status !== 'choosing')
+    ) {
+      throw new MeetupInviteLinkError(
+        'MEETUP_INVITATION_EXPIRED',
+        'Meetup invitation deadline has passed',
+      );
+    }
+    return {
+      title: row.title,
+      scheduledAt: row.scheduledAt,
+      expiresAt: row.expiresAt,
+    };
   }
 
   async revoke(input: Parameters<MeetupInviteLinkStorePort['revoke']>[0]) {

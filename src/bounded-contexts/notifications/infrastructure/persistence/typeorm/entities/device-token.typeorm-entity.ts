@@ -21,6 +21,9 @@ export class DeviceTokenEntity {
   @Column('varchar', { length: 10 })
   platform!: 'android' | 'ios';
 
+  @Column('varchar', { length: 10, default: 'en' })
+  locale!: 'vi' | 'en';
+
   @Column('timestamptz', { name: 'revoked_at', nullable: true })
   revokedAt!: Date | null;
 

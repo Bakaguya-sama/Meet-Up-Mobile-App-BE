@@ -88,4 +88,50 @@ describe('PushNotificationAdapter', () => {
       }),
     ).rejects.toThrow('Push notification delivery failed');
   });
+
+  it('localizes push copy to Vietnamese and forwards postId/commentId for moment replies', async () => {
+    const tokens = {
+      listActiveForUser: jest.fn().mockResolvedValue([
+        {
+          id: '6c0d662b-6b77-489e-88e5-e574334f8c6b',
+          tokenCiphertext: 'encrypted',
+          locale: 'vi',
+        },
+      ]),
+      revoke: jest.fn(),
+    };
+    const fcm = { send: jest.fn().mockResolvedValue(undefined) };
+    const adapter = new PushNotificationAdapter(
+      tokens as never,
+      {
+        decrypt: jest.fn(() => 'fcm-token-abcdefghijklmnopqrstuvwxyz'),
+      } as never,
+      fcm,
+    );
+
+    await adapter.send({
+      recipientId,
+      eventId: '7bfc82cb-a0fa-488c-9ed4-870e7393ba15',
+      title: 'New reply',
+      body: 'Someone replied to your comment.',
+      data: {
+        type: 'moment.comment_reply',
+        postId: '11111111-1111-4111-8111-111111111111',
+        commentId: '22222222-2222-4222-8222-222222222222',
+        notificationId: '7bfc82cb-a0fa-488c-9ed4-870e7393ba15',
+      },
+    });
+
+    expect(fcm.send).toHaveBeenCalledWith({
+      token: 'fcm-token-abcdefghijklmnopqrstuvwxyz',
+      title: 'Phản hồi mới',
+      body: 'Có người vừa phản hồi bình luận của bạn.',
+      data: {
+        type: 'moment.comment_reply',
+        postId: '11111111-1111-4111-8111-111111111111',
+        commentId: '22222222-2222-4222-8222-222222222222',
+        notificationId: '7bfc82cb-a0fa-488c-9ed4-870e7393ba15',
+      },
+    });
+  });
 });

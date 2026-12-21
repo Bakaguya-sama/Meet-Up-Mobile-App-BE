@@ -10,6 +10,8 @@ export type PushData = {
   conversationId?: string;
   messageId?: string;
   peerId?: string;
+  postId?: string;
+  commentId?: string;
   notificationId?: string;
 };
 

@@ -1,11 +1,14 @@
 export const DEVICE_TOKEN_STORE = Symbol('DEVICE_TOKEN_STORE');
 
+export type DeviceLocale = 'vi' | 'en';
+
 export type StoredDeviceToken = {
   id: string;
   userId: string;
   tokenCiphertext: string;
   tokenFingerprint: string;
   platform: 'android' | 'ios';
+  locale?: DeviceLocale;
   revokedAt: Date | null;
 };
 

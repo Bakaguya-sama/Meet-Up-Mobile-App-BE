@@ -41,6 +41,7 @@ export class TypeOrmDeviceTokenRepository implements DeviceTokenStorePort {
       tokenCiphertext: token.tokenCiphertext,
       tokenFingerprint: token.tokenFingerprint,
       platform: token.platform,
+      locale: token.locale ?? existing?.locale ?? 'en',
       revokedAt: token.revokedAt,
       createdAt: existing?.createdAt ?? new Date(),
       updatedAt: new Date(),
@@ -59,6 +60,7 @@ function toStored(entity: DeviceTokenEntity): StoredDeviceToken {
     tokenCiphertext: entity.tokenCiphertext,
     tokenFingerprint: entity.tokenFingerprint,
     platform: entity.platform,
+    locale: entity.locale ?? 'en',
     revokedAt: entity.revokedAt,
   };
 }

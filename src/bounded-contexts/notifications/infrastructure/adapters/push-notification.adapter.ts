@@ -77,13 +77,21 @@ export class PushNotificationAdapter implements PushNotificationPort {
       conversationId,
       messageId,
       peerId,
+      postId,
+      commentId,
       notificationId,
     } = input.data;
+    const { title, body } = localizePushMessage(
+      type,
+      input.title,
+      input.body,
+      stored.locale,
+    );
     try {
       const result = await this.fcm.send({
         token: this.cipher.decrypt(stored.tokenCiphertext),
-        title: input.title,
-        body: input.body,
+        title,
+        body,
         data: {
           type,
           ...(meetupId && { meetupId }),
@@ -92,6 +100,8 @@ export class PushNotificationAdapter implements PushNotificationPort {
           ...(conversationId && { conversationId }),
           ...(messageId && { messageId }),
           ...(peerId && { peerId }),
+          ...(postId && { postId }),
+          ...(commentId && { commentId }),
           ...(notificationId && { notificationId }),
         },
       });
@@ -102,6 +112,70 @@ export class PushNotificationAdapter implements PushNotificationPort {
       return 'invalid_token';
     }
   }
+}
+
+const VIETNAMESE_PUSH_COPY: Record<string, { title: string; body: string }> = {
+  'meetup.invited': {
+    title: 'Lời mời meetup',
+    body: 'Bạn vừa được mời tham gia một meetup.',
+  },
+  'meetup.updated': {
+    title: 'Meetup đã cập nhật',
+    body: 'Thông tin meetup của bạn vừa thay đổi.',
+  },
+  'meetup.time_confirmed': {
+    title: 'Đã chốt giờ meetup',
+    body: 'Mở meetup để xem giờ hẹn đã xác nhận.',
+  },
+  'meetup.schedule_changed': {
+    title: 'Đã đổi giờ meetup',
+    body: 'Mở meetup để xem giờ hẹn mới.',
+  },
+  'meetup.reminder': {
+    title: 'Meetup sắp bắt đầu',
+    body: 'Mở meetup để xem thời gian và địa điểm.',
+  },
+  'meetup.finalized': {
+    title: 'Đã chốt địa điểm meetup',
+    body: 'Địa điểm chính thức của meetup đã được chốt.',
+  },
+  'meetup.cancelled': {
+    title: 'Meetup đã bị hủy',
+    body: 'Meetup của bạn đã bị hủy.',
+  },
+  'chat.meetup_message': {
+    title: 'Tin nhắn mới trong nhóm meetup',
+    body: 'Mở cuộc trò chuyện để đọc tin nhắn.',
+  },
+  'chat.direct_message': {
+    title: 'Tin nhắn mới',
+    body: 'Mở cuộc trò chuyện để đọc tin nhắn.',
+  },
+  'nearby.friend': {
+    title: 'Bạn bè ở gần',
+    body: 'Có bạn bè đang ở gần. Bạn có thể tạo meetup mới.',
+  },
+  'moment.comment': {
+    title: 'Bình luận mới',
+    body: 'Có người vừa bình luận bài viết của bạn.',
+  },
+  'moment.comment_reply': {
+    title: 'Phản hồi mới',
+    body: 'Có người vừa phản hồi bình luận của bạn.',
+  },
+};
+
+function localizePushMessage(
+  type: string,
+  fallbackTitle: string,
+  fallbackBody: string,
+  locale?: 'vi' | 'en',
+): { title: string; body: string } {
+  if (locale === 'vi') {
+    const localized = VIETNAMESE_PUSH_COPY[type];
+    if (localized) return localized;
+  }
+  return { title: fallbackTitle, body: fallbackBody };
 }
 
 function isInvalidRegistrationToken(error: unknown): boolean {
