@@ -742,12 +742,17 @@
     token_ciphertext text [not null] // AES-256-GCM envelope; never store plaintext FCM token.
     token_fingerprint char(64) [not null, unique] // HMAC-SHA-256 lookup value, not the token.
     platform varchar(10) [not null] // android or ios
+    locale varchar(10) [not null, default: 'en'] // vi or en
     revoked_at timestamptz
     created_at timestamptz [not null]
     updated_at timestamptz [not null]
 
     Indexes {
       (user_account_id, revoked_at)
+    }
+
+    checks {
+      `locale IN ('vi', 'en')` [name: 'chk_device_tokens_locale']
     }
 
     Note: 'BE-07 active FCM device tokens. Account deletion cascades to this table.'

@@ -49,6 +49,10 @@ export class FcmMessagingClient implements FcmMessagingClientPort {
       token: message.token,
       notification: { title: message.title, body: message.body },
       data: message.data,
+      android: {
+        priority: 'high',
+        notification: { channelId: 'default' },
+      },
     });
   }
 }

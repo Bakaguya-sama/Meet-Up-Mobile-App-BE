@@ -56,8 +56,25 @@ describe('Device token use cases', () => {
       tokenCiphertext: 'ciphertext',
       tokenFingerprint: 'a'.repeat(64),
       platform: 'android',
+      locale: 'en',
       revokedAt: null,
     });
+  });
+
+  it('persists Vietnamese locale when explicitly supplied', async () => {
+    store.findByFingerprint.mockResolvedValue(null);
+    const useCase = new RegisterDeviceTokenUseCase(store, cipher);
+
+    await useCase.execute(userId, { ...request, locale: 'vi' });
+
+    expect(store.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId,
+        platform: 'android',
+        locale: 'vi',
+        revokedAt: null,
+      }),
+    );
   });
 
   it('rejects an update for a token owned by another user', async () => {

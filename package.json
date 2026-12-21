@@ -28,6 +28,7 @@
     "test:meetup:random": "ts-node -r tsconfig-paths/register test/support/random-meetup.ts",
     "test:integration": "npm run test -- --config ./test/jest-integration.json --runInBand",
     "recommendation:offline-evaluate": "ts-node -r tsconfig-paths/register src/scripts/recommendation-offline-evaluate.ts",
+    "recommendation:dataset-v2": "ts-node -r tsconfig-paths/register test/support/dataset-v2/run.ts",
     "places:collect-hcmc": "ts-node -r tsconfig-paths/register src/scripts/collect-hcmc-places.ts",
     "places:collect-google": "ts-node -r tsconfig-paths/register src/scripts/collect-google-places.ts"
   },

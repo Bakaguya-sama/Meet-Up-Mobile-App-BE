@@ -1,0 +1,256 @@
+{
+  "commit": "b2292a6aaa6e8b72f0ead898feb1b5ac7a92362c",
+  "mode": "pilot",
+  "phase": "smoke",
+  "status": "executed",
+  "limits": {
+    "places": 60,
+    "routes": 400,
+    "weather": 60
+  },
+  "usage": {
+    "places": 2,
+    "routes": 66,
+    "weather": 1
+  },
+  "cumulativeUsage": {
+    "places": 2,
+    "routes": 66,
+    "weather": 1
+  },
+  "costUsd": null,
+  "estimatedUpperUsd": 1.07,
+  "cases": [
+    {
+      "id": "smoke-coffee-drive",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 1,
+        "weather": 0,
+        "elements": 36
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 20
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "filter",
+          "eligible": 18
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    },
+    {
+      "id": "smoke-park-mixed",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 2,
+        "weather": 1,
+        "elements": 30
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 15
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "filter",
+          "eligible": 15
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "weather-batch"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    {
+      "caseId": "smoke-coffee-drive",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:46:21.022Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType",
+      "httpStatus": 200,
+      "latencyMs": 696
+    },
+    {
+      "caseId": "smoke-coffee-drive",
+      "provider": "routes",
+      "units": 36,
+      "startedAt": "2026-12-18T09:46:21.798Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 285
+    },
+    {
+      "caseId": "smoke-park-mixed",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:46:22.132Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType",
+      "httpStatus": 200,
+      "latencyMs": 268
+    },
+    {
+      "caseId": "smoke-park-mixed",
+      "provider": "routes",
+      "units": 15,
+      "startedAt": "2026-12-18T09:46:22.407Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 77
+    },
+    {
+      "caseId": "smoke-park-mixed",
+      "provider": "routes",
+      "units": 15,
+      "startedAt": "2026-12-18T09:46:22.489Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "TWO_WHEELER",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 92
+    },
+    {
+      "caseId": "smoke-park-mixed",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:46:22.603Z",
+      "fieldMask": null,
+      "transportError": "TimeoutError",
+      "latencyMs": 1508
+    }
+  ],
+  "trafficPairs": [],
+  "halt": null
+}

@@ -78,6 +78,23 @@ describe('recommendation request validation', () => {
       ),
     ).toMatchObject({ openingFilter: 'OPEN_AT_SCHEDULED_TIME' });
   });
+
+  it.each([
+    [undefined, undefined],
+    [undefined, ['unmapped']],
+    [undefined, ['bar', 'cafe', 'park', 'restaurant']],
+    ['group_preferences', []],
+  ] as const)('rejects an invalid category contract (%s, %j)', (categoryMode, categories) => {
+    expect(() => validateRecommendationRequest(
+      {
+        ...request,
+        categoryMode,
+        filters: { ...request.filters, categories: categories ? [...categories] : undefined },
+      },
+      'meetup',
+      RECOMMENDATION_CONFIG_DEV_V1,
+    )).toThrow();
+  });
   it.each([
     { ...request, topK: 6 },
     { ...request, filters: { ...request.filters, radiusMeters: 10_001 } },

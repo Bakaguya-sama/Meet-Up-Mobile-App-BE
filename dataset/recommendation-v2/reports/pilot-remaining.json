@@ -1,0 +1,733 @@
+{
+  "commit": "b2292a6aaa6e8b72f0ead898feb1b5ac7a92362c",
+  "mode": "pilot",
+  "phase": "remaining",
+  "status": "executed",
+  "limits": {
+    "places": 60,
+    "routes": 400,
+    "weather": 60
+  },
+  "usage": {
+    "places": 4,
+    "routes": 168,
+    "weather": 15
+  },
+  "cumulativeUsage": {
+    "places": 6,
+    "routes": 234,
+    "weather": 16
+  },
+  "costUsd": null,
+  "estimatedUpperUsd": 2.68,
+  "cases": [
+    {
+      "id": "park-filter",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 2,
+        "weather": 15,
+        "elements": 30
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 15
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather-request"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "UNAVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "UNAVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "UNAVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "weather",
+          "availability": "AVAILABLE"
+        },
+        {
+          "stage": "filter",
+          "unique": 15,
+          "outdoor": 15,
+          "eligible": 15,
+          "weatherExcluded": 0,
+          "weatherPolicy": "FILTER_OUTDOOR",
+          "warnings": ["WEATHER_DATA_UNAVAILABLE"]
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome",
+          "routable": 15,
+          "failures": 0,
+          "routingPreference": "TRAFFIC_UNAWARE"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    },
+    {
+      "id": "coffee-aware",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 1,
+        "weather": 0,
+        "elements": 36
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 20
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "filter",
+          "unique": 20,
+          "outdoor": 0,
+          "eligible": 18,
+          "weatherExcluded": 0,
+          "weatherPolicy": "OFF",
+          "warnings": []
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome",
+          "routable": 18,
+          "failures": 0,
+          "routingPreference": "TRAFFIC_AWARE"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    },
+    {
+      "id": "opening-food",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 1,
+        "weather": 0,
+        "elements": 40
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 20
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "filter",
+          "unique": 20,
+          "outdoor": 0,
+          "eligible": 20,
+          "weatherExcluded": 0,
+          "weatherPolicy": "OFF",
+          "warnings": []
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome",
+          "routable": 20,
+          "failures": 0,
+          "routingPreference": "TRAFFIC_UNAWARE"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    },
+    {
+      "id": "mall",
+      "status": "completed",
+      "failureCode": null,
+      "calls": {
+        "places": 1,
+        "routes": 1,
+        "weather": 0,
+        "elements": 26
+      },
+      "displayed": 2,
+      "trace": [
+        {
+          "stage": "start"
+        },
+        {
+          "stage": "planner"
+        },
+        {
+          "stage": "store-create"
+        },
+        {
+          "stage": "radius"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "places",
+          "occurrences": 20
+        },
+        {
+          "stage": "retrieval-cap"
+        },
+        {
+          "stage": "filter",
+          "unique": 20,
+          "outdoor": 0,
+          "eligible": 13,
+          "weatherExcluded": 0,
+          "weatherPolicy": "OFF",
+          "warnings": []
+        },
+        {
+          "stage": "routes-request"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "provider-attempt"
+        },
+        {
+          "stage": "routes"
+        },
+        {
+          "stage": "routes-outcome",
+          "routable": 13,
+          "failures": 0,
+          "routingPreference": "TRAFFIC_UNAWARE"
+        },
+        {
+          "stage": "ranking"
+        },
+        {
+          "stage": "shadow"
+        },
+        {
+          "stage": "store-complete"
+        },
+        {
+          "stage": "provider-accounting"
+        },
+        {
+          "stage": "read"
+        },
+        {
+          "stage": "finish"
+        }
+      ]
+    }
+  ],
+  "attempts": [
+    {
+      "caseId": "park-filter",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:46:59.526Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType",
+      "httpStatus": 200,
+      "latencyMs": 581
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.128Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1198
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.148Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1310
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.164Z",
+      "fieldMask": null,
+      "transportError": "TimeoutError",
+      "latencyMs": 1501
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.207Z",
+      "fieldMask": null,
+      "transportError": "TimeoutError",
+      "latencyMs": 1462
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.223Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1247
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.240Z",
+      "fieldMask": null,
+      "transportError": "TimeoutError",
+      "latencyMs": 1493
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.257Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1093
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.270Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1166
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.298Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1434
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.314Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1231
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.330Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1112
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.348Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1210
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.364Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1179
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.376Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1372
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "weather",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:00.392Z",
+      "fieldMask": null,
+      "httpStatus": 200,
+      "latencyMs": 1060
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "routes",
+      "units": 15,
+      "startedAt": "2026-12-18T09:47:01.754Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 196
+    },
+    {
+      "caseId": "park-filter",
+      "provider": "routes",
+      "units": 15,
+      "startedAt": "2026-12-18T09:47:01.969Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "TWO_WHEELER",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 97
+    },
+    {
+      "caseId": "coffee-aware",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:02.092Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType",
+      "httpStatus": 200,
+      "latencyMs": 258
+    },
+    {
+      "caseId": "coffee-aware",
+      "provider": "routes",
+      "units": 36,
+      "startedAt": "2026-12-18T09:47:02.362Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_AWARE",
+      "httpStatus": 200,
+      "latencyMs": 100
+    },
+    {
+      "caseId": "coffee-aware",
+      "provider": "routes",
+      "units": 36,
+      "startedAt": "2026-12-18T09:47:02.485Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 100
+    },
+    {
+      "caseId": "opening-food",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:02.601Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType,places.currentOpeningHours,places.regularOpeningHours,places.utcOffsetMinutes",
+      "httpStatus": 200,
+      "latencyMs": 244
+    },
+    {
+      "caseId": "opening-food",
+      "provider": "routes",
+      "units": 40,
+      "startedAt": "2026-12-18T09:47:02.871Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 83
+    },
+    {
+      "caseId": "mall",
+      "provider": "places",
+      "units": 1,
+      "startedAt": "2026-12-18T09:47:02.991Z",
+      "fieldMask": "places.id,places.displayName,places.types,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.businessStatus,nextPageToken,places.primaryType",
+      "httpStatus": 200,
+      "latencyMs": 236
+    },
+    {
+      "caseId": "mall",
+      "provider": "routes",
+      "units": 26,
+      "startedAt": "2026-12-18T09:47:03.232Z",
+      "fieldMask": "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo",
+      "mode": "DRIVE",
+      "policy": "TRAFFIC_UNAWARE",
+      "httpStatus": 200,
+      "latencyMs": 82
+    }
+  ],
+  "trafficPairs": [
+    {
+      "caseId": "coffee-aware",
+      "observedAt": "2026-12-18T09:47:02.593Z",
+      "mode": "DRIVE",
+      "comparablePairs": 36,
+      "averageDeltaSeconds": 121.5
+    }
+  ],
+  "halt": null
+}

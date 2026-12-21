@@ -415,12 +415,32 @@ describe('BE-33/BE-34 PostgreSQL and Redis integration', () => {
       [randomUUID(), lockedMeetupId, organizerId, lockedToken.tokenHash],
     );
     await expect(
+      inviteLinks.findPreview(revoked.tokenHash, new Date()),
+    ).resolves.toBeNull();
+    await expect(
+      inviteLinks.findPreview(expired.tokenHash, new Date()),
+    ).resolves.toBeNull();
+    await expect(
+      inviteLinks.findPreview(lockedToken.tokenHash, new Date()),
+    ).rejects.toMatchObject({ code: 'MEETUP_CANCELLED' });
+    await expect(
       inviteLinks.accept({
         tokenHash: lockedToken.tokenHash,
         actorId: bobId,
         now: new Date(),
       }),
     ).rejects.toThrow();
+
+    const finalizedMeetupId = await seedMeetup('selected');
+    const finalizedToken = MeetupInviteLinkToken.issue();
+    await db.query(
+      `INSERT INTO meetup_invite_links (id, meetup_id, created_by_id, token_hash, expires_at, use_count, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 minutes', 0, NOW(), NOW())`,
+      [randomUUID(), finalizedMeetupId, organizerId, finalizedToken.tokenHash],
+    );
+    await expect(
+      inviteLinks.findPreview(finalizedToken.tokenHash, new Date()),
+    ).rejects.toMatchObject({ code: 'MEETUP_FINALIZED' });
   });
 
   it('rotates/disables stable handles and makes old handles unresolvable', async () => {

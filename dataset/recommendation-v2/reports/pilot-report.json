@@ -1,0 +1,27 @@
+{
+  "mode": "pilot",
+  "status": "executed",
+  "usage": {
+    "places": 6,
+    "routes": 234,
+    "weather": 16
+  },
+  "limits": {
+    "places": 60,
+    "routes": 400,
+    "weather": 60
+  },
+  "costUsd": null,
+  "estimatedUpperUsd": 3.75,
+  "completedCases": 6,
+  "trafficPairs": [
+    {
+      "caseId": "coffee-aware",
+      "observedAt": "2026-12-18T09:47:02.593Z",
+      "mode": "DRIVE",
+      "comparablePairs": 36,
+      "averageDeltaSeconds": 121.5
+    }
+  ],
+  "reports": ["pilot-smoke.json", "pilot-remaining.json"]
+}

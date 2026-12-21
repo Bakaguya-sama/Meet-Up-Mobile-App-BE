@@ -115,6 +115,8 @@ export class CreateRecommendationRunUseCase {
     private readonly searchPolicy: RecommendationSearchPolicy = 'medoid-fixed',
     private readonly placeSuitabilityEnabled = false,
     private readonly votes?: MeetupVoteReader,
+    // Test harness hook. Evidence can contain raw coordinates and preferences.
+    private readonly trace?: (stage: string, evidence: object) => void,
   ) {}
 
   async execute(
@@ -170,6 +172,11 @@ export class CreateRecommendationRunUseCase {
             ),
       );
       const categories = groupPlan.groups;
+      this.trace?.('planner', {
+        context,
+        groupPlan,
+        searchPolicy: this.searchPolicy,
+      });
       const createdAt = this.now();
       const requestedAt = new Date(context.requestedAt);
       const scheduledAt = new Date(context.scheduledAt);
@@ -362,10 +369,11 @@ export class CreateRecommendationRunUseCase {
     const { context, scheduledAt, groupPlan, categories } = reservation;
     const { searchCenter } = context;
     const accounting =
-      this.observability || this.providerPolicy
-        ? new ProviderAccounting(this.providerPolicy, undefined, (attempt) =>
-            this.observability?.recordProviderAttempt(run.id, attempt),
-          )
+      this.observability || this.providerPolicy || this.trace
+        ? new ProviderAccounting(this.providerPolicy, undefined, (attempt) => {
+            this.observability?.recordProviderAttempt(run.id, attempt);
+            this.trace?.('provider-attempt', attempt);
+          })
         : undefined;
     const measurement: RecommendationPipelineMeasurement = {
       outcome: 'failed',
@@ -503,6 +511,24 @@ export class CreateRecommendationRunUseCase {
           weather,
         );
         const eligible = weatherPolicy.candidates;
+        this.trace?.('filter', {
+          radiusMeters,
+          rawCount: raw.length,
+          invalidOccurrences: raw.filter(
+            (candidate) =>
+              !candidate.providerPlaceId ||
+              !Number.isFinite(candidate.latitude) ||
+              !Number.isFinite(candidate.longitude),
+          ),
+          residualOutcome,
+          openingPolicy,
+          closingCandidates,
+          discardedByCap: openingPolicy.candidates
+            .slice(openingCandidates.length)
+            .map(({ canonicalCandidateKey }) => canonicalCandidateKey),
+          weatherPolicy,
+          eligible,
+        });
         if (
           run.weatherPolicyRequested === 'FILTER_OUTDOOR' &&
           weatherPolicy.effectivePolicy !== 'FILTER_OUTDOOR'
@@ -578,6 +604,7 @@ export class CreateRecommendationRunUseCase {
               request.topK,
               accounting,
             );
+        this.trace?.('routes-outcome', { destinations, outcome });
         measurement.counts.routable = outcome.candidates.length;
         measurement.counts.routeFailures = outcome.failures.length;
         if (eligible.length > outcome.candidates.length)
@@ -607,6 +634,7 @@ export class CreateRecommendationRunUseCase {
       let routeOutcome: RouteMatrixOutcome | undefined;
       let effectiveSearchRadiusMeters: number | undefined;
       for (const [index, radiusMeters] of radii.entries()) {
+        this.trace?.('radius', { index, radiusMeters, searchCenter });
         if (measurement.searchRadius)
           measurement.searchRadius.levelsEvaluated++;
         if (index > 0) {
@@ -729,6 +757,13 @@ export class CreateRecommendationRunUseCase {
         routeOutcome.effectiveK,
         seed,
       );
+      this.trace?.('ranking', {
+        features,
+        ranking,
+        seed,
+        effectiveK: routeOutcome.effectiveK,
+        routingPreference: routeOutcome.effectiveRoutingPreference,
+      });
       const budgetShadowStarted = performance.now();
       measurement.budgetShadow = measureBudgetShadow({
         features,
@@ -792,6 +827,11 @@ export class CreateRecommendationRunUseCase {
             )
           : undefined;
       if (displayedWeather) measurement.weather = displayedWeather.measurement;
+      this.trace?.('shadow', {
+        budget: measurement.budgetShadow,
+        travel: measurement.travelShadow,
+        suitability: measurement.placeSuitabilityShadow,
+      });
       const rankByKey = new Map(
         ranking.map((value) => [value.canonicalCandidateKey, value]),
       );
@@ -1019,8 +1059,10 @@ export class CreateRecommendationRunUseCase {
       );
     } finally {
       endStage();
-      if (accounting)
+      if (accounting) {
         this.observability?.recordPipeline(measurement, accounting);
+        this.trace?.('provider-accounting', accounting.snapshot());
+      }
     }
     return this.present(completedRun, actorId, request.meetupId);
   }

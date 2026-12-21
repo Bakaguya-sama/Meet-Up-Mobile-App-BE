@@ -30,6 +30,7 @@ export class UpdateDeviceTokenUseCase {
         userId,
         tokenCiphertext: this.cipher.encrypt(input.token),
         platform: input.platform,
+        locale: input.locale ?? current.locale ?? 'en',
         revokedAt: null,
       });
       return { id: duplicate.id };
@@ -40,6 +41,7 @@ export class UpdateDeviceTokenUseCase {
       tokenCiphertext: this.cipher.encrypt(input.token),
       tokenFingerprint: fingerprint,
       platform: input.platform,
+      locale: input.locale ?? current.locale ?? 'en',
       revokedAt: null,
     };
     await this.store.save(updated);

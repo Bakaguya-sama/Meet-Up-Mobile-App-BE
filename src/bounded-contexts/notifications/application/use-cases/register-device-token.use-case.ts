@@ -21,6 +21,7 @@ export class RegisterDeviceTokenUseCase {
       tokenCiphertext: this.cipher.encrypt(input.token),
       tokenFingerprint: fingerprint,
       platform: input.platform,
+      locale: input.locale ?? 'en',
       revokedAt: null,
     };
     await this.store.save(token);

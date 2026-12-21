@@ -1,0 +1,198 @@
+{
+  "commit": "b2292a6aaa6e8b72f0ead898feb1b5ac7a92362c",
+  "seed": 20261218,
+  "config": {
+    "version": "recommendation-config-dev-v2",
+    "maxTopK": 5,
+    "maxSearchRadiusMeters": 10000,
+    "candidateTargetCount": 20,
+    "candidateMaxCount": 30,
+    "providerCallBudget": 4,
+    "maxRequiredCategories": 3,
+    "routeElementLimit": 625,
+    "tauSeconds": 1200,
+    "preferenceScores": {
+      "high": 1,
+      "normal": 0.6,
+      "avoid": 0.1
+    },
+    "tagWeights": {},
+    "pMissing": 0.6,
+    "qMissing": 0.6,
+    "qualityReviewReference": 999,
+    "utilityWeights": {
+      "travel": 0.6,
+      "preference": 0.3,
+      "quality": 0.1
+    },
+    "monteCarloSamples": 1000,
+    "utilityTieEpsilon": 0.000001,
+    "randomAlgorithm": "mulberry32-v1",
+    "closingPolicy": {
+      "version": "closing-policy-dev-v1",
+      "enabled": true,
+      "closingSoonWindowSeconds": 5400,
+      "closingPenaltyWeight": 0.15
+    }
+  },
+  "generatorVersion": "ranker-sim-v1",
+  "cases": 150,
+  "oracle": {
+    "minSum": "A",
+    "minMax": "B"
+  },
+  "snapshotsSha256": "f8e3790c5e682e5ae90416d450829ffc59f5485c9762f73da31a419064bd833c",
+  "strata": [
+    {
+      "stratum": "balanced",
+      "n": 50,
+      "metrics": [
+        {
+          "strategy": "fair-pareto-v1",
+          "averageEtaSeconds": 477.4963333333333,
+          "maximumEtaSeconds": 558.82,
+          "leastMiseryUtility": 0.6213528730568582
+        },
+        {
+          "strategy": "min-sum",
+          "averageEtaSeconds": 472.85366666666675,
+          "maximumEtaSeconds": 564.22,
+          "leastMiseryUtility": 0.6197460658245777
+        },
+        {
+          "strategy": "min-max",
+          "averageEtaSeconds": 477.4963333333333,
+          "maximumEtaSeconds": 558.82,
+          "leastMiseryUtility": 0.6213528730568582
+        }
+      ],
+      "pairwise": [
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-sum",
+          "changed": 9,
+          "n": 50,
+          "top1ChangeRate": 0.18,
+          "topKJaccard": 0.95
+        },
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-max",
+          "changed": 0,
+          "n": 50,
+          "top1ChangeRate": 0,
+          "topKJaccard": 0.97
+        },
+        {
+          "a": "min-sum",
+          "b": "min-max",
+          "changed": 9,
+          "n": 50,
+          "top1ChangeRate": 0.18,
+          "topKJaccard": 0.95
+        }
+      ]
+    },
+    {
+      "stratum": "outlier",
+      "n": 50,
+      "metrics": [
+        {
+          "strategy": "fair-pareto-v1",
+          "averageEtaSeconds": 987.4796666666671,
+          "maximumEtaSeconds": 1657.7,
+          "leastMiseryUtility": 0.4029510305736271
+        },
+        {
+          "strategy": "min-sum",
+          "averageEtaSeconds": 903.0470000000001,
+          "maximumEtaSeconds": 1752.96,
+          "leastMiseryUtility": 0.39241104217235034
+        },
+        {
+          "strategy": "min-max",
+          "averageEtaSeconds": 1048.3740000000005,
+          "maximumEtaSeconds": 1453.5,
+          "leastMiseryUtility": 0.42452803548652696
+        }
+      ],
+      "pairwise": [
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-sum",
+          "changed": 21,
+          "n": 50,
+          "top1ChangeRate": 0.42,
+          "topKJaccard": 0.748
+        },
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-max",
+          "changed": 16,
+          "n": 50,
+          "top1ChangeRate": 0.32,
+          "topKJaccard": 0.5359999999999999
+        },
+        {
+          "a": "min-sum",
+          "b": "min-max",
+          "changed": 29,
+          "n": 50,
+          "top1ChangeRate": 0.58,
+          "topKJaccard": 0.5979999999999999
+        }
+      ]
+    },
+    {
+      "stratum": "conflict",
+      "n": 50,
+      "metrics": [
+        {
+          "strategy": "fair-pareto-v1",
+          "averageEtaSeconds": 531.1646666666667,
+          "maximumEtaSeconds": 621.86,
+          "leastMiseryUtility": 0.4713840226048582
+        },
+        {
+          "strategy": "min-sum",
+          "averageEtaSeconds": 467.718,
+          "maximumEtaSeconds": 556.22,
+          "leastMiseryUtility": 0.4846132522901723
+        },
+        {
+          "strategy": "min-max",
+          "averageEtaSeconds": 476.41166666666663,
+          "maximumEtaSeconds": 552.62,
+          "leastMiseryUtility": 0.4830936178453235
+        }
+      ],
+      "pairwise": [
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-sum",
+          "changed": 14,
+          "n": 50,
+          "top1ChangeRate": 0.28,
+          "topKJaccard": 0.74
+        },
+        {
+          "a": "fair-pareto-v1",
+          "b": "min-max",
+          "changed": 14,
+          "n": 50,
+          "top1ChangeRate": 0.28,
+          "topKJaccard": 0.7559999999999999
+        },
+        {
+          "a": "min-sum",
+          "b": "min-max",
+          "changed": 8,
+          "n": 50,
+          "top1ChangeRate": 0.16,
+          "topKJaccard": 0.95
+        }
+      ]
+    }
+  ],
+  "scope": "Synthetic sensitivity analysis; no feedback labels or user population inference."
+}
