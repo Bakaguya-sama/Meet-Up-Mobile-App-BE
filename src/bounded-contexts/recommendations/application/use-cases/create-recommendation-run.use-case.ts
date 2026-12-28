@@ -1,3 +1,5 @@
+import { RANKING_PENALTY_VERSION } from '../../domain/ranking-penalties';
+import { rankWithPenalties } from '../services/rank-with-penalties';
 import { performance } from 'node:perf_hooks';
 import {
   ProviderAccounting,
@@ -220,7 +222,7 @@ export class CreateRecommendationRunUseCase {
         status: 'RUNNING',
         failureCode: null,
         rankingStrategy: 'fair-pareto-v1',
-        algorithmVersion: 'recommendation-engine-v2',
+        algorithmVersion: RANKING_PENALTY_VERSION,
         configVersion: this.config.version,
         featureSchemaVersion: GROUP_FEATURE_SCHEMA,
         providerMappingVersion: CURRENT_TAXONOMY_VERSION,
@@ -669,7 +671,11 @@ export class CreateRecommendationRunUseCase {
               radiusMeters,
               jobs,
               collectPriceRange,
-              ...(this.placeSuitabilityEnabled && { collectAmenities: true }),
+              collectGroupFit:
+                (context.acceptedMemberCount ?? context.members.length) >= 2,
+              collectParking: context.members.some(
+                (member) => member.travelMode === 'DRIVE',
+              ),
               ...(adaptiveSearch && { radiusSearch: { pageBudget } }),
             },
             accounting,
@@ -735,7 +741,7 @@ export class CreateRecommendationRunUseCase {
           routeOutcome.candidates,
         )
         .map((feature) => this.utilities!.score(feature));
-      const features = applyClosingPenalty(
+      const closingFeatures = applyClosingPenalty(
         baseFeatures,
         new Map(
           eligible.flatMap((candidate) =>
@@ -751,22 +757,34 @@ export class CreateRecommendationRunUseCase {
         ),
       );
       const seed = request.rankingSeed;
-      const ranking = this.ranker!.rank(
-        features,
-        run.rankingStrategy,
-        routeOutcome.effectiveK,
+      const { features, ranking, baseline } = rankWithPenalties({
+        features: closingFeatures,
+        candidates: eligible,
+        members: context.members,
+        budgets,
+        prices: priceRanges,
+        amenities,
+        expectedAttendeeCount:
+          context.acceptedMemberCount ?? context.members.length,
+        scheduledAt,
+        evaluatedAt: this.now(),
+        ranker: this.ranker!,
+        strategy: run.rankingStrategy,
+        topK: routeOutcome.effectiveK,
         seed,
-      );
+      });
       this.trace?.('ranking', {
-        features,
-        ranking,
+        features: closingFeatures,
+        ranking: baseline,
+        finalFeatures: features,
+        finalRanking: ranking,
         seed,
         effectiveK: routeOutcome.effectiveK,
         routingPreference: routeOutcome.effectiveRoutingPreference,
       });
       const budgetShadowStarted = performance.now();
       measurement.budgetShadow = measureBudgetShadow({
-        features,
+        features: closingFeatures,
         budgets,
         candidates: eligible,
         priceRanges,
@@ -774,19 +792,19 @@ export class CreateRecommendationRunUseCase {
         strategy: run.rankingStrategy,
         topK: routeOutcome.effectiveK,
         seed,
-        baseline: ranking,
+        baseline,
       });
       measurement.stageLatencyMs.budgetShadow = Math.round(
         performance.now() - budgetShadowStarted,
       );
       if (this.travelShadowEnabled) {
         measurement.travelShadow = measureTravelShadow({
-          features,
+          features: closingFeatures,
           ranker: this.ranker!,
           strategy: run.rankingStrategy,
           topK: routeOutcome.effectiveK,
           seed,
-          baseline: ranking,
+          baseline,
           limits: new Map(
             context.members.map((member) => [
               member.participantId,
@@ -807,11 +825,11 @@ export class CreateRecommendationRunUseCase {
           amenities,
           scheduledAt,
           expectedAttendeeCount: context.acceptedMemberCount,
-          features,
+          features: closingFeatures,
           strategy: run.rankingStrategy,
           effectiveK: routeOutcome.effectiveK,
           seed,
-          baseline: ranking,
+          baseline,
           ranker: this.ranker!,
         });
       }

@@ -79,6 +79,7 @@ export class GroupRankerService {
           groupPenalty;
       const personal = values.map(
         (value) =>
+          (value.rankingPenalty ?? 0) +
           (value.personalTravelPenalty ?? 0) +
           (value.personalBudgetPenalty ?? 0),
       );

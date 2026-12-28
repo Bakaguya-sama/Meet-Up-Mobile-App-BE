@@ -29,6 +29,7 @@ export interface MemberFeature extends MemberFeatureInput {
   /** Ranking-only utility; memberUtility remains the auditable U_base. */
   rankingUtility: number;
   sharedClosingPenalty?: number;
+  rankingPenalty?: number;
   personalTravelPenalty?: number;
   personalBudgetPenalty?: number;
 }

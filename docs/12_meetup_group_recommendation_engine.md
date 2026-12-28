@@ -1,2258 +1,1874 @@
 # MeetUp Group Recommendation Engine
 
-> **Cập nhật kế hoạch 27/11/2026:** Tài liệu này mô tả baseline/thiết kế engine hiện hành. Lộ trình extension được thống nhất, phụ thuộc và exit gate nằm tại [Doc 13 Mục 8](13_implementation_plan.md#8-lộ-trình-cải-tiến-recommendation-2026-11-27). Các phần baseline mô tả engine trước các extension. Xem phần cập nhật E1/E2 ở cuối tài liệu và thiết kế E3 về tâm nhóm, tự mở rộng bán kính. Các thay đổi về group features và future ETA theo gate của Doc 13. Các câu “ngoài phạm vi”, “không gửi departureTime” bên dưới áp dụng baseline; experiment tương lai không bao giờ gửi trực tiếp `scheduledAt` làm departure. Khi triển khai phải version hóa và cập nhật công thức/contract tại đây.
+**Đặc tả kỹ thuật theo mã nguồn · 28/12/2026 · Backend `72bd6ed` và cây làm việc cục bộ**
 
-> Tài liệu kỹ thuật dùng chung cho team phát triển
->
-> Trạng thái: bản thiết kế ban đầu
->
-> Ngày cập nhật: 27/10/2026
->
-> Phạm vi: online recommendation phiên bản đầu và kiến trúc mở rộng cho offline learning / learning-to-rank
+Tài liệu dành cho người phát triển, kiểm thử, vận hành và đánh giá thuật toán. Phạm vi gồm tìm địa điểm, xếp hạng, trình bày, bình chọn, lưu vết và đánh giá ngoại tuyến. Phiên bản của run mới là `recommendation-engine-v3`, đặc trưng `recommendation-features-e1a-v1`, ánh xạ `google-group-taxonomy-v4-unified`. Cấu hình phụ thuộc môi trường. Các giá trị mặc định ở đây không xác nhận trạng thái của một máy chủ đang chạy.
 
-**Tích hợp lịch hẹn sau cải tiến engine.** Meetup cho bình chọn nhiều giờ, còn mỗi lượt gợi ý tiếp tục nhận đúng một `scheduledAt` đã chốt. Khi host lưu giờ mới, lượt cũ mất hiệu lực để vote/chốt. Engine chỉ chạy lại khi host chủ động cập nhật gợi ý. Lượt mới bắt đầu từ bước tìm ứng viên và chạy theo pipeline được phép dùng tại thời điểm đó. Kế hoạch triển khai revision lịch, ranh giới vòng sở thích và kiểm thử nằm trong [Doc 13 Mục 9](13_implementation_plan.md#9-gói-mở-rộng-meetup-sau-cải-tiến-engine).
+**Cách đọc.** Để hiểu một đề xuất cụ thể, bắt đầu ở [ví dụ](#s13), rồi đối chiếu [điểm cá nhân](#s11) và [xếp hạng nhóm](#s12). Khi tích hợp ứng dụng, xem [API](#s17) và [quyền hiển thị](#s22). Khi điều tra sự cố, xem [chẩn đoán](#s21).
 
 ## Mục lục
 
-1. [Tổng quan](#1-tổng-quan)
-2. [Glossary](#2-glossary)
-3. [Nguyên tắc và giả định](#3-nguyên-tắc-và-giả-định)
-4. [Kiến trúc tổng thể](#4-kiến-trúc-tổng-thể)
-5. [Luồng online recommendation](#5-luồng-online-recommendation)
-6. [Mô hình dữ liệu đầu vào và đầu ra](#6-mô-hình-dữ-liệu-đầu-vào-và-đầu-ra)
-7. [Công thức utility](#7-công-thức-utility)
-8. [Thuật toán group ranking](#8-thuật-toán-group-ranking)
-9. [Vote và feedback](#9-vote-và-feedback)
-10. [Offline evaluation và learning-to-rank](#10-offline-evaluation-và-learning-to-rank)
-11. [Lưu trữ, API và versioning](#11-lưu-trữ-api-và-versioning)
-12. [Xử lý lỗi, hiệu năng và quyền riêng tư](#12-xử-lý-lỗi-hiệu-năng-và-quyền-riêng-tư)
-13. [Quyết định thiết kế](#13-quyết-định-thiết-kế)
-14. [Đánh giá chất lượng](#14-đánh-giá-chất-lượng)
-15. [Kế hoạch triển khai](#15-kế-hoạch-triển-khai)
-16. [Hạn chế và câu hỏi còn mở](#16-hạn-chế-và-câu-hỏi-còn-mở)
-17. [Tài liệu tham khảo](#17-tài-liệu-tham-khảo)
+1. [Tổng quan](#s1)
+2. [Thuật ngữ và ký hiệu](#s2)
+3. [Bài toán lựa chọn của nhóm](#s3)
+4. [Kiến trúc và ranh giới](#s4)
+5. [Vòng đời cuộc hẹn và lượt gợi ý](#s5)
+6. [Hợp đồng dữ liệu](#s6)
+7. [Pipeline trực tuyến](#s7)
+8. [Tìm ứng viên](#s8)
+9. [Lọc và đánh giá ngữ cảnh](#s9)
+10. [Ma trận tuyến và thời gian di chuyển](#s10)
+11. [Đặc trưng và điểm cá nhân](#s11)
+12. [Thuật toán xếp hạng nhóm](#s12)
+13. [Ví dụ kiểm chứng bằng service thật](#s13)
+14. [Giải thích kết quả](#s14)
+15. [Bình chọn, phản hồi và lịch sử](#s15)
+16. [Lưu trữ, phiên bản và replay](#s16)
+17. [Hợp đồng HTTP](#s17)
+18. [Cấu hình và chính sách](#s18)
+19. [Lỗi và khả năng phục hồi](#s19)
+20. [Độ phức tạp và chi phí](#s20)
+21. [Quan sát và điều tra](#s21)
+22. [Quyền truy cập và riêng tư](#s22)
+23. [Dữ liệu và đánh giá ngoại tuyến](#s23)
+24. [Chỉ số và kết quả kiểm chứng](#s24)
+25. [Kiểm thử và tái hiện](#s25)
+26. [Quyết định thiết kế và đánh đổi](#s26)
+27. [Hạn chế và hướng nghiên cứu](#s27)
+28. [Kết luận](#s28)
+29. [Tài liệu tham khảo](#s29)
+
+[Phụ lục tra cứu, JSON và mã tái hiện](#app)
+
+<a id="s1"></a>
 
 ## 1. Tổng quan
 
-### 1.1. Bài toán
+Ba người muốn gặp nhau sau giờ học. Quán gần người thứ nhất có thể khiến người thứ ba phải đi gần gấp năm lần. Quán mà cả ba đều xếp thứ hai có thể là một lựa chọn ổn định hơn. MeetUp trả về một danh sách ngắn để nhóm cân nhắc, kèm thời gian di chuyển và lý do. Host vẫn là người chốt địa điểm.
 
-**MeetUp Group Recommendation Engine** nhận bối cảnh của một meetup và trả về danh sách địa điểm phù hợp cho cả nhóm. Hệ thống không chỉ tìm địa điểm gần tâm hình học. Nó phải xem xét thời gian di chuyển của từng thành viên, sở thích trong meetup, thông tin địa điểm và mức bất lợi của thành viên có trải nghiệm tệ nhất.
+Khác với đề xuất cá nhân, mỗi địa điểm có một điểm cho **từng người**. Engine kết hợp nhiều tiêu chí theo quy tắc, chuyển điểm thành thứ hạng cá nhân rồi xét quan hệ trội và độ ổn định của danh sách khi trọng số thành viên thay đổi. Nguyên tắc này gần với bài toán Top-N công bằng của [Sacharidis](#s29). Công thức và thứ tự xử lý dưới đây theo mã MeetUp.
 
-**[Từ bài báo]** Group recommender system hỗ trợ quyết định chung của nhiều người. Một nhiệm vụ chính là kết hợp preference hoặc prediction của từng thành viên thành recommendation cho cả nhóm [2, Mục 3.1, PDF tr. 5].
-
-**[Điều chỉnh]** Trong MeetUp, mỗi địa điểm được đánh giá riêng cho từng thành viên trước. Kết quả cá nhân được tổng hợp bằng một group ranking strategy có xét fairness. Cách này gần với hướng *aggregated predictions* được trình bày trong [2, Mục 3.1, PDF tr. 5–6], nhưng prediction cá nhân của phiên bản đầu được tính từ ETA và preference hiện tại, không đến từ collaborative filtering.
-
-### 1.2. Người dùng và bên sử dụng kết quả
-
-| Đối tượng | Cách sử dụng |
+| Khả năng | Hành vi có thể quan sát |
 |---|---|
-| Thành viên meetup | Xem top-K địa điểm, ETA của mình, lý do gợi ý và vote sau khi đã nhận recommendation. |
-| Người tạo meetup | Yêu cầu chạy recommendation, xem kết quả và chốt địa điểm sau giai đoạn vote. |
-| Backend meetup | Cung cấp trạng thái meetup, thành viên hợp lệ và preference hiện tại. |
-| Mobile app | Gửi yêu cầu, hiển thị kết quả, thu vote và hành vi sau recommendation. |
-| Team phát triển | Theo dõi metric, chạy offline evaluation, thay ranking strategy và triển khai model mới. |
+| Tìm nhanh | Trả ứng viên quanh tâm, không tạo bảng xếp hạng nhóm |
+| Tạo run | Host yêu cầu tìm mới cho một giờ đã chốt. API cố định `fair-pareto-v1` |
+| Tùy chọn ngữ cảnh | Giờ mở cửa, thời tiết, giao thông và bán kính có chính sách riêng |
+| Đo thử | Ngân sách cá nhân, giới hạn đi lại và độ phù hợp được đo sau xếp hạng chính |
+| Giải thích | Dữ kiện theo luật có sẵn. Lời giải thích bằng Gemini được yêu cầu riêng |
+| Học từ hành vi | Lưu lượt hiển thị và phản hồi để đánh giá. Luồng online không huấn luyện hay tự cập nhật trọng số |
 
-### 1.3. Đầu vào
+<a id="s2"></a>
 
-**[Tự đề xuất]** Một recommendation run cần các nhóm dữ liệu sau:
+## 2. Thuật ngữ và ký hiệu
 
-- `meetupId`, `scheduledAt` của meetup và cấu hình tìm kiếm.
-- Danh sách thành viên đã chấp nhận meetup.
-- Latest location còn hiệu lực của từng thành viên, gồm tọa độ, `accuracy` và `updatedAt`.
-- Preference tạm thời của từng thành viên trong meetup. Preference profile chỉ là fallback.
-- Loại địa điểm, bán kính, opening policy và weather policy.
-- Candidate places từ Google Places hoặc provider tương đương.
-- ETA và khoảng cách từ từng thành viên đến từng candidate từ Google Routes; travel mode của member là `TWO_WHEELER` hoặc `DRIVE`, mặc định `TWO_WHEELER` khi chưa có giá trị.
-- `algorithmVersion`, `configVersion` và `modelVersion` nếu có.
+| Thuật ngữ | Nghĩa trong MeetUp |
+|---|---|
+| Meetup, host, participant | Cuộc hẹn, người tổ chức và bản ghi tham gia. `participantId` thuộc cuộc hẹn, `userId` thuộc tài khoản |
+| Preference collection, round, cycle | Đợt nhận sở thích, số vòng sở thích và chu kỳ thu thập. Ba trường trạng thái, vòng và chu kỳ được so riêng |
+| Run, snapshot, replay | Một lần tính có định danh, dữ liệu chụp lại và phép chạy lại ranker từ dữ liệu đó |
+| Candidate, eligible, filtered | Địa điểm thu được, ứng viên qua bước kiểm tra đang xét và ứng viên bị loại có lý do |
+| Routable, displayed, impression | Có tuyến cho mọi người được tính, nằm trong phần trả về và có sự kiện thực sự hiển thị. Ba tập này có thể khác nhau |
+| Canonical candidate key | Khóa `provider:providerPlaceId` dùng nối dữ liệu. ID của hàng kết quả dùng để vote có phạm vi khác |
+| ETA, route matrix, travel mode | Thời lượng dự kiến tính bằng giây, ma trận tuyến và loại phương tiện của từng người |
+| Temporal context, freshness | Các mốc thời gian của lượt và mức còn phù hợp với trạng thái meetup hiện nay |
+| Utility, ranking utility | Điểm thỏa dụng gốc và điểm dùng để so hạng sau điều chỉnh |
+| Least misery | Điểm thấp nhất trong nhóm cho cùng một ứng viên |
+| Pareto dominance, front | Quan hệ không kém ở mọi chiều và tốt hơn ở ít nhất một chiều, cùng tập không bị trội |
+| Inclusion probability | Tỷ lệ mẫu mà ứng viên vào danh sách ngắn |
+| Shadow | Đo một phương án đối chứng mà không thay kết quả chính |
+| Feedback, ground truth | Sự kiện hành vi và nhãn quy ước suy từ sự kiện. Nhãn chỉ là đại diện cho mức hài lòng |
+| Offline evaluation | So sánh trên dữ liệu lưu sẵn, không can thiệp kết quả trực tuyến |
 
-### 1.4. Đầu ra
-
-**[Tự đề xuất]** Hệ thống trả tối đa `K` địa điểm. Mỗi kết quả gồm:
-
-- Thứ hạng, `canonicalCandidateKey` và `providerPlaceId`.
-- ETA trung bình, ETA lớn nhất và ETA của từng thành viên.
-- Member utility của từng thành viên.
-- Group utility và candidate least-misery utility; list fairness được báo ở tầng evaluation.
-- Các feature chính được dùng để xếp hạng.
-- Lý do giải thích dạng có cấu trúc.
-- Cờ dữ liệu thiếu và warning khi kết quả ít hơn `requestedK`. Candidate top-K luôn có route hợp lệ cho mọi member.
-- Snapshot của `scheduledAt`, opening/weather context, requested/effective routing preference và travel mode đã dùng.
-- Phiên bản thuật toán và cấu hình tạo ra kết quả.
-
-### 1.5. Phạm vi
-
-#### Trong phạm vi
-
-**[Tự đề xuất]** Tài liệu bao phủ:
-
-- Candidate generation và filtering.
-- Route Matrix theo travel mode của từng member (`TWO_WHEELER` hoặc `DRIVE`), mặc định xe máy.
-- Tùy chọn traffic-aware theo cấu hình deployment; không dùng `scheduledAt` làm `departureTime` trong giai đoạn này.
-- Đánh giá địa điểm có mở tại `scheduledAt`.
-- Weather context tại `scheduledAt`, với policy `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR`.
-- Member utility theo ETA, preference và chất lượng địa điểm.
-- Group ranking dựa trên Pareto/fairness.
-- Top-K explanation.
-- Logging impression, vote, địa điểm được chốt và hành vi sau recommendation.
-- Offline replay, offline evaluation và kiến trúc mở rộng cho learning-to-rank.
-
-#### Ngoài phạm vi hiện tại
-
-**[Tự đề xuất]** Các mục sau chưa thuộc phiên bản đầu:
-
-- Dự đoán hành trình hoặc next-POI từ lịch sử GPS.
-- Tối ưu tuyến đường nhiều điểm dừng.
-- Đồng bộ Google Calendar, FreeBusy, OAuth calendar scope hoặc recommendation theo lịch cá nhân ngoài `scheduledAt` của meetup.
-- Dự báo traffic tại thời điểm khởi hành tương lai. Giai đoạn này chỉ có traffic hiện tại khi deployment bật `TRAFFIC_AWARE`.
-- Travel mode ngoài `TWO_WHEELER` và `DRIVE`.
-- Reinforcement learning và cập nhật model theo thời gian thực.
-- Thay vote bằng quyết định tự động. Vote luôn diễn ra sau recommendation.
-- Dùng AI tạo sinh để quyết định thứ hạng. AI, nếu có, chỉ diễn đạt explanation từ dữ liệu đã tính.
-
-### 1.6. Quy ước nguồn
-
-Mỗi quyết định quan trọng dùng một trong ba nhãn:
-
-- **[Từ bài báo]**: mô tả trực tiếp ý tưởng hoặc phương pháp của nguồn được trích dẫn.
-- **[Điều chỉnh]**: bắt đầu từ ý tưởng của nguồn nhưng đã thay đổi cho dữ liệu và nghiệp vụ MeetUp.
-- **[Tự đề xuất]**: thiết kế của team, chưa được khẳng định bởi các nguồn tham khảo của tài liệu này.
-
-Thông tin thuần túy về contract, quota hoặc trạng thái tính năng của Google Maps Platform được ghi nguồn `[3]`–`[7]` ngay tại chỗ. Các thông tin này không phải phương pháp nghiên cứu nên không gắn nhãn `[Từ bài báo]`.
-
-## 2. Glossary
-
-| Thuật ngữ | Giải thích đời thường | Ví dụ |
+| Ký hiệu | Miền và đơn vị | Ý nghĩa và tên trong mã |
 |---|---|---|
-| MeetUp Group Recommendation Engine | Hệ thống tạo danh sách địa điểm cho một nhóm trong một meetup. | Trả 5 quán cà phê phù hợp cho nhóm 4 người. |
-| Recommender system | Hệ thống chọn và xếp hạng các lựa chọn có khả năng phù hợp. | Xếp các quán từ phù hợp nhất đến ít phù hợp hơn. |
-| Group recommender system | Recommender system phục vụ một nhóm thay vì một cá nhân. | Chọn quán sao cho cả An, Bình và Chi đều có thể chấp nhận. |
-| Context | Dữ liệu mô tả tình huống hiện tại. | Vị trí thành viên, giờ meetup, loại địa điểm và bán kính. |
-| Candidate | Một địa điểm có thể được đưa vào xếp hạng. Raw candidate chưa chắc đã đạt hard constraint. | Một quán do Places API trả về nhưng còn phải kiểm tra bán kính ở backend. |
-| Candidate generation | Bước tạo tập địa điểm ban đầu trước khi chấm điểm. | Tìm 50 quán cà phê quanh vùng tìm kiếm. |
-| Provider-side filter | Filter được đưa thẳng vào request gửi cho provider để provider trả về ít candidate hơn. | Với Text Search (New), gửi `includedType=cafe`, `strictTypeFiltering=true` và tùy chọn `openNow=true`. |
-| Residual filter | Filter nội bộ còn lại sau khi đã nhận candidate từ provider. | Loại place không có Place ID hoặc không phù hợp policy của Meetup. |
-| Constraint | Điều kiện địa điểm phải thỏa. | Địa điểm phải nằm trong bán kính được phép. |
-| Opening filter | Quy tắc lọc theo trạng thái mở cửa. | `OPEN_AT_REQUEST_TIME` dùng `openNow`; `OPEN_AT_SCHEDULED_TIME` đánh giá opening periods tại `scheduledAt`. |
-| `scheduledAt` | Thời điểm cả nhóm dự kiến gặp tại địa điểm. Đây không phải thời điểm từng người bắt đầu đi. | Meetup hẹn lúc 19:00 thì `scheduledAt=19:00`. |
-| Temporal context | Snapshot các dữ liệu phụ thuộc thời gian của một run. | `requestedAt`, `scheduledAt`, opening status và thời điểm weather forecast. |
-| Scheduled opening evaluator | Module xác định candidate `OPEN`, `CLOSED` hoặc `UNKNOWN` tại `scheduledAt`. | Quán mở 18:00–22:00 được đánh `OPEN` cho meetup 19:00. |
-| Weather policy | Cách engine sử dụng weather context. | `WARN_ONLY` chỉ cảnh báo; `FILTER_OUTDOOR` có thể loại địa điểm chắc chắn ngoài trời khi forecast vượt ngưỡng. |
-| Outdoor exposure | Phân loại mức địa điểm phụ thuộc không gian ngoài trời. | Công viên là `OUTDOOR`; quán không đủ dữ liệu là `UNKNOWN`. |
-| Hard constraint | Điều kiện không đạt thì loại địa điểm ngay. | Place API xác nhận quán đã đóng vĩnh viễn. |
-| Soft penalty | Điểm phạt làm giảm thứ hạng nhưng không loại ngay. | Một thành viên chọn `avoid` cho karaoke nên quán karaoke bị giảm utility. |
-| Feature | Một giá trị đầu vào dùng để chấm điểm hoặc huấn luyện model. | ETA 12 phút, rating 4.3, preference `high`. |
-| Utility | Trong utility model của MeetUp, điểm từ 0 đến 1 biểu diễn mức phù hợp; điểm càng cao càng tốt. Utility list-level trong [1] là khái niệm khác. | Utility 0.8 nghĩa là địa điểm khá phù hợp theo cách hệ thống đo. |
-| Member utility | Utility của một địa điểm đối với một thành viên cụ thể. | Quán A có utility 0.9 với An nhưng 0.4 với Bình. |
-| Group utility | Mức phù hợp chung của cả nhóm, trong tài liệu này là trung bình member utility. | Ba utility 0.8, 0.7, 0.6 tạo group utility 0.7. |
-| Candidate least-misery utility | Member utility thấp nhất của một candidate. Đây là diagnostic/tie-breaker của MeetUp, không phải list fairness nguyên bản trong [1]. | Quán có utility `[0.8, 0.7, 0.4]` có candidate least-misery utility là `0.4`. |
-| List fairness | Mức recommendation list tránh để một thành viên có utility của cả danh sách quá thấp. | Lấy minimum của list utility giữa các thành viên. |
-| Least misery | Nguyên tắc nhìn vào thành viên có utility thấp nhất. | Với `[0.9, 0.8, 0.2]`, least-misery score là 0.2. |
-| Pareto dominance | Địa điểm A lấn át B nếu A không tệ hơn với mọi thành viên và tốt hơn với ít nhất một người. | A có `[0.8, 0.7]`, B có `[0.8, 0.5]`; A lấn át B. |
-| Pareto-optimal | Candidate không bị candidate nào khác lấn át. | Không có quán nào tốt hơn quán A đối với tất cả thành viên. |
-| N-level Pareto set | Tập item bị lấn át bởi không quá `N-1` item. | Với `N=2`, item bị tối đa một item khác lấn át vẫn được giữ. |
-| NPO | Thuật toán *N-level Pareto Optimal aggregation* trong [1]. | Chọn và xếp hạng trong N-level Pareto set. |
-| XPO | Biến thể trong [1] dùng Pareto level nhỏ nhất vẫn có đủ N item. | Nếu Pareto level 1 chỉ có 3 item nhưng cần 5, tăng level đến khi đủ. |
-| XPO-inspired ranker | Phiên bản MeetUp điều chỉnh từ XPO. Nó dùng member utility theo session và thêm tie-breaker nghiệp vụ. | Xếp quán theo xác suất vào top-5, sau đó theo fairness và group utility. |
-| Rank | Vị trí của candidate trong một danh sách có thứ tự. Rank 1 là tốt nhất. | Quán A đứng thứ 2 với thành viên Bình. |
-| Ranking strategy | Module quyết định thứ tự candidate. | `min-sum`, `min-max` hoặc `fair-pareto`. |
-| Ground truth | Kết quả mục tiêu dùng để đối chiếu khi đánh giá. | Trong [1], personal top-N là ground truth của một member; MeetUp v1 chưa có dữ liệu này. |
-| Query group | Nhóm candidate cạnh tranh với nhau trong một lần xếp hạng hoặc một mẫu LTR. | Tất cả candidate của cùng một `recommendationRunId`. |
-| Relevance score | Điểm dự đoán một candidate phù hợp với query đến đâu. | LTR model dự đoán khả năng candidate được nhóm chọn. |
-| Domination count | Số candidate lấn át một candidate theo Pareto dominance. | Candidate bị hai candidate khác lấn át có domination count bằng 2. |
-| Re-ranking | Sắp xếp lại sau khi đã có score ban đầu để đáp ứng fairness hoặc diversity. | Đẩy một quán khác loại vào top-5 để tránh 5 kết quả giống nhau. |
-| Top-K | K kết quả đầu tiên được trả cho client. | `K=5` nghĩa là hiển thị 5 địa điểm. |
-| Monte Carlo sampling | Ước lượng kết quả bằng cách thử nhiều bộ trọng số ngẫu nhiên. | Sinh 2.000 weight vector và đếm số lần quán A vào top-5. |
-| Weight vector | Bộ trọng số dành cho các thành viên trong một lần mô phỏng. | `[0.5, 0.3, 0.2]` cho nhóm ba người. |
-| ETA | *Estimated Time of Arrival*, thời gian dự kiến để đến nơi. | An cần 12 phút để đến quán A. |
-| Route Matrix | Ma trận route giữa nhiều điểm đi và nhiều điểm đến. | 4 thành viên × 20 quán tạo 80 phần tử route. |
-| Origin | Điểm bắt đầu của route. | Latest location của một thành viên. |
-| Destination | Điểm kết thúc của route. | Tọa độ hoặc Place ID của quán. |
-| Route element | Một cặp origin–destination trong Route Matrix. | Route từ An đến quán A là một element. |
-| `TWO_WHEELER` | Travel mode của member được nhập/lưu qua API nào? | Actor khai báo qua PUT preference hiện tại, có thể review trong AI draft. | Context dùng `TWO_WHEELER` khi thiếu hoặc null. Xem E4. |
-| `DRIVE` | Travel mode của Google Routes cho ô tô. | Một member chọn đi ô tô thì route của member đó dùng `DRIVE`. |
-| Routing preference | Tùy chọn cho biết Routes có dùng traffic hiện tại hay không. | `TRAFFIC_UNAWARE` ưu tiên latency thấp; `TRAFFIC_AWARE` xét traffic hiện tại. |
-| `TRAFFIC_AWARE` | Routing preference dùng live traffic với một số tối ưu để giảm latency. | ETA lúc 17:30 có thể dài hơn ETA không xét traffic. |
-| `TRAFFIC_UNAWARE` | Routing preference không xét live traffic. | Dùng khi muốn giảm tài nguyên/latency hoặc khi traffic provider không sẵn sàng. |
-| `staticDuration` | Duration của route không tính traffic. | `duration=1.800s`, `staticDuration=1.500s` cho thấy traffic làm ETA tăng 300 giây. |
-| `STALE_CONTEXT` | Cờ cho biết run cũ không còn khớp context meetup hiện tại. | Organizer đổi `scheduledAt`; kết quả cũ chỉ để audit và phải chạy recommendation mới. |
-| Recommendation run | Một lần pipeline được thực thi với input và version xác định. | Người tạo bấm “Tìm địa điểm” lúc 19:00 tạo một run. |
-| Impression | Sự kiện một candidate thật sự được hiển thị cho người dùng. | Quán A xuất hiện ở rank 2 trên màn hình. |
-| Feedback | Hành vi xảy ra sau khi recommendation được hiển thị. | Vote, đổi vote, chốt địa điểm, mở dẫn đường. |
-| Label | Giá trị mục tiêu dùng để đánh giá hoặc huấn luyện model. | Địa điểm được chốt có label cao hơn địa điểm chỉ được xem. |
-| Offline evaluation | Đánh giá thuật toán bằng dữ liệu đã lưu, không ảnh hưởng người dùng thật. | Chạy lại meetup cũ bằng `min-max` và `fair-pareto`. |
-| Learning-to-rank (LTR) | Machine learning học cách sắp thứ tự candidate từ feature và feedback. | Model học rằng nhóm thường chọn nơi có ETA cân bằng và đúng category. |
-| Model | Hàm đã học từ dữ liệu để dự đoán score. | Model dự đoán xác suất một candidate được nhóm chọn. |
-| Model Registry | Nơi quản lý model version và trạng thái triển khai. | `ltr-v3` đang production, `ltr-v4` đang shadow. |
-| Machine learning (ML) | Cách xây hàm dự đoán bằng dữ liệu ví dụ thay vì chỉ viết quy tắc thủ công. | Học score từ các recommendation run và feedback cũ. |
-| Collaborative filtering | Cách học sở thích từ mẫu tương tác giống nhau giữa nhiều user và item. | Hai người thường thích cùng loại quán có thể nhận gợi ý tương tự. |
-| Shadow evaluation | Model mới tính kết quả nhưng không hiển thị cho người dùng. | Lưu top-5 của `ltr-v4` để so sánh với production. |
-| A/B test | Chia các meetup thành nhóm dùng thuật toán khác nhau để so sánh. | 50% meetup dùng baseline, 50% dùng LTR. |
-| NDCG@K | Metric đánh giá thứ tự top-K, cho điểm cao hơn khi item liên quan nằm gần đầu. | Địa điểm được chốt ở rank 1 tốt hơn ở rank 5. |
-| HitRate@K | Tỷ lệ trường hợp item mục tiêu xuất hiện trong top-K. | Địa điểm cuối cùng được chọn có nằm trong top-5 hay không. |
-| p95 latency | 95% request có thời gian xử lý không vượt quá giá trị này. | p95 = 3 giây nghĩa là 95/100 request nhanh hơn hoặc bằng 3 giây. |
-| TTL | *Time To Live*, thời gian dữ liệu cache còn hiệu lực. | Latest location hết hạn sau 5 phút. |
-| Stale location | Vị trí đã quá thời hạn cho phép. | Location cập nhật 8 phút trước không được dùng. |
-| Modular monolith | Một backend deploy chung nhưng code được chia module rõ ràng. | Recommendation là module riêng trong NestJS, chưa phải microservice riêng. |
-| NestJS | Framework TypeScript đang dùng để xây backend MeetUp. | `RecommendationModule` nằm trong ứng dụng NestJS. |
-| API | Giao diện để hai phần mềm gửi request và nhận response. | Mobile gọi API tạo recommendation run. |
-| Provider | Dịch vụ bên ngoài cung cấp dữ liệu hoặc phép tính. | Google Places là place provider; Google Routes là route provider. |
-| Provider adapter | Lớp chuyển request/response riêng của provider sang contract nội bộ. | `GoogleTextSearchAdapter` chuyển Google Place Type và rating về `RawCandidatePlace`. |
-| Canonical candidate key | Khóa nội bộ ổn định để deduplicate và join dữ liệu trong một run. | `google-places:ChIJ...`. |
-| `RecommendationOrchestrator` | Module điều phối thứ tự các bước của một recommendation run. | Gọi context, candidate, route, utility, ranking rồi persist. |
-| `ContextBuilder` | Module kiểm tra member/location/preference và tạo context nhất quán. | Loại member có location stale trước khi gọi Places. |
-| `CandidateGenerator` | Module gọi active place provider strategy và phân trang trong budget. | Gọi Text Search cho category `coffee`. |
-| `CandidateMerger` | Module union và deduplicate raw candidates từ nhiều category/page của cùng provider. | Hai query cùng trả một quán thì chỉ giữ một canonical candidate. |
-| `ConstraintFilter` | Module áp dụng residual hard constraints ở backend. | Loại candidate ngoài exact radius. |
-| `ScheduledOpeningEvaluator` | Module đọc opening periods và timezone để đánh giá tại `scheduledAt`. | Đánh `UNKNOWN` khi thiếu hours hoặc timezone thay vì tự coi là đóng. |
-| `NormalizedOpeningHours` | Opening periods đã được adapter đổi về contract nội bộ, không còn field riêng của provider. | Một period ghi local open/close time và nguồn `CURRENT` hoặc `REGULAR`. |
-| `WeatherContextPort` | Port lấy forecast cho candidate tại `scheduledAt`, hiện dùng adapter Open-Meteo. | Trả trạng thái forecast `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
-| `WeatherPolicyEvaluator` | Module áp dụng `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR` lên forecast đã chuẩn hóa. | Nếu hard filter làm rỗng tập candidate, tự hạ xuống `WARN_ONLY`. |
-| `RawCandidatePlace` | Candidate vừa được adapter chuẩn hóa nhưng chưa qua hard filter nội bộ. | Place có ID và tọa độ nhưng có thể nằm ngoài radius. |
-| `EligibleCandidate` | Candidate đã qua provider-side và residual hard constraints, sẵn sàng gửi tới Routes. | Quán đúng category, trong radius và không đóng vĩnh viễn. |
-| `RouteMatrixProvider` | Port tính route theo batch giữa member và candidate. | Tạo route cho 6 member × 20 quán. |
-| Route batch | Một phần hình chữ nhật của ma trận origin × destination được gửi trong một provider request. | Batch 10 origins × 20 destinations có 200 elements. |
-| `RouteFeature` | ETA/distance hợp lệ của một cặp member–candidate. | An đến quán A mất 720 giây và 4.200 mét. |
-| `RouteFailure` | Kết quả cho biết một cặp member–candidate không có route hợp lệ hoặc provider lỗi. | Không tìm được route xe máy từ An đến quán B. |
-| `FeatureBuilder` | Module chuẩn hóa provider/route data thành feature. | Chuyển rating và ETA thành input cho utility. |
-| `MemberPlaceFeature` | Bộ feature của một cặp member–candidate trước khi tính utility. | ETA, distance, matched tags và rating của An–quán A. |
-| `MemberUtilityScorer` | Module tính `T`, `P`, `Q`, `U` cho từng member–candidate. | Tính utility của quán A riêng cho An. |
-| `MemberPlaceUtility` | Kết quả `T`, `P`, `Q`, `U` của một cặp member–candidate. | `U(An, quán A)=0.72`. |
-| `GroupRanker` | Module chạy ranking strategy đã chọn để tạo full ranking. | Chạy `fair-pareto-v1`. |
-| `ExplanationBuilder` | Module tạo explanation chỉ từ feature và score đã lưu. | Giải thích “ETA lớn nhất 18 phút”. |
-| `RecommendationRunRepository` | Module persist và đọc run/snapshot/result. | Retry cùng request lấy lại run đã hoàn tất. |
-| `FeedbackCollector` | Module validate và ghi event sau khi recommendation được hiển thị. | Ghi vote bằng `eventId` idempotent. |
-| `OfflineDatasetBuilder` | Module ghép snapshot với impression/feedback thành dataset có label version. | Tạo một query group cho mỗi run. |
-| `OfflineEvaluator` | Module replay và so sánh strategy trên dữ liệu đã lưu. | So sánh `min-max` với `fair-pareto-v1`. |
-| `LTRTrainer` | Module huấn luyện model group-level candidate relevance. | Train model dự đoán candidate được chọn. |
-| `ShadowRunner` | Module chạy model mới nhưng không trả kết quả đó cho user. | So sánh LTR candidate với production ranking. |
-| Google Places | Dịch vụ cung cấp candidate place và thông tin địa điểm. | Tìm các quán cà phê trong bán kính 5 km. |
-| Google Routes | Dịch vụ tính route, duration và distance. | Tính ETA từ từng member đến từng quán. |
-| PostgreSQL | Cơ sở dữ liệu quan hệ lưu dữ liệu bền vững. | Lưu recommendation run, candidate và feedback. |
-| Redis | Kho dữ liệu nhanh dùng cho dữ liệu tạm thời. | Lưu latest location với TTL. |
-| Snapshot | Bản chụp dữ liệu đúng tại thời điểm một run diễn ra. | Lưu candidate và feature để replay mà không gọi provider lại. |
-| Random seed | Giá trị khởi tạo bộ sinh số ngẫu nhiên để có thể lặp lại cùng kết quả. | Seed `48291` tái tạo các weight vector của run. |
-| Cache | Bản lưu tạm để tránh tính hoặc gọi API lại quá sớm. | Dùng lại Route Matrix khi khóa cache còn hợp lệ. |
-| Retry | Thử lại một thao tác bị lỗi tạm thời. | Gọi lại Routes sau lỗi mạng. |
-| Backoff | Tăng thời gian chờ giữa các lần retry để tránh làm dịch vụ quá tải. | Chờ 200 ms, rồi 500 ms, rồi 1 giây. |
-| Circuit breaker | Cơ chế tạm dừng gọi provider đang lỗi liên tục. | Ngừng gọi Routes trong 30 giây sau nhiều lỗi liên tiếp. |
-| Checksum | Chuỗi dùng để kiểm tra artifact hoặc config có bị thay đổi không. | Model file có checksum khác thì không được load dưới version cũ. |
-| Hyperparameter | Tham số cấu hình quá trình học model, không được model tự học trực tiếp. | Số cây hoặc learning rate của một LTR model tương lai. |
-| Overfitting | Model nhớ dữ liệu cũ quá kỹ nhưng hoạt động kém với meetup mới. | Offline score cao trên train nhưng thấp trên test theo thời gian. |
-| Exposure bias | Sai lệch vì hệ thống chỉ quan sát feedback trên candidate đã hiển thị. | Candidate không được show không thể bị xem là user không thích. |
-| Guardrail | Điều kiện an toàn không được vi phạm dù metric chính tăng. | Không dùng stale location và không tăng p95 latency quá ngưỡng. |
-| Member medoid | Vị trí của một member có tổng Haversine distance đến các member còn lại nhỏ nhất; dùng làm search center v1. | Trong ba vị trí, chọn vị trí thành viên nằm giữa và gần tổng thể nhất. |
-| Haversine distance | Khoảng cách đường chim bay giữa hai tọa độ trên mô hình Trái Đất hình cầu. | Backend dùng nó để kiểm tra candidate có nằm trong search radius hay không; không dùng thay ETA đường bộ. |
-| Diversity | Mức khác nhau giữa các item trong danh sách. | Top-5 không chỉ gồm năm chi nhánh gần như giống nhau. |
-| UTC | Chuẩn thời gian thống nhất để lưu timestamp. | Backend lưu `2026-10-26T12:00:00Z`, mobile đổi sang giờ Việt Nam. |
-| Fallback | Phương án thay thế khi bước chính thất bại. | Routes lỗi thì trả lỗi có thể retry; không giả ETA bằng đường thẳng. |
-| Idempotency | Gửi lại cùng request không tạo kết quả trùng ngoài ý muốn. | Retry cùng `requestId` trả lại run cũ thay vì tạo run mới. |
-| Algorithm version | Phiên bản logic xếp hạng. | `fair-pareto-v1`. |
-| Config version | Phiên bản tham số của thuật toán. | `utility-config-2026-10-26`. |
-| Cold start | Trường hợp chưa có đủ preference hoặc feedback lịch sử. | Member mới không có preference cho bất kỳ tag nào. |
-| Train/validation/test split | Cách chia dữ liệu học, chỉnh tham số và kiểm tra cuối cùng thành ba phần tách biệt. | Train bằng các run cũ, validation bằng run mới hơn và test bằng khoảng thời gian cuối. |
-| Pseudonymous ID | ID thay thế không trực tiếp lộ định danh thật. | Dataset offline dùng một mã đã biến đổi thay cho `participantId`. |
+| $I,n$ | tập và số người, $n\ge2$ | `context.members` có vị trí hợp lệ |
+| $J,m$ | tập và số nơi xếp được | `routeOutcome.candidates` |
+| $K,k$ | số nguyên, $1\le k\le K\le5$ | `requestedK`, `effectiveK` khi thành công |
+| $t_{ij},d_{ij}$ | không âm, giây và mét | `etaSeconds`, `distanceMeters` |
+| $T_{ij},P_{ij},Q_j$ | $[0,1]$ | `travelUtility`, `preferenceUtility`, `placeQualityUtility` |
+| $U_{ij},V_{ij}$ | $[0,1]$ trong pipeline chính | `memberUtility`, `rankingUtility` |
+| $r_{ij}$ | 1 đến $m$, nhỏ tốt hơn | `memberRanks` |
+| $G_j,L_j$ | điểm nhóm và điểm thấp nhất | `groupUtility`, `leastMiseryUtility` |
+| $\ell_j,p_j$ | số nguyên dương, xác suất hoặc null | `paretoLevel`, `inclusionProbability` |
+| $\tau,\epsilon,s$ | giây, bước lượng tử, số mẫu | `tauSeconds`, `utilityTieEpsilon`, `monteCarloSamples` |
 
-## 3. Nguyên tắc và giả định
+<a id="s3"></a>
 
-1. **[Tự đề xuất]** Recommendation và vote là hai giai đoạn riêng. Pipeline hoàn tất top-K trước. Vote chỉ hoạt động trên kết quả đã hiển thị.
-2. **[Từ bài báo]** Group recommendation có thể gồm preference acquisition, recommendation generation, presentation/explanation và consensus negotiation [2, Mục 3.1, PDF tr. 5–7].
-3. **[Điều chỉnh]** MeetUp ánh xạ vote sang bước consensus sau recommendation. Vote không phải feature của chính run đang diễn ra.
-4. **[Tự đề xuất]** Preference `avoid` là soft penalty. Nó làm giảm utility nhưng không tự động loại candidate.
-5. **[Tự đề xuất]** Travel mode mặc định là xe máy (`TWO_WHEELER`); member có cấu hình hợp lệ có thể dùng `DRIVE`. Google định nghĩa `TWO_WHEELER` là xe hai bánh có động cơ và phân biệt với xe đạp [5, mục “Available route matrix vehicle types”].
-6. Route Matrix tính duration và distance cho mọi cặp origin–destination; số element bằng số origin nhân số destination [3, mục “Request limits”].
-7. **[Tự đề xuất]** Hệ thống không lưu lịch sử GPS. Recommendation run chỉ lưu snapshot feature đã giảm độ nhạy hoặc reference cần thiết để audit.
-8. **[Tự đề xuất]** Mọi score, threshold và model phải có version. Không được thay cấu hình production mà không tạo `configVersion` mới.
-9. **[Tự đề xuất]** Rule-based ranker là production baseline ngay cả sau khi có LTR. Khi model lỗi, hệ thống quay về baseline có version.
-10. **[Tự đề xuất]** Không dùng rating hoặc dữ liệu thiếu như hard constraint nếu provider không xác nhận rõ trạng thái.
-11. **[Tự đề xuất]** `scheduledAt` là thời điểm gặp. Run phải snapshot giá trị này; không diễn giải nó thành thời điểm khởi hành của mọi member.
-12. **[Tự đề xuất]** `ROUTES_ROUTING_PREFERENCE` là cấu hình deployment được validate khi khởi động. Mobile không được bật/tắt traffic cho từng request.
-13. **[Tự đề xuất]** `TRAFFIC_AWARE` đã tác động vào `duration`; không cộng thêm congestion penalty vào utility ở phiên bản này để tránh tính traffic hai lần.
-14. **[Tự đề xuất]** Weather chỉ hard-filter khi forecast có sẵn, candidate chắc chắn `OUTDOOR`, và threshold có version bị vi phạm. `UNKNOWN`, provider lỗi hoặc forecast ngoài tầm không bị diễn giải thành thời tiết xấu.
-15. **[Tự đề xuất]** Calendar integration nằm ngoài phạm vi. Engine chỉ dùng `scheduledAt` đã có trong meetup; UI nhận `etaSeconds` để hiển thị thời gian di chuyển.
+## 3. Bài toán lựa chọn của nhóm
 
-## 4. Kiến trúc tổng thể
+Cho tập thô $C$, gọi $H(j)$ là điều kiện qua các bộ lọc đang bật. Với $R_{ij}$ biểu thị có tuyến hợp lệ, tập có thể chấm là
 
-### 4.1. Kiến trúc triển khai
+$$
+J=\{j\in C:H(j)\land \forall i\in I,\ R_{ij}\},\qquad k=\min(K,|J|).
+$$
 
-**[Tự đề xuất]** Phiên bản đầu là modular monolith trong NestJS. Recommendation chạy trong cùng backend nhưng có module, interface và bảng dữ liệu riêng. Chỉ tách thành service độc lập khi có bằng chứng về nhu cầu scale, cadence triển khai hoặc dependency ML khác biệt.
+Nếu $J$ rỗng, run thất bại. Nếu thành công, đầu ra nội bộ là một hoán vị của $J$. Người xem nhận $k$ phần tử đầu. Ma trận $[t_{ij}]$ và $[U_{ij}]$ cùng kích thước $n\times m$. Mỗi cột là một phương án đa mục tiêu. Ràng buộc cứng loại cả cột. Phạt mềm thay điểm của cột hoặc từng ô. Dữ liệu chỉ dùng để cảnh báo không thay ma trận.
+
+Tối đa hóa trung bình có thể che khuất một người chịu bất lợi. Tối đa hóa điểm thấp nhất lại có thể bỏ qua cải thiện cho số đông. MeetUp so sánh **thứ hạng** theo từng người, sau đó ước lượng tần suất lọt Top-K. Cách này giữ được quan hệ ưu tiên nhưng làm mất độ lớn chênh lệch giữa hai điểm. Kết quả không kèm bảo đảm tối ưu toàn cục, hạn mức ETA cho từng người hay đại diện đều cho mọi loại địa điểm.
+
+<a id="s4"></a>
+
+## 4. Kiến trúc và ranh giới
+
+### 4.1. Bối cảnh hệ thống
 
 ```mermaid
 flowchart LR
-    Mobile[Mobile App] --> MeetupAPI[Meetup API]
-    MeetupAPI --> Orchestrator[Recommendation Orchestrator]
-
-    Orchestrator --> Context[Context Builder]
-    Context --> Candidate[Candidate Generator]
-    Candidate --> Filter[Place Constraint Filter]
-    Filter --> Opening[Scheduled Opening Evaluator]
-    Opening --> Weather[Weather Enrichment / Filter]
-    Weather --> Route[Route Matrix by Travel Mode]
-    Route --> Feature[Feature Builder]
-    Feature --> Utility[Member Utility Scorer]
-    Utility --> Ranker[Group Ranker / Ranking Strategy]
-    Ranker --> Explain[Explanation Builder]
-    Explain --> Repo[Recommendation Run Repository]
-    Repo --> Mobile
-
-    Mobile --> Feedback[Feedback Collector]
-    Feedback --> EventStore[(Feedback / Impression Store)]
-    Repo --> EventStore
-
-    EventStore --> Dataset[Offline Dataset Builder]
-    Dataset --> Evaluator[Offline Evaluator]
-    Dataset --> Trainer[LTR Trainer]
-    Trainer --> Registry[Model Registry]
-    Registry -. model candidate .-> LTR[LTR Group Scorer]
-    Feature -. group features .-> LTR
-    LTR -. experimental strategy .-> Ranker
-    Evaluator --> Dashboard[Metrics Dashboard]
-
-    Candidate --> Places[Google Places]
-    Opening --> Places
-    Weather --> WeatherProvider[Weather Provider Port]
-    Route --> Routes[Google Routes]
-    Context --> Redis[(Redis latest location)]
-    Context --> Postgres[(PostgreSQL)]
+  U[Ứng dụng di động] --> API[Backend MeetUp]
+  API --> P[Google Places]
+  API --> R[Google Routes]
+  API --> W[Open-Meteo]
+  API --> G[Gemini]
+  API --> D[(PostgreSQL)]
+  API --> C[(Redis)]
+  O[CLI đánh giá] --> D
+  O --> F[Tệp kết quả]
 ```
 
-### 4.2. Flow end-to-end của engine
+Các lệnh tìm và xếp hạng đi qua backend. CLI dùng dữ liệu lịch sử. Lỗi sinh văn bản không chặn việc đọc danh sách đã xếp.
 
-**[Tự đề xuất]** Diagram dưới đây là flow hoàn chỉnh. Chuỗi từ `Start` đến `Response` là online path của một request. Chuỗi từ `Impression` trở đi là feedback/offline path; nó không nằm trên đường trả kết quả cho request đó mà dùng dữ liệu đã ghi để đánh giá hoặc huấn luyện cho các meetup tương lai.
+### 4.2. Thành phần trong Recommendations
 
 ```mermaid
 flowchart TD
-    Start(["Người tạo bấm Tìm địa điểm"]) --> Auth["Kiểm tra quyền, meetup state và idempotency"]
-    Auth --> Context["Context Builder<br/>snapshot requestedAt + scheduledAt,<br/>member/location/preference/travel mode, policies"]
-    Context --> EnoughMembers{"Đủ ít nhất 2 member<br/>và location hợp lệ?"}
-    EnoughMembers -->|Không| InvalidContext["Đánh run failed và trả lỗi có lý do<br/>không tạo ranked result"]
-    EnoughMembers -->|Có| Query["CandidateGenerator tạo query"]
-
-    Query --> ProviderFilter["Google Places Text Search<br/>một query cho mỗi required category<br/>strict type và optional openNow tại request time"]
-    ProviderFilter --> Places["Google Places"]
-    Places --> Raw["Raw candidates<br/>locationBias không bảo đảm bán kính"]
-    Places -->|first-page lỗi sau retry| ProviderFailed["Đánh run failed<br/>PLACE_SEARCH_UNAVAILABLE"]
-    Raw --> Merge["Union pages và category queries<br/>dedup bằng canonical candidate key"]
-    Merge --> ResidualFilter["Backend residual hard filter<br/>required fields, exact radius, category, policy,<br/>business status nếu provider trả về"]
-    ResidualFilter --> OpeningPolicy{"openingFilter là<br/>OPEN_AT_SCHEDULED_TIME?"}
-    OpeningPolicy -->|Không| ClosingRisk["ClosingSoonEvaluator<br/>UNKNOWN khi không có scheduled evidence"]
-    OpeningPolicy -->|Có| Opening["ScheduledOpeningEvaluator<br/>OPEN / CLOSED / UNKNOWN"]
-    Opening --> OpeningFilter["Loại CLOSED; giữ UNKNOWN + warning"]
-    OpeningFilter --> ClosingRisk["Tính nextClosingAt, closingRisk<br/>OPEN nhưng sắp đóng: giữ + soft penalty"]
-    ClosingRisk --> WeatherPolicy{"weatherPolicy"}
-    WeatherPolicy -->|OFF hoặc WARN_ONLY| WeatherPass["Giữ candidate trước Routes"]
-    WeatherPolicy -->|FILTER_OUTDOOR| WeatherFilter["Forecast outdoor tại scheduledAt.<br/>Chỉ loại khi forecast hợp lệ và vượt ngưỡng."]
-    WeatherFilter --> WeatherEmpty{"Filter làm rỗng tập?"}
-    WeatherEmpty -->|Có| WeatherRelax["Hạ run xuống WARN_ONLY<br/>WEATHER_FILTER_RELAXED"]
-    WeatherEmpty -->|Không| EnoughCandidates
-    WeatherPass --> EnoughCandidates{"Còn candidate?"}
-    WeatherRelax --> EnoughCandidates
-    EnoughCandidates -->|Không| NoCandidate["Đánh run failed<br/>NO_ELIGIBLE_CANDIDATES"]
-    EnoughCandidates -->|Có| ModeGroups["Nhóm member theo travelMode<br/>TWO_WHEELER / DRIVE"]
-    ModeGroups --> RoutingConfig["Đọc ROUTES_ROUTING_PREFERENCE đã validate<br/>TRAFFIC_UNAWARE / TRAFFIC_AWARE"]
-    RoutingConfig --> Matrix["Google Routes ComputeRouteMatrix<br/>batch riêng cho từng travelMode"]
-    Matrix --> MatrixOk{"Mọi batch thành công?"}
-    MatrixOk -->|Có| RouteCheck["Kiểm tra route element<br/>và loại candidate không đủ route"]
-    MatrixOk -->|Không| WasAware{"Requested preference<br/>là TRAFFIC_AWARE?"}
-    WasAware -->|Không| RouteFailed["Đánh run failed<br/>ROUTE_MATRIX_UNAVAILABLE"]
-    WasAware -->|Có| TrafficFallback["Bỏ matrix cũ; chạy lại toàn matrix<br/>bằng TRAFFIC_UNAWARE"]
-    TrafficFallback --> FallbackOk{"Fallback thành công?"}
-    FallbackOk -->|Không| RouteFailed
-    FallbackOk -->|Có| TrafficWarning["Ghi TRAFFIC_DATA_UNAVAILABLE<br/>effective=TRAFFIC_UNAWARE"]
-    TrafficWarning --> RouteCheck
-    RouteCheck --> EnoughRoutes{"Còn candidate<br/>có đủ route?"}
-    EnoughRoutes -->|Không| NoRoute["Đánh run failed<br/>NO_ROUTABLE_CANDIDATES"]
-    EnoughRoutes -->|Có| EffectiveK["effectiveK bằng min của requestedK<br/>và routableCandidateCount"]
-    EffectiveK --> Feature["Feature Builder"]
-    Feature -->|feature hoặc config không hữu hạn| AlgorithmFailed["Đánh run failed<br/>INVALID_FEATURE_OR_CONFIG"]
-    Feature --> Travel["7.1 Travel utility<br/>ETA thành T"]
-    Feature --> Preference["7.2 Preference utility<br/>tag thành P"]
-    Feature --> Quality["7.3 Place quality utility<br/>rating và review thành Q"]
-    Travel --> MemberUtility["7.4 Member utility<br/>T cộng P cộng Q thành U"]
-    Preference --> MemberUtility
-    Quality --> MemberUtility
-    MemberUtility --> ClosingPenalty["7.8 Closing-soon adjustment<br/>U base thành U rank; không hard-filter"]
-    ClosingPenalty --> GroupMetrics["7.5 Group utility và candidate least-misery<br/>U rank thành G và F"]
-    GroupMetrics --> Pareto["7.6 Pareto dominance<br/>U thành member rank rồi Pareto level"]
-    Pareto --> MonteCarlo["7.7 Monte Carlo inclusion probability"]
-    MonteCarlo --> Rank["Group Ranker<br/>full ranking và top-K"]
-    Rank --> Explain["Explanation Builder"]
-    Explain --> Persist["Persist run, temporal/provider snapshots,<br/>full ranking, versions"]
-    Persist -->|transaction lỗi| PersistFailed["Giữ run không COMPLETED<br/>trả lỗi retryable"]
-    Persist --> Freshness{"scheduledAt hiện tại<br/>còn bằng snapshot?"}
-    Freshness -->|Không| Stale["Trả contextStatus=STALE_CONTEXT<br/>yêu cầu run mới"]
-    Freshness -->|Có| Response["Viewer-aware response<br/>mọi member thấy ETA; actor chỉ thấy feature của mình"]
-
-    Response --> Impression["Impression: candidate thực sự được hiển thị"]
-    Impression --> Feedback["Vote, đổi vote, chốt,<br/>navigation, favorite"]
-    Feedback --> FeedbackStore["Feedback store"]
-    Persist --> FeedbackStore
-    FeedbackStore --> Dataset["Offline Dataset Builder"]
-    Dataset --> Replay["Offline replay và evaluator"]
-    Dataset --> Train["LTR trainer khi đủ dữ liệu"]
-    Train --> Registry["Model Registry: candidate"]
-    Registry --> Shadow["Shadow evaluation"]
-    Replay --> OfflineDecision{"Đạt offline metric<br/>và guardrail?"}
-    Shadow --> OfflineDecision
-    OfflineDecision -->|Không| Config["Điều chỉnh config hoặc model<br/>không đổi run cũ"]
-    Config --> Dataset
-    OfflineDecision -->|Có| AB["A/B test theo meetup"]
-    AB --> OnlineDecision{"Đạt online criteria?"}
-    OnlineDecision -->|Không| Retired["Registry: retired"]
-    OnlineDecision -->|Có| Production["Registry: production"]
-    Production -.-> Rank
+  HTTP[Controller và DTO] --> UC[Use case]
+  UC --> CTX[Context và vòng sở thích]
+  UC --> SEARCH[Tìm và lọc]
+  UC --> ROUTE[Ma trận tuyến]
+  UC --> SCORE[Feature và utility]
+  UC --> RANK[GroupRankerService]
+  UC --> VIEW[Presenter]
+  SEARCH --> PORT[Ports]
+  ROUTE --> PORT
+  UC --> STORE[RunStore và FeedbackLedger]
+  AD[Adapters HTTP] -.-> PORT
+  DB[TypeORM] -.-> STORE
+  JOB[Retention job] --> CLEAN[Retention port]
+  DB -.-> CLEAN
 ```
 
-**Điểm cần đọc đúng trong diagram:** `Raw candidates` là dữ liệu trả **từ Google Places về backend**, không phải danh sách trả cho mobile. Mobile chỉ nhận `top-K` ở node `Response`, sau toàn bộ filter, route, utility và ranking.
+Mũi tên nét đứt chỉ adapter thực thi hợp đồng. [Module](../src/bounded-contexts/recommendations/recommendations.module.ts) nối các port lúc khởi tạo. Domain định nghĩa snapshot và quy tắc thời gian, application điều phối và tính toán, infrastructure thực hiện I/O, presentation xác thực DTO và chuyển danh tính người gọi.
 
-**Provider boundary đã xác minh:** Candidate search và các filter `includedType`, `strictTypeFiltering`, `openNow` đều thuộc Google Places Text Search (New) [6]. Text Search chỉ nhận một `includedType`, nên nhiều category tạo nhiều query cùng provider rồi merge. `openNow` chỉ áp dụng tại thời điểm query. Đánh giá `OPEN_AT_SCHEDULED_TIME` dùng opening periods/timezone do Places trả về nhưng logic `OPEN/CLOSED/UNKNOWN` nằm trong backend [8]. Weather dùng một provider port riêng và không được trộn vào Places adapter. Kiểm tra bán kính tròn chính xác và policy nội bộ thuộc backend. ETA/traffic thuộc Google Routes, là API khác với Google Places dù cùng nằm trong Google Maps Platform [9][10].
+### 4.3. Phụ thuộc giữa các miền
 
-### 4.3. Thành phần online
-
-| Thành phần | Vai trò | Input | Output |
-|---|---|---|---|
-| `RecommendationOrchestrator` | Điều phối toàn bộ run, timeout, retry và trạng thái. | Actor identity và API request chưa validate | `runId`, `RankedPlace[]`, versions/warnings hoặc lỗi có mã. |
-| `ContextBuilder` | Kiểm tra meetup và tạo context nhất quán. | Meetup, participant, preference, latest location | `RecommendationContext`. |
-| `CandidateGenerator` | Tạo các request cho place provider, phân trang trong budget và trả raw candidates. Nó không quyết định ranking. | Search center, mapped category queries, radius, opening filter | `RawCandidatePlace[]` và provider request metadata. |
-| `CandidateMerger` | Union kết quả của nhiều category/page và deduplicate bằng canonical candidate key. | Nhiều `RawCandidatePlace[]` | Candidate duy nhất theo provider identity. |
-| `ConstraintFilter` | Áp dụng residual hard constraint mà provider không thể hoặc không nên quyết định. | Context và candidate đã merge | `EligibleCandidate[]` cùng lý do loại. |
-| `ScheduledOpeningEvaluator` | Đánh giá opening periods theo timezone địa điểm tại `scheduledAt`; không dùng `openNow` cho tương lai. | Candidate, `scheduledAt`, current/regular opening hours, timezone | `OPEN`, `CLOSED` hoặc `UNKNOWN` cùng evidence. |
-| Weather provider | Open-Meteo chuẩn hóa dữ liệu mưa tại địa điểm và `scheduledAt`. | Tọa độ ứng viên, `scheduledAt` | `AVAILABLE`, `UNAVAILABLE` hoặc `OUT_OF_RANGE`. |
-| Weather policy | `OFF` bỏ qua forecast, `WARN_ONLY` cảnh báo sau ranking, `FILTER_OUTDOOR` lọc trước Routes. | Exposure, forecast và ngưỡng có phiên bản | Tập ứng viên, warning và effective policy. |
-| `RouteMatrixProvider` | Tính ETA/distance theo từng nhóm travel mode, routing preference và batch. | Origins, destinations, `TWO_WHEELER`/`DRIVE`, routing preference | `RouteFeature[]`, `RouteFailure[]` và requested/effective provider options. |
-| `FeatureBuilder` | Chuẩn hóa dữ liệu thành feature dùng chung. | Context, place data, route matrix | `MemberPlaceFeature[]`. |
-| `MemberUtilityScorer` | Tính utility cho từng member–place. Model LTR group-level không cắm vào component này. | Feature và utility config | `MemberPlaceUtility[]`. |
-| `GroupRanker` | Chạy ranking strategy đã chọn. Baseline dùng utility matrix; LTR tương lai dùng group relevance score rồi qua fairness re-ranker có version. | Utility matrix, optional LTR score, strategy config | Full ranked candidates. |
-| `ExplanationBuilder` | Tạo lý do dựa trên feature và score thật. | Ranked candidates | Explanation có cấu trúc. |
-| `RecommendationRunRepository` | Lưu run, candidate, feature snapshot và result. | Toàn bộ dữ liệu audit đã cho phép | Run đã lưu và `runId`. |
-| `FeedbackCollector` | Ghi impression, vote, selection và hành vi sau đó. | Event từ mobile/backend | Feedback event có thời gian và actor. |
-
-### 4.4. Thành phần offline mở rộng
-
-| Thành phần | Vai trò | Input | Output |
-|---|---|---|---|
-| `OfflineDatasetBuilder` | Ghép feature tại thời điểm recommendation với feedback xảy ra sau đó. | Run, impression, vote, selection | Dataset theo group/query. |
-| `OfflineEvaluator` | Replay và so sánh ranking strategy trên cùng candidate set. | Dataset và algorithm versions | Metric report. |
-| `LTRTrainer` | Huấn luyện model xếp hạng khi dữ liệu đủ. | Training dataset | Model artifact và training report. |
-| `ModelRegistry` | Quản lý version, trạng thái và metadata model; chỉ model ở trạng thái `production` mới được ranking strategy online sử dụng. | Model artifact | `candidate`, `shadow`, `production`, `retired`. |
-| `ShadowRunner` | Tính ranking bằng model mới nhưng không trả cho user. | Live feature snapshot | Shadow result để đánh giá. |
-
-### 4.5. Quy tắc tích hợp provider
-
-**[Tự đề xuất]** Mỗi run dùng đúng một `PlaceCandidateProvider` và một `RouteMatrixProvider` đang active theo config version.
-
-```ts
-interface PlaceCandidateProvider {
-  search(request: CandidateSearchRequest): Promise<RawCandidatePlace[]>;
-}
-
-interface RouteMatrixProvider {
-  compute(request: RouteBatchRequest): Promise<RouteBatchResult>;
-}
-
-interface WeatherContextProvider {
-  forecast(request: WeatherForecastRequest): Promise<WeatherForecastResult>;
-}
+```mermaid
+flowchart LR
+  REC[Recommendations] --> MP[Meetups public readers và rounds]
+  REC --> LOC[Locations]
+  V[Meetups vote và finalize] --> VR[Recommendation voting reader]
+  V --> FR[Freshness guard]
+  HIST[History] --> HR[Recommendation history reader]
+  REC --> LED[Feedback ledger]
 ```
 
-- Provider adapter chịu trách nhiệm mapping taxonomy, rating scale, status/error code và response field về contract nội bộ ở Mục 6.
-- Engine join place và route bằng `canonicalCandidateKey` cùng index mapping nội bộ, không cho hai provider cùng ghi một score.
-- Thay provider không được làm `MemberUtilityScorer` hoặc `GroupRanker` đọc field riêng của provider.
-- Multi-place-provider retrieval/merge trong cùng run chưa được hỗ trợ. Muốn thêm phải thiết kế canonical identity xuyên provider, source priority, rating normalization và conflict policy trước.
-- Provider timeout/retry/circuit-breaker là policy của adapter/orchestrator; provider không tự ghi database hoặc thay run state.
-- Opening data vẫn do active place provider trả về hoặc được enrich bằng Place Details của cùng provider identity. Không dùng place provider thứ hai để quyết định opening status trong cùng run nếu chưa có cross-provider identity contract.
-- Weather provider là enrichment provider độc lập. Nó không tạo candidate, không ghi place score và không thay ranking trực tiếp.
-- Nếu `TRAFFIC_AWARE` lỗi và policy cho phép fallback, orchestrator chạy lại **toàn bộ** matrix bằng `TRAFFIC_UNAWARE`; không trộn duration của hai routing preference trong cùng run.
+Sơ đồ biểu diễn lời gọi nghiệp vụ. Các reader tách giao diện đọc kết quả khỏi quyền ghi bảng của từng miền.
 
-## 5. Luồng online recommendation
+| Thành phần | Nhận | Trả và trách nhiệm |
+|---|---|---|
+| [Context builder](../src/bounded-contexts/recommendations/application/services/recommendation-context.builder.ts) | actor, meetup, dữ liệu đã chuẩn bị | Thành viên có thể tính điểm, tâm và lịch |
+| [CandidateGenerator](../src/bounded-contexts/recommendations/application/services/candidate-generator.ts) | jobs, ngân sách trang | Dữ liệu thô kèm nguồn, giá và tiện ích nếu có |
+| [RouteMatrixService](../src/bounded-contexts/recommendations/application/services/route-matrix.service.ts) | điểm đi và đích | Tuyến đã ghép, lỗi và k hiệu dụng |
+| [FeatureBuilder](../src/bounded-contexts/recommendations/application/services/feature-builder.ts) và [scorer](../src/bounded-contexts/recommendations/application/services/member-utility.service.ts) | người, địa điểm, tuyến | Một hàng đặc trưng cho mỗi cặp |
+| [Ranker](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts) | hàng đặc trưng, k, seed | Thứ tự toàn bộ địa điểm |
+| [Repository](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-recommendation-run.repository.ts) | lệnh ghi và ID | Lưu hoặc phục hồi snapshot |
+| [Presenter](../src/bounded-contexts/recommendations/application/services/recommendation-result.presenter.ts) | snapshot, viewer, phiếu | Projection theo người xem |
 
-### 5.1. Sequence chính
+<a id="s5"></a>
+
+## 5. Vòng đời cuộc hẹn và lượt gợi ý
+
+[MeetupCandidateSearchReader](../src/bounded-contexts/meetups/application/public/meetup-candidate-search-reader.ts) yêu cầu organizer, chế độ chọn bằng recommendation, trạng thái `inviting` hoặc `choosing`, lịch đã xác nhận, ít nhất hai người `accepted` và thiết lập tìm kiếm. [Context builder](../src/bounded-contexts/recommendations/application/services/recommendation-context.builder.ts) còn đòi hỏi ít nhất hai vị trí hợp lệ. Người đã nhận lời nhưng thiếu vị trí không có hàng ETA. Vì vậy số người dự kiến có thể lớn hơn $n$.
 
 ```mermaid
 sequenceDiagram
-    actor Organizer as Người tạo meetup
-    participant API as Meetup API
-    participant RE as Recommendation Engine
-    participant DB as PostgreSQL/Redis
-    participant Places as Places Provider
-    participant Weather as Weather Provider
-    participant Routes as Google Routes
-
-    Organizer->>API: POST /meetups/{id}/recommendation-runs
-    API->>RE: requestId, meetupId, filters/policies
-    RE->>DB: Load meetup scheduledAt, members, preferences, latest locations
-    DB-->>RE: Temporal RecommendationContext
-    loop Mỗi required category, phân trang trong budget
-        RE->>Places: Text Search: one includedType + strict type + optional openNow
-        Places-->>RE: Raw places + optional nextPageToken
-    end
-    RE->>RE: Union/dedup + exact-radius/category/policy filters
-    RE->>RE: Evaluate opening at scheduledAt
-    opt weatherPolicy == FILTER_OUTDOOR
-        RE->>Weather: Forecast by candidate + scheduledAt
-        Weather-->>RE: Normalized weather status
-        RE->>RE: Score and filter eligible OUTDOOR candidates
-    end
-    loop Mỗi travelMode: TWO_WHEELER / DRIVE
-        RE->>Routes: Batched ComputeRouteMatrix + routingPreference
-        Routes-->>RE: duration/staticDuration/distance per element
-    end
-    RE->>RE: effectiveK = min(requestedK, routableCandidateCount)
-    RE->>RE: Build features and member utilities
-    RE->>RE: XPO-inspired group ranking
-    opt weatherPolicy == WARN_ONLY
-        RE->>Weather: Batch forecasts for displayed OUTDOOR places
-        Weather-->>RE: Normalized forecasts for warnings
-    end
-    RE->>RE: Build explanations from ETA and ranking snapshots
-    RE->>DB: Persist run and full ranked set
-    RE-->>API: top-K + runId + versions
-    API-->>Organizer: Hiển thị recommendation
-    Organizer->>API: Vote/chốt sau đó
-    API->>DB: Persist feedback linked to runId
+  participant H as Host
+  participant M as Meetups
+  participant P as Thành viên
+  participant R as Recommendations
+  H->>M: Mời và đặt lịch hoặc mở bình chọn giờ
+  P->>M: Phản hồi, khai sở thích và chọn giờ
+  H->>M: Xác nhận một scheduledAt
+  H->>R: Yêu cầu tạo run
+  R->>M: Kiểm tra vòng và giữ quyền chạy
+  R-->>P: Kết quả khi thành viên đọc
+  P->>R: Impression khi đã hiển thị
+  P->>M: Vote địa điểm
+  alt Đổi lịch hoặc mở lại vòng
+    H->>M: Cập nhật trạng thái
+    H->>R: Chủ động tạo lượt phù hợp
+  else Chốt
+    H->>M: Chọn trực tiếp hoặc theo phiếu
+  end
 ```
 
-### 5.2. Các bước chi tiết
+Việc thay lịch không tự gọi Places. Vote thời gian chỉ cung cấp ngữ cảnh cho engine sau khi chốt. [Vòng sở thích](../src/bounded-contexts/meetups/application/public/meetup-preference-rounds.ts) kiểm soát cập nhật dưới khóa meetup. Host mở lại bằng số vòng kỳ vọng. [Round service](../src/bounded-contexts/recommendations/application/services/recommendation-round.service.ts) chặn mở lại khi lượt hiện hành còn chạy trong hạn.
 
-#### Bước 1 — Xác thực request
-
-**[Tự đề xuất]** Orchestrator kiểm tra:
-
-- Người gọi có quyền yêu cầu recommendation cho meetup.
-- Meetup chưa bị hủy hoặc kết thúc.
-- `requestId` là UUID hợp lệ. Database phải có unique constraint trên `(meetupId, requestId)`.
-- Nếu cùng `requestId` và cùng payload hash được gửi lại, trả run cũ. Nếu payload hash khác, trả `409 IDEMPOTENCY_KEY_REUSED`.
-- `topK` là số nguyên trong `[1, maxTopK]`.
-- `radiusMeters` là số hữu hạn trong `[1, maxSearchRadiusMeters]`.
-- `categories` có từ 1 đến `maxRequiredCategories` giá trị khác nhau và mọi giá trị có mapping provider hợp lệ.
-- `openingFilter` thuộc enum được hỗ trợ.
-
-Output của bước này là `ValidatedRecommendationRequest`; các bước sau không đọc trực tiếp payload chưa validate.
-
-#### Bước 2 — Xây dựng context
-
-**[Tự đề xuất]** Chỉ lấy thành viên `accepted`, bật chia sẻ phù hợp, location chưa stale và accuracy đạt yêu cầu. Tọa độ phải hữu hạn, latitude trong `[-90,90]`, longitude trong `[-180,180]`, `accuracyMeters >= 0`, và `updatedAt` phải parse được. Nếu còn dưới hai thành viên hợp lệ, run thất bại với mã `INSUFFICIENT_VALID_MEMBERS`.
-
-`requestedAt`, `scheduledAt` và mọi location timestamp được chuẩn hóa thành ISO 8601 UTC trước khi ghi context.
-
-Mỗi `participantId` chỉ xuất hiện một lần. Member được sort tăng dần theo `participantId` trước khi tạo matrix và snapshot. Với cùng một tag, `meetup_input` ghi đè `profile_fallback`; nếu cả hai nguồn đều không có giá trị thì tag đó được xử lý bằng `p_missing` ở Mục 7.2.
-
-`scheduledAt` là temporal snapshot bắt buộc của run. ContextBuilder cũng resolve `travelMode` từng member về `TWO_WHEELER` hoặc `DRIVE`; thiếu giá trị dùng `TWO_WHEELER`. Run không nhận `latestArrivalAt` và không đọc calendar.
-
-Nếu organizer đổi `scheduledAt` sau khi run hoàn tất, run cũ không bị sửa hoặc tính lại. API đọc kết quả so sánh meetup hiện tại với snapshot và trả `contextStatus=STALE_CONTEXT`; mobile phải yêu cầu run mới trước khi dùng kết quả để vote/chốt.
-
-#### Bước 3 — Tạo query và provider-side filter
-
-**[Tự đề xuất]** CandidateGenerator lấy nhiều hơn `K` theo `candidateTargetCount` và không vượt `candidateMaxCount`. Hai giá trị thuộc config có version, không do mobile tùy ý đặt.
-
-Search center của `search-center-medoid-v1` là vị trí member có tổng Haversine distance đến các member còn lại nhỏ nhất:
-
-```math
-c^* = \arg\min_{c \in memberLocations} \sum_{u=1}^{m} Haversine(c, location_u)
+```mermaid
+stateDiagram-v2
+  [*] --> RUNNING: Đặt chỗ thành công
+  RUNNING --> COMPLETED: Ghi kết quả dưới khóa
+  RUNNING --> FAILED: Lỗi hoặc phát hiện quá hạn
+  COMPLETED --> [*]
+  FAILED --> [*]
 ```
 
-Nếu tie, chọn member có `participantId` nhỏ hơn. Search center chỉ giới hạn retrieval; nó không thay ETA của từng member.
+`CURRENT_CONTEXT` và `STALE_CONTEXT` là kết quả kiểm tra khi đọc, độc lập với ba trạng thái trên. Sau 120 giây, đường phục hồi hoặc kiểm tra hoàn thành có thể đánh dấu `RECOMMENDATION_RUN_TIMEOUT`. Hết hạn không có nghĩa một bộ hẹn giờ luôn cập nhật DB đúng giây đó.
 
-Implementation hiện tại gọi `POST /v1/places:searchText`, tức Google Places Text Search (New). Adapter hiện gửi một `includedType`, `strictTypeFiltering=true`, `pageSize=20` và `locationBias.circle`. Engine đích tiếp tục dùng Text Search nhưng bổ sung category mapping, pagination, field mask và merge contract có version.
-
-Text Search chỉ nhận một `includedType` mỗi request, hỗ trợ tối đa 20 result mỗi page và trả `nextPageToken` để lấy page tiếp theo [6, mục `includedType`, `pageSize`, `pageToken`]. `requiredCategories` của MeetUp có semantics **ANY/OR**. CandidateGenerator chạy một query cho mỗi category đã map, rồi `CandidateMerger` union và deduplicate kết quả.
-
-Mỗi mapping có dạng:
-
-```ts
-interface PlaceCategoryMapping {
-  internalCategory: string;
-  textQuery: string;
-  includedType: string; // Google Place Type thuộc Table A
-  candidateTags: string[];
-  supportsOpenAtRequestTime: boolean;
-}
-```
-
-Thứ tự retrieval phải deterministic: sort mapping theo `internalCategory`, lấy page đầu của từng category, sau đó lấy page tiếp theo theo round-robin cho đến khi đạt `candidateTargetCount`, hết page token hoặc chạm provider-call budget. Mọi tham số ngoài `pageSize` và `pageToken` của page tiếp theo phải giữ nguyên [6, mục `pageToken`].
-
-Các constraint mà Text Search hỗ trợ và có ý nghĩa giống nghiệp vụ MeetUp nên được đẩy vào request tìm kiếm. Text Search hỗ trợ `includedType`, `strictTypeFiltering` và `openNow` [6, mục “Request body”]. Tuy nhiên:
-
-- Type filter: **đã dùng** trong adapter hiện tại.
-- `openingFilter=OPEN_AT_REQUEST_TIME`: gửi `openNow=true`. Google định nghĩa đây là mở tại thời điểm query được gửi, không phải tại `scheduledAt` [6, mục `openNow`].
-- `openingFilter=ANY`: không gửi `openNow`; thiếu opening hours không bị coi là đóng.
-- `openingFilter=OPEN_AT_SCHEDULED_TIME`: không gửi `openNow`; yêu cầu field mask cho `currentOpeningHours`, `regularOpeningHours` và timezone/UTC offset cần thiết, rồi backend đánh giá tại `scheduledAt`. `currentOpeningHours` bao phủ bảy ngày kể từ ngày request và gồm special hours; `regularOpeningHours` chỉ là lịch điển hình [8, trường `currentOpeningHours`, `regularOpeningHours`].
-- Nếu mapping của một category có `supportsOpenAtRequestTime=false`, request kết hợp category đó với `OPEN_AT_REQUEST_TIME` bị từ chối bằng `UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY`; không im lặng bỏ filter. Google nêu `openNow` không áp dụng cho một số nhóm query như hotel hoặc geopolitical [6, mục `openNow`].
-- Radius: code dùng `locationBias.circle`. Đây chỉ là bias, không phải hard restriction. Google ghi rõ kết quả có thể nằm ngoài vùng bias [6, mục `locationBias`].
-- Activity/category nội bộ phải đi qua `PlaceCategoryMapping`. Không truyền trực tiếp tag chưa được kiểm tra vào `includedType`.
-
-| Constraint | Xử lý ở đâu | Lý do |
-|---|---|---|
-| Một hoặc nhiều loại địa điểm bắt buộc | Một Text Search cho mỗi mapping: `includedType` + `strictTypeFiltering=true`; merge theo OR rồi backend validate response types. | Text Search chỉ nhận một `includedType`; nhiều category phải là nhiều query [6]. |
-| Bán kính tròn | Text Search dùng `locationBias.circle` để ưu tiên retrieval; backend tính khoảng cách đường chim bay và loại ngoài radius. | `locationBias` không bảo đảm kết quả nằm trong vòng tròn [6]. Text Search chỉ hỗ trợ hard `locationRestriction` dạng rectangle. |
-| Đang mở tại request time | Khi `openingFilter=OPEN_AT_REQUEST_TIME`, gửi `openNow=true`. | Cùng provider hỗ trợ [6]; không dùng để khẳng định mở tại lịch meetup tương lai. |
-| Mở tại `scheduledAt` | Không gửi `openNow`; `ScheduledOpeningEvaluator` chạy sau residual place filter. | Provider trả periods/timezone; backend mới biết `scheduledAt` của meetup và policy `UNKNOWN`. |
-| Place ID/location tồn tại | Residual filter. | Chỉ kiểm tra được sau khi provider trả candidate. |
-| Provider báo đóng vĩnh viễn | Residual filter. | Đây là thuộc tính của candidate trả về. |
-| Policy nội bộ, blacklist, deduplication | Residual filter. | Provider không biết chính sách MeetUp. |
-| Có route cho mọi member | Sau Route Matrix. | Cần kết quả route mới quyết định được. |
-| `avoid` | Không filter; xử lý trong preference utility. | Đây là soft penalty đã chốt. |
-
-#### Bước 4 — Residual hard filtering
-
-**[Tự đề xuất]** `CandidateMerger` deduplicate trước bằng `canonicalCandidateKey = provider + ':' + providerPlaceId`. `ConstraintFilter` nhận candidate đã merge và loại các candidate chắc chắn không dùng được nhưng chưa thể loại ở request tìm kiếm:
-
-- Thiếu Place ID hoặc location.
-- Nằm ngoài `searchRadiusMeters` khi tính lại Haversine distance từ search center. Candidate đúng bằng biên được giữ.
-- Provider báo rõ `CLOSED_PERMANENTLY`. Status thiếu/`UNKNOWN` không bị diễn giải thành đóng.
-- Không đúng category bắt buộc sau khi chuẩn hóa dữ liệu provider.
-- Vi phạm policy hệ thống có version.
-
-Exact-radius distance dùng:
-
-```math
-\Delta\varphi = \varphi_2 - \varphi_1
-```
-
-```math
-\Delta\lambda = \lambda_2 - \lambda_1
-```
-
-```math
-a = \sin^2(\Delta\varphi/2)
-  + \cos(\varphi_1)\cos(\varphi_2)\sin^2(\Delta\lambda/2)
-```
-
-Trước bước tiếp theo, clamp `a` vào `[0,1]` để tránh sai số floating-point làm căn bậc hai không hợp lệ.
-
-```math
-d = 2R\arctan2(\sqrt{a}, \sqrt{1-a})
-```
-
-Trong đó latitude/longitude đổi sang radian, `R = 6.371.000 m`. Giữ candidate khi `d <= searchRadiusMeters`.
-
-`avoid` không nằm trong bước này vì đã được chốt là soft penalty.
-
-#### Bước 5 — Opening tại `scheduledAt`
-
-**[Tự đề xuất]** Bước này chỉ chạy khi `openingFilter=OPEN_AT_SCHEDULED_TIME`. Nó nằm sau place hard constraints và trước weather/Routes để không tốn forecast hoặc route element cho candidate đã xác định đóng.
-
-1. Ưu tiên `currentOpeningHours` nếu `scheduledAt` nằm trong khoảng bảy ngày mà dữ liệu này bao phủ, vì field này có special hours [8].
-2. Nếu ngoài khoảng đó, dùng `regularOpeningHours` như lịch điển hình và ghi `OPENING_FROM_REGULAR_HOURS`. Đây không phải bảo đảm cho ngày lễ hoặc đóng cửa đột xuất.
-3. Chuyển `scheduledAt` sang local time của place bằng timezone/UTC offset do provider trả. Không dùng timezone của server hay mobile.
-4. Kết quả `OPEN`: giữ candidate. `CLOSED`: loại với `CLOSED_AT_SCHEDULED_TIME`. `UNKNOWN`: giữ candidate và thêm `OPENING_STATUS_UNKNOWN`.
-5. Thiếu hours, thiếu timezone, periods không parse được hoặc thời điểm nằm ngoài dữ liệu có thể xác định chắc chắn đều là `UNKNOWN`; không tự coi là `CLOSED`.
-
-Với candidate `OPEN`, `ClosingSoonEvaluator` tìm lần chuyển sang đóng kế tiếp sau `scheduledAt` từ cùng evidence/timezone. Nếu khoảng còn mở nhỏ hơn `closingSoonWindowSeconds`, candidate **không bị loại** nhưng nhận warning `CLOSING_SOON` và soft penalty ở Mục 7.8. Nếu không xác định chắc `nextClosingAt`, trạng thái là `UNKNOWN`, không tự áp penalty. Cách này chỉ nói “địa điểm sắp đóng”, không suy diễn meetup cần kéo dài bao lâu.
-
-`openNow` không được dùng trong bước này vì nó chỉ phản ánh thời điểm request [6].
-
-#### Bước 6 — Weather enrichment và policy
-
-Organizer chọn `filters.weatherPolicy` cho từng run, gồm `OFF`, `WARN_ONLY` hoặc `FILTER_OUTDOOR`. Bỏ trường thì mặc định `WARN_ONLY`.
-
-- `OFF` bỏ qua forecast.
-- `WARN_ONLY` giữ nguyên eligibility và ranking. Sau khi xếp hạng, lấy forecast theo batch cho các kết quả outdoor hiển thị. Từ 60% xác suất mưa trở lên có thể hiện `POSSIBLE_RAIN`.
-- `FILTER_OUTDOOR` chạy sau opening và trước Route Matrix. Chỉ xét ứng viên `OUTDOOR` có forecast `AVAILABLE`, xác suất hữu hạn trong `[0, 100]` và lượng mưa hữu hạn từ 0 mm trở lên.
-- `weather-policy-v2` tính `severity = (precipitationProbability / 100) * min(precipitationMm / 2, 1)`. Loại khi `severity >= 0.4 || precipitationMm >= 5`. Ví dụ, dự báo 30% và 5 mm bị loại dù severity chỉ là 0,3. Lưu severity cùng forecast evidence.
-- Giữ ứng viên `INDOOR` và `UNKNOWN`. Forecast thiếu, ngoài horizon, lỗi hoặc timeout giữ ứng viên và có thể ghi `WEATHER_DATA_UNAVAILABLE`.
-- Khi lọc hết ứng viên, giữ lại tập trước lọc và dùng forecast đã có. Lưu `weatherPolicyRequested=FILTER_OUTDOOR`, `weatherPolicyEffective=WARN_ONLY` và `WEATHER_FILTER_RELAXED`.
-
-Weather không tạo một thành phần utility riêng trong phiên bản này. Vì vậy cùng một candidate được giữ sẽ dùng utility 7.1–7.4 như cũ; weather chỉ quyết định eligibility/warning theo policy.
-
-#### Ghi chú sau Bước 4 — Có nên đổi sang Nearby Search (New)?
-
-Google Places Nearby Search (New) vẫn là cùng product/provider, nhưng là endpoint khác. Nó hỗ trợ `locationRestriction.circle`, tối đa 50 `includedTypes` và tối đa 20 kết quả cho một request [7, mục `locationRestriction`, `includedTypes`, `maxResultCount`]. Tài liệu endpoint không có `openNow` request filter.
-
-**[Tự đề xuất] Quyết định hiện tại:** chưa đổi adapter sang Nearby Search. Giữ Text Search (New), chạy một query cho mỗi category, phân trang trong budget và hậu kiểm exact radius. Text Search và Nearby Search là hai strategy thay thế nhau; phiên bản đầu không gọi đồng thời. Chỉ đánh giá chuyển sang Nearby Search khi cần một request nhiều types và circular restriction tại provider quan trọng hơn pagination và `OPEN_AT_REQUEST_TIME`.
-
-#### Bước 7 — Route Matrix
-
-`ComputeRouteMatrix` trả distance và duration cho nhiều origin và destination [3, mục “Get a route matrix”]. Giới hạn thông thường là 625 element mỗi request; `TRAFFIC_AWARE_OPTIMAL` giới hạn 100 element. Tổng số address/Place ID origin và destination tối đa là 50 [3, mục “Request limits”].
-
-**[Tự đề xuất]** Engine nhóm member theo `travelMode`, rồi tính riêng cho từng nhóm:
-
-```text
-elementCount(mode) = memberCount(mode) × eligibleCandidateCount
-```
-
-Phiên bản đầu mã hóa origin và destination bằng `latLng`, không phụ thuộc Google Place ID. `travelMode` chỉ nhận `TWO_WHEELER` hoặc `DRIVE`. Element limit là 625, hoặc 100 nếu request dùng `TRAFFIC_AWARE_OPTIMAL` [3, mục “Request limits”]. Giới hạn tổng 50 áp dụng khi waypoint được gửi bằng address hoặc Place ID [3]; nếu adapter đổi encoding thì batch planner phải bật thêm constraint này.
-
-`ROUTES_ROUTING_PREFERENCE` chỉ nhận `TRAFFIC_UNAWARE` hoặc `TRAFFIC_AWARE` và được validate khi process khởi động. Không set tương đương `TRAFFIC_UNAWARE`; `TRAFFIC_AWARE` dùng live traffic nhưng tối ưu latency hơn `TRAFFIC_AWARE_OPTIMAL` [9]. Mỗi run snapshot cả requested và effective value. Cache key bắt buộc có travel mode và effective routing preference.
-
-Engine **không** gửi `scheduledAt` vào `departureTime` trong giai đoạn này. Khi không có `departureTime`, route phản ánh request time; vì vậy `TRAFFIC_AWARE` là traffic hiện tại, không phải dự báo giao thông lúc member sẽ khởi hành [10]. Nếu một batch `TRAFFIC_AWARE` lỗi sau retry và fallback được bật, bỏ toàn bộ kết quả matrix đang có và chạy lại tất cả mode/batch bằng `TRAFFIC_UNAWARE`; ghi `TRAFFIC_DATA_UNAVAILABLE` và effective preference thực tế. Nếu fallback cũng lỗi thì run fail.
-
-`duration` là ETA dùng cho travel utility. `staticDuration` chỉ dùng cho explanation/metric congestion; không cộng penalty lần nữa. Google xác nhận `duration` xét traffic khi routing preference là traffic-aware, còn `staticDuration` không xét traffic [10].
-
-`RouteBatchPlanner` chia **cả origin và destination**. Nó duyệt các cặp số nguyên `(o,d)` thỏa `o >= 1`, `d >= 1`, `o × d <= elementLimit` và constraint waypoint encoding. Chọn cặp làm nhỏ nhất:
-
-```text
-ceil(validMemberCount / o) × ceil(eligibleCandidateCount / d)
-```
-
-Nếu nhiều cặp cùng số request, chọn cặp có `o × d` lớn hơn, rồi `o` lớn hơn. Mỗi batch lưu ánh xạ local index sang global `participantId` và `canonicalCandidateKey`. Ghép kết quả bằng `originIndex` và `destinationIndex`; không dựa vào thứ tự response [3, mục “gRPC Stream results”].
-
-Sau route validation:
-
-```text
-effectiveK = min(requestedK, routableCandidateCount)
-```
-
-Nếu `effectiveK = 0`, trả `NO_ROUTABLE_CANDIDATES`. Nếu `effectiveK < requestedK`, tiếp tục ranking và trả warning `RESULT_COUNT_BELOW_REQUESTED_K`.
-
-#### Bước 8 — Feature và utility
-
-**[Điều chỉnh]** Survey mô tả utility values trong `[0,1]` như một dạng biểu diễn preference, với giá trị cao hơn thể hiện preference cao hơn [2, Mục 3.2.1, PDF tr. 8]. MeetUp chọn cùng miền giá trị, nhưng tự định nghĩa member–place utility từ ETA, preference và place quality.
-
-**Thứ tự áp dụng các công thức ở Mục 7**
-
-| Công thức | Thời điểm chạy | Input đã phải có | Output dùng ở bước sau |
-|---|---|---|---|
-| 7.1 `T(u,p)` — Travel utility | Ngay sau Route Matrix và route validation. | `etaSeconds` của member đến candidate và `tauSeconds`. | Một thành phần của member utility. |
-| 7.2 `P(u,p)` — Preference utility | Sau khi có place tags đã chuẩn hóa và preference meetup. | Tag của place và `high/normal/avoid` của member. | Một thành phần của member utility; `avoid` bị phạt tại đây. |
-| 7.3 `Q(p)` — Place quality utility | Sau khi có metadata Places. | Rating và review count, hoặc cờ dữ liệu thiếu. | Một thành phần chung của member utility cho mọi member. |
-| 7.4 `U(u,p)` — Member utility | Sau khi 7.1, 7.2, 7.3 hoàn tất cho cặp member–candidate. | `T(u,p)`, `P(u,p)`, `Q(p)` và config weights. | Ranking riêng của từng member. |
-| 7.8 Closing-soon adjustment | Sau khi có `U(u,p)` và scheduled opening evidence, trước mọi strategy ranking. | `nextClosingAt`, `scheduledAt`, `closingSoonWindowSeconds`, `closingPenaltyWeight`. | `closingRisk`, `closingPenalty`, `U_rank(u,p)` hoặc adjusted ETA score. |
-| 7.5 `G(p), F(p)` — Group utility/candidate least-misery | Sau khi có `U_rank(u,p)` cho tất cả member hợp lệ của candidate. | Ranking utility vector của một candidate. | Explanation nội bộ, diagnostic và tie-breaker của group ranker. |
-| 7.6 Pareto dominance | Sau khi sort utility thành rank riêng từng member. | `r_u(p)` của toàn bộ candidate đủ route. | `paretoLevel` và pool cho XPO-inspired ranking. |
-| 7.7 `π̂(p)` — Inclusion probability | Sau Pareto pool selection. | Pareto pool, member ranks, `effectiveK`, random seed, sample count. | Primary score của `fair-pareto-v1`; `null` cho candidate ngoài pool. |
-
-`FeatureBuilder` chịu trách nhiệm lấy và chuẩn hóa input cho 7.1–7.3. `MemberUtilityScorer` chạy 7.1–7.4. `ClosingSoonAdjuster` chạy 7.8 và không sửa các feature gốc `T/P/Q/U_base`. `GroupRanker` chạy 7.5–7.7 đúng một lần trên ranking input đã điều chỉnh. Vì vậy, utility **không** được tính khi candidate vừa được Places trả về; lúc đó hệ thống chưa có ETA, route validity và đôi khi chưa có metadata cần thiết.
-
-#### Bước 9 — Group ranking
-
-**[Điều chỉnh]** Ranker tạo ranking riêng cho từng thành viên từ member utility, xác định Pareto level và dùng Monte Carlo weight vectors theo hướng NPO/XPO của [1, Mục 3, PDF tr. 3–4]. Chi tiết ở Mục 8.
-
-#### Bước 10 — Explanation
-
-**[Từ bài báo]** Presentation/explanation giúp thành viên hiểu vì sao item được chọn; survey nêu ví dụ hiển thị prediction của từng người và cả nhóm [2, Mục 3.1, PDF tr. 6].
-
-**[Điều chỉnh]** MeetUp hiển thị ETA từng người và cảnh báo dữ liệu cho mọi participant. Preference, matched tags và utility chỉ được project cho chính actor đang đọc response. Explanation công khai không chứa numeric group utility/least-misery vì nhóm nhỏ có thể dùng chúng để suy ra utility người khác. Explanation không được tạo lý do không có trong feature snapshot.
-
-`summaryCode` là code deterministic theo ranking strategy, không phải câu do AI sinh:
-
-```text
-MIN_SUM_RANKED
-MIN_MAX_RANKED
-FAIR_PARETO_RANKED
-LTR_RANKED
-```
-
-Snapshot nội bộ tối thiểu có rank, `effectiveK`, ETA mean/max, candidate least-misery utility, group utility, opening/weather status, closing risk/penalty và Pareto level/inclusion probability khi strategy có dùng chúng. Public facts chỉ project rank, ETA tổng hợp, opening/weather/closing warning và fact không làm lộ utility riêng. Khi traffic-aware có dữ liệu, explanation có thể nêu chênh lệch `duration-staticDuration`, nhưng không gọi đó là “đường thoáng nhất” nếu engine không so sánh alternative routes. Mỗi fact ghi `unit` và `source` (`ROUTES`, `PLACES`, `WEATHER`, `ENGINE`). Client map `summaryCode` sang template đã review. Không được nói “gần nhất”, “công bằng nhất” hoặc “được mọi người thích” nếu snapshot không chứng minh đúng mệnh đề đó.
-
-#### Bước 11 — Persist và trả kết quả
-
-**[Tự đề xuất]** Lưu full ranked candidate set trước khi trả top-K. Candidate/features/ranking và transition sang `COMPLETED` nằm trong cùng transaction. Nếu lưu thất bại, không trả kết quả thành công vì sẽ mất audit trail và feedback linkage. Nếu transaction đã commit nhưng HTTP response bị mất, retry cùng `requestId`/payload trả stored result theo Mục 11.4.
-
-### 5.3. Khác biệt giữa endpoint BE-13 hiện tại và engine đích
-
-**[Tự đề xuất]** `FindPlaceCandidatesUseCase` hiện tại là endpoint candidate-only của BE-13. Nó gọi Google Places và trả `candidates` cho client ngay, chưa gọi Google Routes, chưa tính utility và chưa tạo recommendation run. Đây là bước trung gian trong roadmap, không phải API đầu ra cuối cùng của MeetUp Group Recommendation Engine.
-
-Khi tích hợp engine hoàn chỉnh:
-
-```text
-Hiện tại:
-Mobile -> FindPlaceCandidatesUseCase -> Google Places -> candidates -> Mobile
-
-Đích:
-Mobile -> RecommendationOrchestrator
-       -> CandidateGenerator/Google Places
-       -> CandidateMerger + residual filters
-       -> scheduled opening + weather policy
-       -> Google Routes theo travel mode/routing preference
-       -> utility + group ranking
-       -> explanation từ ETA + ranking snapshot
-       -> persist run
-       -> top-K -> Mobile
-```
-
-Candidate-only endpoint có thể được giữ cho debug/admin hoặc chuyển thành internal application service. Mobile production không nên dùng raw provider order như recommendation order.
-
-## 6. Mô hình dữ liệu đầu vào và đầu ra
-
-### 6.1. ValidatedRecommendationRequest
-
-```ts
-interface ValidatedRecommendationRequest {
-  requestId: string;
-  meetupId: string;
-  topK: number;
-  requiredCategories: string[]; // 1..maxRequiredCategories, semantics ANY/OR
-  openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
-  weatherPolicy: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-  searchRadiusMeters: number;
-  payloadHash: string;
-}
-```
-
-### 6.2. RecommendationContext
-
-```ts
-interface RecommendationContext {
-  requestId: string;
-  meetupId: string;
-  requestedAt: string;
-  scheduledAt: string;
-  topK: number;
-  requestedRoutingPreference: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  searchRadiusMeters: number;
-  requiredCategories: string[];
-  openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
-  weatherPolicy: 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
-  members: Array<{
-    participantId: string;
-    travelMode: 'TWO_WHEELER' | 'DRIVE';
-    location: {
-      latitude: number;
-      longitude: number;
-      accuracyMeters: number;
-      updatedAt: string;
-    };
-    preferences: Array<{
-      tag: string;
-      level: 'high' | 'normal' | 'avoid';
-      source: 'meetup_input' | 'profile_fallback';
-    }>;
-  }>;
-  algorithmVersion: string;
-  rankingStrategy: 'min-sum' | 'min-max' | 'fair-pareto-v1' | string;
-  configVersion: string;
-  featureSchemaVersion: string;
-  modelVersion?: string;
-}
-```
-
-### 6.3. Place provider contract
-
-Engine chỉ kích hoạt một place provider strategy trong một run. Adapter provider phải chuẩn hóa dữ liệu về contract sau; engine không đọc response Google trực tiếp.
-
-```ts
-interface CandidateSearchRequest {
-  searchCenter: { latitude: number; longitude: number };
-  searchRadiusMeters: number;
-  categoryQueries: Array<{
-    internalCategory: string;
-    textQuery: string;
-    providerType: string;
-  }>;
-  openingFilter: 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
-  candidateTargetCount: number;
-  candidateMaxCount: number;
-  providerCallBudget: number;
-}
-
-interface NormalizedOpeningHours {
-  source: 'CURRENT' | 'REGULAR';
-  periods: Array<{
-    openAtLocal: string;
-    closeAtLocal?: string; // thiếu close có thể biểu diễn 24/7 theo provider contract
-    exceptional?: boolean;
-  }>;
-}
-
-interface RawCandidatePlace {
-  provider: string;
-  providerPlaceId: string;
-  canonicalCandidateKey: string; // provider + ':' + providerPlaceId
-  name: string;
-  latitude: number;
-  longitude: number;
-  providerTypes: string[];
-  normalizedTags: string[];
-  formattedAddress?: string;
-  rating0To5?: number;
-  userRatingCount?: number;
-  currentOpen?: boolean;
-  currentOpeningHours?: NormalizedOpeningHours;
-  regularOpeningHours?: NormalizedOpeningHours;
-  timeZoneId?: string;
-  utcOffsetMinutes?: number;
-  businessStatus?: 'OPERATIONAL' | 'CLOSED_TEMPORARILY' | 'CLOSED_PERMANENTLY' | 'UNKNOWN';
-  sourceCategory: string;
-  sourcePage: number;
-}
-
-interface EligibleCandidate extends RawCandidatePlace {
-  distanceFromSearchCenterMeters: number;
-  matchedRequiredCategories: string[];
-  outdoorExposure: 'INDOOR' | 'OUTDOOR' | 'UNKNOWN';
-  scheduledOpeningStatus?: 'OPEN' | 'CLOSED' | 'UNKNOWN';
-  weatherStatus?: 'AVAILABLE' | 'UNAVAILABLE' | 'OUT_OF_RANGE';
-}
-
-interface WeatherForecastRequest {
-  scheduledAt: string;
-  candidates: Array<{
-    canonicalCandidateKey: string;
-    latitude: number;
-    longitude: number;
-  }>;
-}
-
-interface WeatherForecastResult {
-  provider: string;
-  providerVersion: string;
-  items: Array<{
-    canonicalCandidateKey: string;
-    status: 'AVAILABLE' | 'UNAVAILABLE' | 'OUT_OF_RANGE';
-    observedFor?: string;
-    conditionCode?: string;
-    precipitationProbability?: number;
-    windSpeedMetersPerSecond?: number;
-  }>;
-}
-```
-
-Field mask tối thiểu của Google adapter phải bao gồm ID, display name, location, types, business status và `nextPageToken` khi bật pagination. Nếu bật place quality thì thêm rating và `userRatingCount`. Với `OPEN_AT_SCHEDULED_TIME`, thêm `currentOpeningHours`, `regularOpeningHours` và timezone/UTC offset cần thiết. Các opening fields thuộc SKU cao hơn; field mask làm thay đổi chi phí nên thuộc `providerRequestOptions` có version [6, mục “FieldMask”][8].
-
-Adapter của provider khác phải chuẩn hóa rating về `[0,5]`, category về tag nội bộ và business status về enum trên. Nếu không chuẩn hóa được trường tùy chọn, để `undefined`; utility dùng missing-data policy. Multi-provider merge trong cùng một run nằm ngoài phạm vi phiên bản đầu.
-
-### 6.4. Route feature contract
-
-```ts
-interface RouteBatchRequest {
-  origins: Array<{ participantId: string; latitude: number; longitude: number }>;
-  destinations: Array<{
-    canonicalCandidateKey: string;
-    latitude: number;
-    longitude: number;
-  }>;
-  travelMode: 'TWO_WHEELER' | 'DRIVE';
-  routingPreference: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  // Không gửi departureTime trong giai đoạn hiện tại.
-}
-
-interface RouteBatchResult {
-  features: RouteFeature[];
-  failures: RouteFailure[];
-}
-
-interface RouteFeature {
-  participantId: string;
-  canonicalCandidateKey: string;
-  etaSeconds: number;
-  staticDurationSeconds?: number;
-  distanceMeters: number;
-  travelMode: 'TWO_WHEELER' | 'DRIVE';
-  effectiveRoutingPreference: 'TRAFFIC_UNAWARE' | 'TRAFFIC_AWARE';
-  status: 'OK';
-}
-
-interface RouteFailure {
-  participantId: string;
-  canonicalCandidateKey: string;
-  status: 'NO_ROUTE' | 'PROVIDER_ERROR';
-  providerCode?: string;
-}
-```
-
-Candidate có `RouteFailure` với bất kỳ member nào bị loại trước ranking. `FALLBACK` không phải status của phiên bản đầu. Nếu Google trả `fallbackInfo` nhưng element vẫn hợp lệ, adapter lưu metadata để audit; engine không tự thay ETA bằng khoảng cách đường chim bay.
-
-### 6.5. Feature và utility contract
-
-```ts
-interface MemberPlaceFeature {
-  participantId: string;
-  canonicalCandidateKey: string;
-  etaSeconds: number;
-  distanceMeters: number;
-  travelMode: 'TWO_WHEELER' | 'DRIVE';
-  matchedTags: Array<{
-    tag: string;
-    level: 'high' | 'normal' | 'avoid';
-    weight: number;
-  }>;
-  rating0To5?: number;
-  userRatingCount?: number;
-  missingFlags: string[];
-}
-
-interface MemberPlaceUtility {
-  participantId: string;
-  canonicalCandidateKey: string;
-  travelUtility: number;
-  preferenceUtility: number;
-  placeQualityUtility: number;
-  memberUtility: number; // U_base, chỉ actor tương ứng được xem qua API
-  rankingUtility: number; // U_rank sau shared closing penalty, internal only
-}
-```
-
-### 6.6. RankedPlace
-
-```ts
-interface RankedPlace {
-  canonicalCandidateKey: string;
-  providerPlaceId: string;
-  rank: number;
-  groupUtility: number;
-  candidateLeastMiseryUtility: number;
-  paretoLevel: number;
-  inclusionProbability: number | null;
-  avgEtaSeconds: number;
-  maxEtaSeconds: number;
-  etaRangeSeconds: number;
-  closingStatus: 'NOT_SOON' | 'CLOSING_SOON' | 'UNKNOWN';
-  nextClosingAt: string | null;
-  secondsUntilClose: number | null;
-  closingRisk: number;
-  closingPenalty: number;
-  memberResults: Array<{
-    participantId: string;
-    etaSeconds: number;
-    staticDurationSeconds?: number;
-    distanceMeters: number;
-    travelMode: 'TWO_WHEELER' | 'DRIVE';
-    travelUtility: number;
-    preferenceUtility: number;
-    placeQualityUtility: number;
-    memberUtility: number;
-    routeStatus: 'OK';
-  }>;
-  explanation: {
-    summaryCode: string;
-    facts: Array<{
-      key: string;
-      value: string | number;
-      unit?: 'SECOND' | 'METER' | 'UTILITY_0_1' | 'PROBABILITY_0_1' | 'COUNT';
-      source: 'ROUTES' | 'PLACES' | 'WEATHER' | 'ENGINE';
-    }>;
-    warnings: string[];
-  };
-}
-```
-
-`RankedPlace` là snapshot nội bộ. Nó không phải DTO trả nguyên xi cho mobile.
-
-### 6.7. Viewer-aware API projection
-
-```ts
-interface RecommendationResultForViewer {
-  runId: string;
-  contextStatus: 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
-  results: Array<{
-    rank: number;
-    candidate: PublicCandidate;
-    avgEtaSeconds: number;
-    maxEtaSeconds: number;
-    memberEtas: Array<{
-      participantId: string;
-      etaSeconds: number;
-    }>;
-    viewerFeature: null | {
-      participantId: string;
-      matchedTags: MemberPlaceFeature['matchedTags'];
-      travelUtility: number;
-      preferenceUtility: number;
-      placeQualityUtility: number;
-      memberUtility: number;
-    };
-    opening: {
-      status: 'OPEN' | 'UNKNOWN';
-      closingStatus: 'NOT_SOON' | 'CLOSING_SOON' | 'UNKNOWN';
-      nextClosingAt: string | null;
-      secondsUntilClose: number | null;
-    };
-    explanation: PublicExplanation;
-  }>;
-}
-```
-
-`memberEtas` luôn được project cho toàn bộ participant thuộc run vì nhóm đã quyết định cùng xem ETA để đánh giá fairness. `viewerFeature` được tìm bằng `participantId` tương ứng với `actorId`; organizer cũng không có ngoại lệ. Không trả `groupUtility`, `candidateLeastMiseryUtility`, `rankingUtility`, preference hoặc matched tags của người khác. Nếu actor được phép xem run nhưng không có member feature trong snapshot, `viewerFeature=null`.
-
-### 6.8. Điều kiện dữ liệu
-
-**[Tự đề xuất]** Các invariant bắt buộc:
-
-- Mọi utility nằm trong `[0,1]`.
-- Mọi candidate trong top-K phải có đúng một route `OK` cho từng member được dùng trong run. Phiên bản đầu loại candidate nếu bất kỳ member nào không có route.
-- `algorithmVersion`, `configVersion` không được null.
-- Member order phải ổn định trong toàn bộ matrix và logs.
-- `requestedK >= 1`, `effectiveK >= 1` và `effectiveK <= requestedK` đối với run thành công.
-- `candidateMaxCount >= candidateTargetCount >= requestedK` và `providerCallBudget >= requiredCategories.length`.
-- `canonicalCandidateKey` duy nhất trong một run.
-- Giá trị số dùng cho formula phải hữu hạn; config không hợp lệ làm run fail trước khi gọi provider.
-- Timestamp lưu ở UTC; UI tự chuyển múi giờ.
-- `scheduledAt` phải có trong snapshot của run thành công; mỗi member–candidate có `etaSeconds` hữu hạn, không âm và được trả cho UI dưới dạng thời lượng di chuyển.
-- `OPEN_AT_SCHEDULED_TIME` chỉ loại `CLOSED`; `UNKNOWN` luôn được giữ và cảnh báo.
-- `FILTER_OUTDOOR` chỉ loại candidate có đủ ba điều kiện: forecast `AVAILABLE`, exposure `OUTDOOR`, threshold versioned bị vi phạm.
-- Mỗi run chỉ có một `effectiveRoutingPreference`. Nếu traffic fallback xảy ra, không giữ route element `TRAFFIC_AWARE` cũ.
-- Mọi member phải có travel mode hợp lệ; giá trị thiếu resolve thành `TWO_WHEELER`, giá trị ngoài enum làm context fail.
-
-## 7. Công thức utility
-
-Các công thức trong mục này là **thiết kế của MeetUp**, không xuất hiện nguyên dạng trong [1] hoặc [2]. Chúng cần được kiểm chứng bằng dữ liệu thật.
-
-### 7.1. Travel utility
-
-#### Công thức
-
-**[Tự đề xuất]**
-
-```math
-T_{u,p} = \exp\!\left(-\frac{t^{(s)}_{u,p}}{\tau^{(s)}_t}\right)
-```
-
-#### Ký hiệu
-
-- `u`: một thành viên.
-- `p`: một candidate place.
-- `t^{(s)}_{u,p}` (`tSeconds_{u,p}` trong code): ETA từ thành viên `u` đến place `p`, tính bằng giây; phải hữu hạn và không âm.
-- `τ^{(s)}_t` (`tauSeconds` trong config): thời gian suy giảm, tính bằng giây; phải hữu hạn và lớn hơn 0.
-- `T_{u,p}`: travel utility trong `(0,1]`.
-
-#### Ý nghĩa
-
-Công thức chuyển ETA thành điểm dễ tổng hợp. ETA tăng thì utility giảm dần. Dùng hàm mũ giúp tránh phụ thuộc vào candidate nhanh nhất/chậm nhất của riêng một run, nên score giữa các run ổn định hơn min-max normalization.
-
-#### Ví dụ
-
-Với `tauSeconds = 1200` giây và ETA là `600` giây:
-
-```text
-T = exp(-600 / 1200)
-  = exp(-0.5)
-  ≈ 0.607
-```
-
-Nếu ETA là `1800` giây:
-
-```text
-T = exp(-1800 / 1200) ≈ 0.223
-```
-
-#### Tham số chỉnh được
-
-| Tham số | Tăng tham số | Giảm tham số |
-|---|---|---|
-| `tauSeconds` | Hệ thống bớt nhạy với ETA dài. | Hệ thống phạt ETA dài mạnh hơn. |
-
-Giá trị khởi tạo đề xuất: `tauSeconds = 1200`, tương đương 20 phút. Đây là giả định cần kiểm chứng, không phải số liệu từ nguồn. Engine không đổi qua lại giữa phút và giây trong formula.
-
-### 7.2. Preference utility
-
-#### Công thức
-
-**[Tự đề xuất]**
-
-```math
-P_{u,p} = \frac{\sum_{a \in A_p} s(level_{u,a}) \cdot w_a}{\sum_{a \in A_p} w_a}
-```
-
-với:
-
-```text
-s(high)   = 1.00
-s(normal) = 0.60
-s(avoid)  = 0.10
-```
-
-#### Ký hiệu
-
-- `A_p`: tập activity/context tag của place `p` có thể đối chiếu với preference.
-- `M_{u,p}`: tập con của `A_p` mà member `u` có preference sau khi áp dụng meetup-over-profile fallback.
-- `level_{u,a}`: mức preference của member `u` với tag `a`.
-- `s(level)`: ánh xạ mức preference sang utility.
-- `w_a`: độ quan trọng của tag `a`.
-- `P_{u,p}`: preference utility trong `[0,1]`.
-
-Miền hợp lệ: `w_a > 0`, mọi giá trị `s(level)` và `p_missing` nằm trong `[0,1]`. Đặt `M_{u,p}` là tập tag của place có cả mapping và preference cho member. Công thức thực thi là:
-
-```math
-P_{u,p} =
-\begin{cases}
-\frac{\sum_{a \in M_{u,p}} s(level_{u,a})w_a}{\sum_{a \in M_{u,p}} w_a}, & |M_{u,p}| > 0 \\
-p_{missing}, & |M_{u,p}| = 0
-\end{cases}
-```
-
-`p_missing` là config có version; giá trị khởi tạo đề xuất là `0.60`, bằng mức `normal`. Nhờ đó công thức không chia cho 0 và cold-start không bị hiểu nhầm là `avoid`.
-
-#### Ý nghĩa
-
-Công thức đo candidate khớp mong muốn của một thành viên đến đâu. `avoid = 0.10`, không phải `0`, nên candidate bị phạt mềm và vẫn có thể xuất hiện nếu các mặt khác rất tốt hoặc hệ thống thiếu lựa chọn.
-
-#### Ví dụ
-
-Place có hai tag `coffee` và `quiet`, cùng trọng số 1. Thành viên chọn `coffee=high`, `quiet=avoid`:
-
-```text
-P = (1.00 × 1 + 0.10 × 1) / (1 + 1)
-  = 0.55
-```
-
-#### Tham số chỉnh được
-
-| Tham số | Ảnh hưởng |
+| Tình huống | Hệ quả |
 |---|---|
-| `s(high)` | Tăng chênh lệch cho tag rất muốn. |
-| `s(normal)` | Điều chỉnh baseline của preference trung lập. |
-| `s(avoid)` | Càng gần 0 thì soft penalty càng mạnh. |
-| `w_a` | Cho phép một số tag quan trọng hơn tag khác. |
-| `p_missing` | Utility khi không có tag nào đối chiếu được; tăng giá trị này làm hệ thống ít phạt cold start hơn. |
+| Snapshot vòng tồn tại, collection `LOCKED`, active ID, round, revision, cycle, giờ và membership key đều khớp | Guard trả current |
+| Thiếu một điều kiện trên hoặc phiên bản temporal legacy | Stale. Có thể đọc lịch sử theo quyền, không dùng để vote hay chốt |
+| Guard không được cấp rounds | Nhánh tương thích kiểm lịch và fingerprint nếu có reader preference |
+| `refresh=true` | Gửi đủ ba giá trị kỳ vọng. Kiểm tra phiên bản dưới khóa để tránh ghi đè vòng mới |
+| Cùng request và cùng chủ thể | Kiểm tra hash rồi xử lý theo lượt cũ, không phát sinh tìm mới |
 
-### 7.3. Place quality utility
+Nguồn [Freshness guard](../src/bounded-contexts/recommendations/application/public/recommendation-run-freshness.guard.ts), [tạo run](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts) và [đặc tả lịch](23_meetup_scheduling_summary.md).
 
-#### Công thức
+### 5.1. Khi nào vòng được khóa
 
-**[Tự đề xuất]**
+[Meetup.startPreferenceRun](../src/bounded-contexts/meetups/domain/aggregates/meetup.aggregate.ts) chặn chạy khi hạn trả lời chưa đến và chưa đóng sớm. Refresh yêu cầu meetup còn sửa được. Khi refresh hoặc ở chu kỳ sau, hạn vote đã qua cũng chặn lệnh. Refresh trên vòng `LOCKED` tăng số vòng trước khi gắn ID mới. Run lỗi chỉ trả vòng về `COLLECTING` và xóa active ID nếu chính run đó còn sở hữu vòng tương ứng, meetup vẫn đang mời hoặc chọn. Nhờ vậy lỗi của tác vụ cũ không mở khóa tác vụ mới.
 
-```math
-Q_p = \left(\frac{rating_p}{5}\right)
-      \times
-      \min\left(1, \frac{\ln(1 + reviewCount_p)}{\ln(1 + n_{ref})}\right)
-```
+<a id="s6"></a>
 
-Nếu thiếu một trong hai trường rating hoặc review count:
+## 6. Hợp đồng dữ liệu
 
-```text
-Q_p = q_missing
-```
+### 6.1. Lệnh tạo lượt
 
-#### Ký hiệu
+[DTO](../src/bounded-contexts/recommendations/application/dto/recommendation-run.dto.ts) kiểm tra hình dạng và [validator](../src/bounded-contexts/recommendations/application/services/recommendation-request-validator.ts) kiểm tra các trường phụ thuộc nhau. [Cấu hình HTTP](../src/configure-app.ts) từ chối thuộc tính ngoài danh sách. Không gửi tọa độ, `scheduledAt`, điểm, seed hoặc strategy trong body.
 
-- `rating_p`: rating từ 0 đến 5.
-- `reviewCount_p`: số lượng đánh giá.
-- `n_ref`: số đánh giá được xem là đủ độ tin cậy tương đối.
-- `q_missing`: utility mặc định khi thiếu dữ liệu.
-- `Q_p`: place quality utility trong `[0,1]`.
-
-Miền hợp lệ: `rating_p ∈ [0,5]`, `reviewCount_p >= 0`, `n_ref > 0`, `q_missing ∈ [0,1]`. Adapter phải reject hoặc đánh missing đối với giá trị provider ngoài miền; không truyền giá trị đó vào logarit.
-
-#### Ý nghĩa
-
-Rating cao nhưng chỉ có rất ít review không nên được tin ngang với rating cao có nhiều review. Thành phần log làm mức tin cậy tăng nhanh lúc đầu rồi chậm dần.
-
-#### Ví dụ
-
-Với `rating=4.5`, `reviewCount=99`, `n_ref=999`:
-
-```text
-Q = (4.5 / 5) × min(1, ln(100) / ln(1000))
-  = 0.9 × (2/3)
-  = 0.6
-```
-
-#### Tham số chỉnh được
-
-| Tham số | Ảnh hưởng |
-|---|---|
-| `n_ref` | Tăng giá trị này làm hệ thống đòi hỏi nhiều review hơn để đạt độ tin cậy tối đa. |
-| `q_missing` | Tăng giá trị này làm hệ thống ít phạt candidate thiếu rating. |
-
-Giá trị cụ thể của `n_ref` và `q_missing` chưa xác định được từ nguồn và phải hiệu chỉnh từ dữ liệu provider. `userRatingCount` phải có trong place-provider contract/field mask nếu bật công thức này [6, mục “FieldMask”].
-
-### 7.4. Member utility tổng hợp
-
-#### Công thức
-
-**[Điều chỉnh]** Paper [1] yêu cầu có ranking/top-N cho từng thành viên nhưng không quy định ETA-based utility cho bài toán MeetUp [1, Mục 3, PDF tr. 3]. MeetUp tự xây utility như sau:
-
-```math
-U_{u,p} = \alpha T_{u,p} + \beta P_{u,p} + \gamma Q_p
-```
-
-với:
-
-```math
-\alpha + \beta + \gamma = 1
-```
-
-#### Ký hiệu
-
-- `T_{u,p}`: travel utility.
-- `P_{u,p}`: preference utility.
-- `Q_p`: place quality utility.
-- `α`, `β`, `γ`: trọng số hữu hạn, không âm.
-- `U_{u,p}`: member utility.
-
-#### Ý nghĩa
-
-Mỗi thành viên có một điểm riêng cho mỗi place. Điều này giữ lại khác biệt giữa các thành viên; không gộp location hoặc preference quá sớm thành một “người dùng trung bình”.
-
-#### Ví dụ
-
-Giả sử:
-
-```text
-α = 0.60, β = 0.30, γ = 0.10
-T = 0.607, P = 0.55, Q = 0.60
-```
-
-Khi đó:
-
-```text
-U = 0.60×0.607 + 0.30×0.55 + 0.10×0.60
-  = 0.5892
-```
-
-#### Tham số chỉnh được
-
-| Tham số | Tăng tham số sẽ |
-|---|---|
-| `α` | Ưu tiên ETA hơn. |
-| `β` | Ưu tiên preference hiện tại hơn. |
-| `γ` | Ưu tiên rating/review hơn. |
-
-Config loader phải kiểm tra từng trọng số hữu hạn, không âm và tổng bằng 1 trong sai số cấu hình. Config sai làm run fail trước provider call. Giá trị khởi tạo `0.60/0.30/0.10` là **[Tự đề xuất]**, chưa được xác nhận bằng experiment.
-
-### 7.5. Group utility và candidate least-misery utility
-
-#### Công thức
-
-**[Điều chỉnh]** [1] định nghĩa group utility là trung bình member utility và fairness là member utility thấp nhất cho một recommendation list [1, Mục 1 và Mục 3, PDF tr. 1, 3]. MeetUp chuyển hai khái niệm này xuống mức từng candidate:
-
-```math
-G_p = \frac{1}{m}\sum_{u=1}^{m} U_{u,p}
-```
-
-```math
-F_p = \min_{u \in group} U_{u,p}
-```
-
-#### Ký hiệu
-
-- `m`: số thành viên hợp lệ.
-- `U_{u,p}`: member utility.
-- `G_p`: group utility trung bình.
-- `F_p`: candidate least-misery utility; không phải list fairness nguyên bản của [1].
-
-#### Ý nghĩa
-
-`G_p` đo mức phù hợp chung. `F_p` nhìn vào member có utility thấp nhất cho riêng candidate đó. Hai giá trị này là diagnostic và tie-breaker; không được trình bày như bằng chứng rằng cả recommendation list đã công bằng theo định nghĩa của [1].
-
-#### Ví dụ
-
-Candidate A có utility `[0.90, 0.80, 0.20]`:
-
-```text
-G_A = 0.633
-F_A = 0.20
-```
-
-Candidate B có utility `[0.70, 0.65, 0.60]`:
-
-```text
-G_B = 0.650
-F_B = 0.60
-```
-
-B vừa có group utility cao hơn vừa ít gây bất lợi hơn cho người thấp nhất.
-
-#### Tham số chỉnh được
-
-Công thức không có trọng số. Team có thể thử candidate diagnostic hoặc list-fairness metric khác, nhưng production phải ghi rõ `rankingStrategy`; ký hiệu `F_p` chỉ dành cho candidate least-misery utility đã định nghĩa ở đây.
-
-### 7.6. Pareto dominance
-
-#### Công thức
-
-**[Từ bài báo]** Candidate `p` dominates `q` nếu với mọi member, rank của `p` không tệ hơn `q`, và có ít nhất một member xếp `p` tốt hơn [1, Mục 3, PDF tr. 3]:
-
-```math
-p \succ q
-\iff
-(\forall u: r_u(p) \le r_u(q))
-\land
-(\exists u: r_u(p) < r_u(q))
-```
-
-#### Ký hiệu
-
-- `r_u(p)`: rank của candidate `p` trong danh sách cá nhân của member `u`. Rank nhỏ hơn tốt hơn.
-- `p ≻ q`: `p` dominates `q`.
-
-#### Ý nghĩa
-
-Nếu tất cả thành viên đều thấy `p` ít nhất tốt bằng `q`, và có người thấy `p` tốt hơn, không có lý do hợp lý để xếp `q` trước `p`.
-
-#### Ví dụ
-
-```text
-r(p) = [1, 3, 2]
-r(q) = [2, 3, 4]
-```
-
-`p` không tệ hơn ở cả ba vị trí và tốt hơn với thành viên 1 và 3, nên `p` dominates `q`.
-
-#### Tham số chỉnh được
-
-Dominance không có tham số, nhưng member rank phụ thuộc cách xử lý tie. MeetUp lượng tử hóa `U` bằng `round(U / utilityTieEpsilon)` rồi gán cùng rank cho candidate có cùng giá trị lượng tử hóa. Cách này tạo quan hệ tie bắc cầu và replay được; không so sánh epsilon theo từng cặp.
-
-### 7.7. Monte Carlo inclusion probability
-
-#### Công thức
-
-**[Điều chỉnh]** [1] sinh nhiều random weight vector, áp dụng linear rank aggregation và đếm số lần item vào top-N [1, Mục 3, PDF tr. 4]. MeetUp tính:
-
-```math
-R_w(p) = \sum_{u=1}^{m} w_u \cdot r_u(p)
-```
-
-```math
-\hat{\pi}_p = \frac{1}{S}\sum_{s=1}^{S} I[p \in TopK_{effectiveK}(R_{w^{(s)}})]
-```
-
-#### Ký hiệu
-
-- `w_u ≥ 0` và `Σw_u = 1`: trọng số member trong một sample.
-- `R_w(p)`: aggregate rank; thấp hơn tốt hơn.
-- `S`: số sample, là số nguyên lớn hơn 0.
-- `I[...]`: bằng 1 khi điều kiện đúng, ngược lại bằng 0.
-- `π̂_p`: xác suất ước lượng candidate lọt top-K.
-
-#### Ý nghĩa
-
-Thay vì cố định một người hoặc một bộ trọng số, hệ thống thử nhiều cách phân bổ ảnh hưởng hợp lệ giữa các thành viên. Candidate thường xuyên nằm trong top-`effectiveK` qua nhiều cách phân bổ được xem là một lựa chọn ổn định.
-
-**[Tự đề xuất]** `fair-pareto-v1` lấy weight vector theo phân phối `Dirichlet(1,...,1)`, tức phân phối đều trên simplex. Cách sinh deterministic từ RNG có seed:
-
-```text
-for each member u:
-    z[u] = -ln(UniformOpen01(rng))
-w[u] = z[u] / sum(z)
-```
-
-`UniformOpen01` không được trả đúng 0 hoặc 1. Tên phân phối, RNG algorithm và seed đều phải nằm trong snapshot/config để replay.
-
-#### Ví dụ
-
-Nếu chạy `S=1.000` sample và quán A xuất hiện trong top-5 ở 730 sample:
-
-```text
-π̂_A = 730 / 1.000 = 0.73
-```
-
-#### Tham số chỉnh được
-
-| Tham số | Tăng tham số | Giảm tham số |
+| Trường | Kiểu và bắt buộc | Giá trị, mặc định và ý nghĩa |
 |---|---|---|
-| `S` | Kết quả ổn định hơn nhưng CPU và latency tăng. | Nhanh hơn nhưng có nhiều nhiễu sampling. |
-| `utilityTieEpsilon` | Nhiều candidate được xem là tie hơn. | Ranking cá nhân nhạy hơn với chênh lệch nhỏ. |
-| Random seed | Cho phép replay chính xác một run. | Không được để trống trong dữ liệu audit. |
+| `meetupId` | UUID trên path | Cuộc hẹn mà host điều phối |
+| `Idempotency-Key` hoặc `requestId` | Cần một khóa | Dùng UUID v4 mới cho ý định mới. Header ưu tiên hơn body. Decorator UUID v4 áp dụng cho field body, validator nội bộ kiểm tra sự hiện diện |
+| `topK` | int bắt buộc | 1–5 kết quả mong muốn |
+| `categoryMode` | tùy chọn | `group_preferences` để tổng hợp nhóm, bỏ trường để chỉ định categories |
+| `filters.categories` | string[] có điều kiện | Chế độ chỉ định cần 1–3 mã phân biệt, chữ thường, tối đa 100 ký tự. Chế độ nhóm phải bỏ trường |
+| `filters.radiusMeters` | int bắt buộc | 1–10.000 m lúc bắt đầu |
+| `filters.openingFilter` | enum bắt buộc | `ANY`, `OPEN_AT_REQUEST_TIME` hoặc `OPEN_AT_SCHEDULED_TIME` |
+| `filters.weatherPolicy` | enum tùy chọn | `WARN_ONLY` mặc định, `OFF` hoặc `FILTER_OUTDOOR` |
+| `refresh` | boolean tùy chọn | Khi true, thay lượt hiện hành có kiểm tra phiên bản |
+| `expectedScheduleRevision` | int ≥ 0 | Bắt buộc khi refresh |
+| `expectedCollectionCycle`, `expectedPreferenceRound` | int ≥ 1 | Bắt buộc khi refresh, lấy từ meetup mới nhất |
 
-`S`, `utilityTieEpsilon` và mọi tham số RNG phải được validate trước khi chạy. `S <= 0` hoặc `utilityTieEpsilon <= 0` làm config không hợp lệ.
+### 6.2. Dữ liệu đi qua các lớp
 
-Giá trị `S` phải được benchmark. Chưa xác định được từ nguồn giá trị phù hợp cho quy mô và latency của MeetUp.
-
-### 7.8. Closing-soon risk và soft ranking penalty
-
-Candidate đã được xác định `CLOSED` tại `scheduledAt` vẫn bị loại ở Bước 5. Phần này chỉ áp dụng cho candidate còn `OPEN` và có `nextClosingAt` đáng tin cậy.
-
-```math
-\Delta_{close}(p) = nextClosingAt(p) - scheduledAt
-```
-
-```math
-R_{close}(p) = clamp\left(1 - \frac{\Delta_{close}(p)}{W_{close}}, 0, 1\right)
-```
-
-```math
-C_{close}(p) = \lambda_{close} \cdot R_{close}(p)
-```
-
-- `W_close = closingSoonWindowSeconds > 0`: cửa sổ được xem là sắp đóng.
-- `R_close ∈ [0,1]`: rủi ro đóng sớm; càng gần giờ đóng càng lớn.
-- `λ_close = closingPenaltyWeight ∈ [0,1]`: mức phạt tối đa.
-- Nếu opening evidence là `UNKNOWN`, không có `nextClosingAt` chắc chắn hoặc `Δ_close >= W_close`, penalty bằng 0; missing data không được biến thành bằng chứng xấu.
-
-Với ranking dựa trên utility:
-
-```math
-U_{rank}(u,p) = clamp(U_{base}(u,p) - C_{close}(p), 0, 1)
-```
-
-`T/P/Q/U_base` vẫn được giữ nguyên để audit và để actor hiểu feature của chính mình. `U_rank` chỉ là input ranking. Group utility, least-misery, member rank, Pareto level và Monte Carlo của algorithm version mới đều tính từ `U_rank`.
-
-Với hai baseline ETA, dùng score thấp hơn tốt hơn:
-
-```math
-S_{min\text{-}sum}(p) = \frac{AvgETA(p)}{\tau} + C_{close}(p)
-```
-
-```math
-S_{min\text{-}max}(p) = \frac{MaxETA(p)}{\tau} + C_{close}(p)
-```
-
-Penalty vì vậy không bao giờ giúp candidate tăng hạng, nhưng candidate vẫn có thể đứng cao nếu lợi thế ETA/preference/fairness lớn hơn rủi ro đóng sớm. Đây là soft ranking signal, không phải luật đẩy mọi `CLOSING_SOON` xuống cuối danh sách.
-
-Baseline dev/staging đề xuất cho test là `closing-policy-dev-v1`: `W_close=5.400 giây` và `λ_close=0,15`. Hai giá trị production phải được hiệu chỉnh bằng feedback/offline evaluation và phê duyệt; thay đổi một trong hai bắt buộc tăng config/algorithm version. Snapshot lưu `nextClosingAt`, `secondsUntilClose`, `closingRisk`, `closingPenalty` và policy version để replay không gọi provider lại.
-
-## 8. Thuật toán group ranking
-
-### 8.1. Baseline bắt buộc
-
-**[Tự đề xuất]** Mọi phiên bản phải giữ ba strategy để đánh giá:
-
-| Strategy | Cách xếp hạng | Mục đích |
+| Nguồn → đích | Trường và kiểu chính | Thiếu dữ liệu hoặc kiểm tra |
 |---|---|---|
-| `min-sum` | `AvgETA/τ + closingPenalty` tăng dần. | Baseline hiệu quả tổng thể có cùng closing-soon policy. |
-| `min-max` | `MaxETA/τ + closingPenalty` tăng dần, rồi adjusted min-sum score. | Baseline bảo vệ người đi xa nhất có cùng closing-soon policy. |
-| `fair-pareto-v1` | XPO-inspired probability trên `U_rank`, candidate least-misery utility và group utility. | Strategy production đề xuất; thay đổi từ `U_base` sang `U_rank` phải tăng `algorithmVersion`. |
+| Meetups → context | `scheduledAt: Date`, accepted members, vòng và phiên bản | Thời điểm hữu hạn. Thiếu lịch thì dừng |
+| Locations → member | `latitude`, `longitude` số độ | Vĩ độ trong ±90, kinh độ trong ±180. Nối theo user ID rồi dùng participant ID |
+| Preferences → member | `tags[]`, `budgetVnd`, `maxTravelSeconds`, `travelMode` | Tag rỗng được phép, ngân sách thiếu là null, giới hạn có thể vắng, mặc định `TWO_WHEELER` |
+| Search plan → provider | `internalCategory`, `includedType`, `textQuery`, trang và tâm | Giới hạn số job, không đồng nhất loại truy vấn với bằng chứng phân loại |
+| Provider → candidate | ID, tên, tọa độ, types, rating, count, giờ địa phương | Giữ nguồn, trang, reason và evidence khi có |
+| Routes → feature | `etaSeconds`, `distanceMeters`, `staticDurationSeconds?` | ETA và khoảng cách phải hợp lệ, không điền ETA bằng 0 khi thiếu tuyến |
+| Evaluator → snapshot | `openingEvidence`, `closingEvidence`, `weatherEvidence` | Có thể thiếu. Forecast có trạng thái `AVAILABLE`, `UNAVAILABLE`, `OUT_OF_RANGE` |
+| Ranker → persistence | `finalRank`, $G,L,\ell,p$, ETA, facts | Lưu cả đuôi ngoài k. Xác suất có thể null |
+| Presenter → HTTP | metadata, `contextStatus`, `results[]`, `myVoteRecommendationPlaceId` | Chỉ phần hiển thị. `viewerFeature` có thể null, `voteCount` mặc định 0 |
 
-### 8.2. `fair-pareto-v1`
+[Kiểu snapshot và public view](../src/bounded-contexts/recommendations/domain/recommendation-run.ts) là nguồn tra field. `recommendationPlaceId` nhận diện kết quả của một run, `candidate.providerPlaceId` nhận diện nơi ở provider, `canonicalCandidateKey` nối sự kiện và dữ liệu offline. Không hoán đổi ba khóa này.
 
-**[Từ bài báo]** NPO xét N-level Pareto set. XPO tìm Pareto level nhỏ nhất có ít nhất N item, sau đó dùng random linear aggregation để ước lượng item nào thường nằm trong top-N [1, Mục 3, PDF tr. 3–4].
+<a id="radius"></a>
 
-**[Điều chỉnh]** MeetUp thay “personal ground-truth top-N từ recommender cá nhân” bằng ranking cá nhân được tạo từ `U_{u,p}` trong session. Đây là khác biệt quan trọng; kết quả thực nghiệm của [1] trên MovieLens không thể được coi là bằng chứng trực tiếp cho MeetUp.
+### 6.3. Vì sao có hai bán kính?
 
-```text
-function rankFairPareto(candidates, members, requestedK, sampleCount, seed):
-    require candidates.length > 0
-    require sampleCount > 0
-    effectiveK = min(requestedK, candidates.length)
+Bán kính tìm kiếm là khoảng cách đường chim bay từ **tâm tìm kiếm** đến địa điểm. Nó không phải khoảng cách đường bộ từ từng thành viên, cũng không thay cho `maxTravelSeconds`. Cả hai field đều tính bằng mét nhưng thuộc hai lệnh có phạm vi riêng.
 
-    for each member u:
-        quantizedUtility[u][p] = round(rankingUtility[u][p] / utilityTieEpsilon)
-        sort candidates by quantizedUtility descending, canonicalCandidateKey ascending
-        assign equal rank only when quantizedUtility is equal
-
-    for each candidate p:
-        candidateLeastMiseryUtility[p] = min(rankingUtility[u][p])
-        groupUtility[p] = average(rankingUtility[u][p])
-        dominationCount[p] = number of candidates q where q dominates p
-        paretoLevel[p] = dominationCount[p] + 1
-
-    x = smallest level in [1, effectiveK]
-        where count(paretoLevel[p] <= x) >= effectiveK
-    pool = candidates where paretoLevel[p] <= x
-
-    initialize inclusionCount[p] = 0
-    rng = deterministicRandom(seed)
-
-    repeat sampleCount times:
-        w = sampleDirichletOnes(rng, memberCount)
-        for each p in pool:
-            aggregateRank[p] = sum(w[u] * r_u(p))
-        sampleTopK = first effectiveK by:
-            aggregateRank ascending,
-            canonicalCandidateKey ascending
-        increment inclusionCount for each p in sampleTopK
-
-    for each p in pool:
-        inclusionProbability[p] = inclusionCount[p] / sampleCount
-
-    sort pool by:
-        inclusionProbability descending,
-        candidateLeastMiseryUtility descending,
-        groupUtility descending,
-        maxEtaSeconds ascending,
-        canonicalCandidateKey ascending
-
-    remaining = candidates not in pool
-    set inclusionProbability[p] = null for each p in remaining
-    sort remaining by:
-        paretoLevel ascending,
-        candidateLeastMiseryUtility descending,
-        groupUtility descending,
-        maxEtaSeconds ascending,
-        canonicalCandidateKey ascending
-    append remaining
-    return full ranking
-```
-
-`effectiveK` bảo đảm ranker vẫn chạy khi Route Matrix chỉ còn ít hơn `requestedK` candidate. Theo định nghĩa N-level Pareto set trong [1, Mục 3, PDF tr. 3–4], level `effectiveK` luôn đủ chứa top-`effectiveK` của một Pareto aggregation strategy; do đó `x` tồn tại khi candidate list không rỗng.
-
-### 8.3. Vì sao thêm tie-breaker
-
-**[Tự đề xuất]** Monte Carlo probability có thể bằng nhau, đặc biệt khi candidate ít hoặc sample count thấp. MeetUp thêm các tie-breaker deterministic:
-
-1. Candidate least-misery utility cao hơn.
-2. Group utility cao hơn.
-3. Max ETA thấp hơn.
-4. Canonical candidate key để replay cho ra cùng thứ tự.
-
-Các tie-breaker này không nằm trong XPO gốc. Vì vậy tên module phải là `fair-pareto-v1`, không gọi là triển khai XPO nguyên bản.
-
-### 8.4. Diversity re-ranking
-
-**[Tự đề xuất]** Chưa bật trong phiên bản đầu. Nếu top-K có quá nhiều địa điểm gần như trùng nhau, có thể thêm re-ranker sau group ranker. Re-ranker không được đưa candidate bị hard-filter trở lại và không được hạ candidate có fairness vượt trội chỉ để tăng diversity. Công thức cụ thể còn mở.
-
-## 9. Vote và feedback
-
-### 9.1. Ranh giới nghiệp vụ
-
-**[Điều chỉnh]** Survey xem consensus negotiation là giai đoạn sau khi recommendation được tạo và trình bày [2, Mục 3.1, PDF tr. 7]. Trong MeetUp, vote là cơ chế consensus của sản phẩm nhưng không phải một phần của scoring trong cùng run.
-
-```text
-context hiện tại
-  -> recommendation run
-  -> top-K được hiển thị
-  -> impression
-  -> vote / đổi vote
-  -> organizer chốt
-  -> navigation / favorite / meetup completed
-  -> feedback cho evaluation và model tương lai
-```
-
-### 9.2. Event cần ghi
-
-**[Tự đề xuất]**
-
-| Event | Ý nghĩa | Trường tối thiểu |
+| Câu hỏi | `searchRadiusM` của meetup | `filters.radiusMeters` của run |
 |---|---|---|
-| `RecommendationShown` | Top-K thật sự xuất hiện trên thiết bị. | `eventId`, `runId`, `participantId`, `items[{canonicalCandidateKey, rank}]`, `shownAt`. |
-| `PlaceVoted` | Thành viên vote một candidate. Phiên bản đầu coi vote là chọn candidate, không có thang điểm. | `eventId`, `runId`, `participantId`, `canonicalCandidateKey`, `votedAt`. |
-| `VoteChanged` | Thành viên đổi từ candidate cũ sang mới. | `eventId`, `runId`, `participantId`, `fromCanonicalCandidateKey`, `toCanonicalCandidateKey`, `changedAt`. |
-| `MeetupPlaceSelected` | Người có quyền chốt địa điểm. | `eventId`, `runId`, `canonicalCandidateKey`, `selectedBy`, `selectedAt`. |
-| `NavigationOpened` | Thành viên mở dẫn đường. | `eventId`, `runId`, `participantId`, `canonicalCandidateKey`, `openedAt`. |
-| `FavoriteAdded` | Thành viên lưu candidate. | `eventId`, `runId`, `participantId`, `canonicalCandidateKey`, `createdAt`. |
-| `MeetupCompleted` | Meetup kết thúc theo trạng thái nghiệp vụ. | `eventId`, `runId`, `meetupId`, `completedAt`. |
+| Ai nhận giá trị? | [CreateMeetupRequest](../src/bounded-contexts/meetups/application/dto/meetup-request.dto.ts) và [aggregate](../src/bounded-contexts/meetups/domain/aggregates/meetup.aggregate.ts) | [CreateRecommendationRunRequest](../src/bounded-contexts/recommendations/application/dto/recommendation-run.dto.ts) |
+| Khi nào cần? | Tạo meetup `RECOMMENDATION` cần số nguyên 100–50.000 và `placeType`. `DIRECT` không nhận bộ lọc này | Mỗi lần tạo run, kể cả refresh, cần số nguyên 1–10.000 bên trong `filters` |
+| Ai dùng để tìm? | [FindPlaceCandidatesUseCase](../src/bounded-contexts/recommendations/application/use-cases/find-place-candidates.use-case.ts) khi gọi `POST M/recommendations/candidates` | [CreateRecommendationRunUseCase](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts) khi gọi `POST M/recommendation-runs` |
+| Áp dụng thế nào? | Trung bình tọa độ, truy vấn theo `placeType`. Google nhận `locationBias.circle.radius`. Đường tìm nhanh không lọc lại bằng Haversine | Tâm theo policy, tìm theo kế hoạch nhóm hoặc categories chỉ định. Lọc lại khoảng cách theo bán kính đang xét |
+| Giá trị nào thay đổi? | Lưu cùng meetup | Là bán kính khởi đầu của lượt. Mở rộng trong run không cập nhật meetup |
 
-`eventId` là idempotency key của event. Database có unique constraint theo `eventId`; retry cùng payload không ghi trùng, còn cùng `eventId` khác payload bị từ chối. Mọi event gắn candidate phải kiểm tra candidate thuộc run; impression/vote phải kiểm tra candidate nằm trong danh sách đã trả cho participant đó.
+[Reader](../src/bounded-contexts/meetups/application/public/meetup-candidate-search-reader.ts) vẫn kiểm tra meetup có thiết lập tìm kiếm khi dựng context. Field nội bộ `context.searchRadiusMeters` của tìm nhanh lấy từ meetup, trong khi `request.searchRadiusMeters` của engine do [validator](../src/bounded-contexts/recommendations/application/services/recommendation-request-validator.ts) lấy từ `input.filters.radiusMeters`. Việc trùng tên nội bộ dễ gây nhầm. Không có phép lấy min, max, kiểm tra bằng nhau hay tự điền khi thiếu. `radiusMeter` số ít là sai tên.
 
-### 9.3. Nguyên tắc tạo label
+**Ví dụ.** Host lưu meetup 5.000 m rồi yêu cầu run 2.000 m. Tìm nhanh dùng bias 5.000 m. Với `average-adaptive`, run xét 2.000, 3.000, tối đa 4.000 m. Nếu đã có một nơi đủ tuyến ở 2.000 m thì dừng ở đó. Ngược lại, meetup 1.000 m vẫn có thể chạy ở 2.000 m. Bán kính meetup không tạo trần cứng. Khi cả hai cùng 2.000 m, hai API vẫn có thể khác kết quả vì tâm, category và điều kiện hậu kiểm khác nhau.
 
-**[Tự đề xuất]** Không cộng các event thành “điểm chân lý” ngay trong production. `OfflineDatasetBuilder` tạo label theo version để có thể thử nhiều định nghĩa.
+**Cách tích hợp đề xuất.** Nếu UI chỉ có một ô bán kính, dùng `searchRadiusM` làm giá trị khởi tạo khi nằm trong miền run. Nếu muốn một miền dùng chung, dùng 100–10.000 m. Với meetup cũ 15.000 m, hiển thị giới hạn để host chọn lại trước khi gửi, tránh âm thầm cắt xuống 10.000. Với tìm thích nghi, ghi rõ “bán kính ban đầu” và hiển thị `searchRadius.effectiveSearchRadiusMeters` khi có. Muốn cam kết không vượt mức người dùng nhập thì cần policy cố định hoặc thay đổi hợp đồng. Client không chọn policy tìm kiếm bằng DTO run. Đổi bán kính để tìm lại cần request ID mới vì bán kính thuộc payload hash và seed.
 
-Label khởi tạo cho offline experiment lấy **mức cao nhất** trong các event hợp lệ của candidate trong cùng run:
+<a id="s7"></a>
 
-```text
-selected final place = 3
-received at least one vote = 2
-favorite or navigation without vote = 1
-shown but no positive action = 0
-not shown = unknown, không coi là negative
-```
+## 7. Pipeline trực tuyến
 
-`favorite` hoặc `navigation` chỉ tạo label `1` khi candidate chưa có vote hoặc selection; vote tạo `2`; final selection luôn ghi đè thành `3`. Event của nhiều participant được hợp nhất bằng maximum, đồng thời giữ các count riêng làm feature phân tích, không làm feature của chính run đó.
-
-Lý do không coi “not shown” là negative: người dùng chưa có cơ hội nhìn thấy candidate đó. Đây là biện pháp giảm exposure bias do team tự đề xuất, không loại bỏ hoàn toàn exposure bias.
-
-## 10. Offline evaluation và learning-to-rank
-
-### 10.1. Kiến trúc hai giai đoạn
-
-**[Tự đề xuất]** Hệ thống phát triển theo hai giai đoạn:
+### 7.1. Đường thành công và dừng sớm
 
 ```mermaid
 flowchart TD
-    A[Rule-based feature + fair-pareto-v1] --> B[Production recommendations]
-    B --> C[Impression and feedback logs]
-    C --> D[Offline dataset]
-    D --> E[Replay rule-based strategies]
-    D --> F[Train learning-to-rank model]
-    F --> G[Shadow evaluation]
-    G --> H{Đạt quality và guardrail?}
-    H -- Không --> F
-    H -- Có --> I[A/B test]
-    I --> J{Đạt online criteria?}
-    J -- Không --> A
-    J -- Có --> K[LTR group relevance score<br/>+ versioned fairness re-ranking]
+  A[DTO và quyền] --> B{Đã có request?}
+  B -->|Có| C[Kiểm chủ thể và payload]
+  B -->|Chưa| D[Chụp context và giữ lượt]
+  D --> E[Places và bộ lọc]
+  E --> F[Routes cho nơi còn lại]
+  F --> G{Có nơi đủ tuyến?}
+  G -->|Có| H[Feature và điểm gốc]
+  G -->|Không| I{Còn bán kính hợp lệ?}
+  I -->|Có| E
+  I -->|Không| J[Đánh dấu lỗi]
+  H --> K[Điều chỉnh giờ đóng và năm khoản trừ rồi xếp hạng]
+  K --> L[Đo đối chứng và dự báo cho kết quả đã chọn]
+  L --> M[Ghi snapshot và hoàn tất]
+  M --> N[Chiếu theo viewer]
+  C --> N
 ```
 
-### 10.2. Training unit
+[Sơ đồ trên tóm lược use case](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts). Điều kiện lặp chỉ áp dụng cho tìm thích nghi. Lỗi provider hoặc sai cấu hình có thể kết thúc ngay. Lỗi validation trước khi giữ lượt không nhất thiết tạo hàng `FAILED`.
 
-**[Tự đề xuất]** Một `recommendationRunId` là một query group trong LTR. Các candidate của cùng run cạnh tranh với nhau. Không trộn candidate của hai meetup thành cùng một ranking query.
+### 7.2. Biên giao dịch
 
-Feature ban đầu:
+```mermaid
+sequenceDiagram
+  participant C as Controller
+  participant U as CreateRun
+  participant M as Meetup rounds
+  participant D as RunStore
+  participant P as Places
+  participant W as Weather
+  participant R as Routes
+  C->>U: actor, meetup, DTO
+  U->>M: Đọc vòng và membership dưới khóa
+  U->>U: Phục hồi lượt quá hạn và chuẩn bị vị trí
+  U->>M: Khóa lại và so phiên bản
+  U->>D: Tra request, đặt RUNNING nếu mới
+  loop Từng bán kính, chỉ cho lượt mới
+    U->>P: Trang truy vấn còn ngân sách
+    opt FILTER_OUTDOOR
+      U->>W: Dự báo nơi ngoài trời
+    end
+    U->>R: Batch theo phương tiện
+  end
+  U->>U: Tính điểm, rank và đo đối chứng
+  opt WARN_ONLY
+    U->>W: Dự báo phần ngoài trời trong Top-K
+  end
+  U->>M: Kiểm tra quyền hoàn thành
+  U->>D: Ghi các hàng và trạng thái cuối
+  U-->>C: Snapshot theo viewer và phiếu hiện tại
+```
 
-- Số thành viên hợp lệ.
-- Giờ và ngày trong tuần.
-- Category match theo từng member và thống kê nhóm.
-- ETA min/mean/max/range/stddev.
-- Travel utility min/mean.
-- Preference utility min/mean.
-- Place quality utility.
-- Pareto level và domination count.
-- Candidate rank từ `min-sum`, `min-max`, `fair-pareto-v1`.
-- Cờ missing data và provider status.
-
-Không dùng các feature xuất hiện sau recommendation, như vote count hoặc final selection, làm input cho model của cùng run.
-
-### 10.3. Vai trò của LTR
-
-**[Tự đề xuất]** LTR không thay `MemberUtilityScorer`. Model học một **group-level candidate relevance score** từ group/candidate features, sau đó một fairness re-ranker có version tạo thứ tự cuối:
+Các cuộc gọi mạng tìm kiếm diễn ra ngoài đoạn khóa đặt chỗ. Thao tác đọc lại dưới khóa phát hiện thay đổi thành viên trong lúc chuẩn bị vị trí. Khi tranh chấp khóa request, chỉ lượt sở hữu bản ghi mới được tính tiếp. Không giữ transaction SQL xuyên suốt thời gian chờ Google.
 
 ```text
-candidate generation
-  -> hard constraints
-  -> route/features
-  -> member utility (giữ để đo fairness và giải thích)
-  -> LTR relevance score
-  -> versioned fairness re-ranking
-  -> explanation
+validate → observe round → prepare locations → reserve or reuse
+if reused: verify owner and hash, present stored run
+try:
+  for radius in policy:
+    recheck accumulated places when expanding
+    if needed and pages remain: fetch, merge, filter and route
+    if any complete route column: break
+  require routable candidate
+  score(buildFeatures()) → applyClosingPenalty → rank
+  measure budget, optional travel and suitability on separate rankings
+  enrich displayed weather if requested
+  assemble audit rows, explanations and features → complete
+catch:
+  fail the owned run and report cause
+finally:
+  close stage timer and record pipeline when accounting exists
+present with freshness and vote summary
 ```
 
-Model học “khả năng được nhóm chọn” từ dữ liệu cũ. Fairness layer tiếp tục giữ guardrail để model không chỉ tối ưu lựa chọn phổ biến. `ModelRegistry` chỉ nối vào `LTRGroupScorer`; nó không ghi đè `T`, `P`, `Q` hoặc `U`.
+| Bước | Đầu ra quyết định bước sau |
+|---|---|
+| Đặt chỗ | ID, phiên bản, context và kế hoạch tìm bất biến cho lần tính |
+| Lọc | Danh sách còn lại cùng các lý do loại |
+| Định tuyến | Cột đầy đủ, k hiệu dụng và cảnh báo |
+| Xếp hạng | Utility sau giờ đóng được dùng làm mốc đối chứng. Kết quả chính xét thêm năm khoản trừ. |
+| Hoàn tất | Candidate, place, feature, warning và metadata dùng cho GET và replay |
 
-Phiên bản tài liệu này chưa chốt công thức kết hợp LTR score với fairness. Vì vậy model chỉ được chạy `shadow` cho đến khi có một `ltrRankingStrategyVersion` định nghĩa đầy đủ input, normalization, fairness constraint, tie-breaker và fallback. Không được promote model chỉ bằng cách nối raw LTR score vào `fair-pareto-v1`.
+<a id="filter-flow"></a>
 
-Khi một LTR strategy đã được promote nhưng model artifact không load được, feature schema không khớp hoặc score không hữu hạn, orchestrator chạy `fair-pareto-v1` trên cùng feature snapshot, ghi warning `LTR_FALLBACK_TO_BASELINE` và lưu cả `requestedModelVersion` lẫn strategy thực tế đã dùng.
+### 7.3. Bộ lọc được xây dựng và áp dụng thế nào?
 
-### 10.4. Điều kiện trước khi huấn luyện
+Một bộ lọc nhận tập ứng viên, đọc bằng chứng và quyết định giữ hay loại từng nơi. Ví dụ điều kiện khoảng cách giữ một nơi nếu khoảng cách đến tâm **nhỏ hơn hoặc bằng** bán kính đang xét. Engine giữ riêng dữ liệu đã qua lọc và lý do loại để giải thích kết quả. Giữa các bước có bốn cơ chế khác nhau.
 
-**[Tự đề xuất]** Chưa đặt số lượng run tối thiểu cứng vì chưa có bằng chứng từ nguồn. Chỉ bắt đầu khi:
-
-- Event coverage đủ để ghép impression với selection đáng tin cậy.
-- Có nhiều hơn một category, nhóm và vùng địa lý trong dữ liệu.
-- Có train/validation/test split theo thời gian.
-- Baseline replay ổn định.
-- Team kiểm tra không có location chính xác hoặc dữ liệu nhạy cảm không cần thiết trong training export.
-
-### 10.5. Model lifecycle
-
-**[Tự đề xuất]**
-
-```text
-candidate -> shadow -> A/B test -> production -> retired
-```
-
-Mỗi model version lưu:
-
-- Khoảng thời gian dataset.
-- Feature schema version.
-- Label definition version.
-- Hyperparameters.
-- Offline metrics theo group size/category.
-- Commit SHA và artifact checksum.
-- Người phê duyệt và thời điểm đổi trạng thái.
-
-## 11. Lưu trữ, API và versioning
-
-### 11.1. Bảng dữ liệu đề xuất
-
-**[Tự đề xuất]** Tận dụng các bảng hiện có và bổ sung trường/bảng sau khi migration được review:
-
-| Bảng | Mục đích | Trường quan trọng |
+| Cơ chế | Câu hỏi cần trả lời | Ví dụ tự dựng |
 |---|---|---|
-| `recommendation_runs` | Metadata một run. | `request_id`, `payload_hash`, `requested_at`, `scheduled_at_snapshot`, opening/weather policy, requested/effective routing preference, `ranking_strategy`, versions, `random_seed`, `requested_k`, `effective_k`, `status`, latency fields. |
-| `recommendation_candidates` | Toàn bộ candidate đã xét, kể cả không vào top-K. | `run_id`, `canonical_candidate_key`, `provider`, `provider_place_id`, `filter_status`, `filter_reason`, `final_rank`. |
-| `recommendation_member_features` | Feature/utility cho từng member–candidate. | ETA, static duration, distance, travel mode, `T`, `P`, `Q`, `U`, route status. |
-| `recommendation_places` | Kết quả tổng hợp và explanation. | scheduled opening status/evidence, `next_closing_at`, closing risk/penalty/policy version, weather status/evidence, group utility, fairness, Pareto level, inclusion probability. |
-| `recommendation_impressions` | Candidate nào thực sự được hiển thị. | `event_id`, participant, canonical candidate key, rank, timestamp. |
-| `recommendation_feedback_events` | Event sau hiển thị. | `event_id`, event type, actor, canonical candidate key, timestamp, metadata đã lọc. |
-| `recommendation_algorithm_configs` | Cấu hình bất biến theo version. | weights, thresholds, sample count, checksum. |
-| `recommendation_model_versions` | Registry metadata cho LTR. | state, artifact URI, feature schema, metrics. |
+| Kiểm tra đầu vào | Có đủ dữ liệu và quyền để chạy không? | Ba người nhận lời nhưng chỉ một vị trí hợp lệ thì dừng trước Places |
+| Lọc ứng viên | Nơi này có được chuyển sang bước kế tiếp không? | Quán đóng 18 giờ, hẹn 19 giờ, đã xác nhận đóng theo lịch thì loại khi bật kiểm giờ hẹn |
+| Điều chỉnh điểm | Trong số nơi hợp lệ, nơi nào đáng ưu tiên hơn? | Quán còn mở 45 phút bị trừ 0,075 ở cấu hình development. Quán vẫn được tính tuyến |
+| Cảnh báo hoặc đo thử | Thông tin này giúp người dùng hay người đánh giá quyết định gì? | Dự báo mưa sau Top-K để người dùng cân nhắc. Vượt giới hạn đi lại chỉ đổi kết quả thử nghiệm |
 
-Trong implementation BE-23, `recommendation_places` tham chiếu trực tiếp `recommendation_candidates` và chứa một row cho mỗi candidate đã được xếp full rank. `explanation` là JSONB có `summaryCode`, facts gắn `unit/source` và warnings. API chỉ project các row có `rank <= effective_k`; candidate bị filter hoặc thiếu route không có row `recommendation_places` và không thể lọt vào response.
-
-### 11.2. API đề xuất
-
-#### Tạo recommendation run
-
-```http
-POST /meetups/{meetupId}/recommendation-runs
-Idempotency-Key: <requestId>
+```mermaid
+flowchart TD
+  A[Host chốt giờ và gửi yêu cầu] --> B{Quyền, vòng, lịch và vị trí hợp lệ?}
+  B -->|Không| X[Dừng trước tìm kiếm]
+  B -->|Có và là lượt mới| C[Tính tâm, lập nhóm truy vấn và mức bán kính]
+  C --> D[Lấy trang Places theo ngân sách]
+  D --> E[Chuẩn hóa, gộp khóa và phân loại]
+  E --> F[Trạng thái, khoảng cách, nhóm]
+  F --> G[Kiểm giờ hẹn nếu yêu cầu]
+  G --> H[Giới hạn ứng viên và tính phạt đóng cửa]
+  H --> I{FILTER_OUTDOOR?}
+  I -->|Có| J[Lọc ngoài trời, phục hồi nếu loại hết]
+  I -->|Không| K[Ghép tuyến theo người và địa điểm]
+  J --> K
+  K --> L{Có ít nhất một cột đủ tuyến?}
+  L -->|Không| M{Đang xét lại dữ liệu cũ và còn trang?}
+  M -->|Có| D
+  M -->|Không| N{Còn mức bán kính?}
+  N -->|Có| O[Tăng mức và xét lại dữ liệu tích lũy]
+  O --> E
+  N -->|Không| Y[Thất bại theo nguyên nhân]
+  L -->|Có| P[Tính điểm, áp dụng phạt và xếp hạng]
+  P --> Q[Đo đối chứng, dự báo nếu WARN_ONLY]
+  Q --> R[Ghi snapshot và trả Top-K theo người xem]
 ```
+
+Sơ đồ đi theo lượt mới. Request trùng đã xác thực sẽ đọc lại run. Nhánh không có ứng viên bỏ qua lời gọi Routes. Lỗi mạng hoặc vượt ngân sách có thể kết thúc lượt ngay. Bảng sau cho biết dữ liệu nào được dùng và vì sao thứ tự lọc quan trọng.
+
+| Bước | Cách xử lý | Vai trò và dữ liệu chuyển tiếp |
+|---|---|---|
+| 1. Chốt ngữ cảnh | Kiểm tra DTO, quyền, hạn thu thập, vòng, lịch và thành viên. Đối chiếu lại dưới khóa trước khi đặt chỗ | Tránh gọi provider cho lệnh không hợp lệ hoặc tính trùng. Cố định người có tuyến và thời điểm hẹn |
+| 2. Lập kế hoạch | Tính tâm, tạo danh sách bán kính và job theo taxonomy. Nhóm do host chỉ định và nhóm do sở thích tạo ra là hai chế độ khác nhau | Giới hạn phạm vi lấy dữ liệu. Không có yêu cầu mỗi người phải thích địa điểm |
+| 3. Lọc tại nguồn | Places nhận type, query và bias. `OPEN_AT_REQUEST_TIME` gửi `openNow=true`. `OPEN_AT_SCHEDULED_TIME` yêu cầu trường giờ để backend tự tính | Nơi provider không trả về không có bản ghi lý do loại trong run |
+| 4. Chuẩn hóa | Adapter bỏ bản ghi sai kiểu ID, tên, tọa độ. Gộp theo provider và ID, hợp nhất type, nguồn và trang. Xét primary type trước khi suy ra một gốc | Một địa điểm có nhiều nguồn chỉ tạo một cột. Hai nơi trùng tên nhưng khác ID vẫn riêng |
+| 5. Lọc cục bộ | [filterCandidatesWithAudit](../src/bounded-contexts/recommendations/application/services/candidate-filter.ts) xét đóng vĩnh viễn, ngoài bán kính, rồi không khớp nhóm, theo đúng thứ tự | Ghi lý do đầu tiên đúng. Nơi vừa đóng vĩnh viễn vừa quá xa chỉ ghi `CLOSED_PERMANENTLY` |
+| 6. Xét lịch | Chỉ ở chế độ giờ hẹn mới quy đổi sang giờ địa phương, khớp khoảng mở và loại `CLOSED`. `UNKNOWN` đi tiếp kèm cảnh báo | Không loại vì thiếu bằng chứng. Đúng giờ đóng nằm ngoài khoảng mở |
+| 7. Giới hạn và đánh dấu sắp đóng | Nhánh cố định đã giới hạn ở generator. Nhánh thích nghi lấy tối đa 30 ứng viên sau bước lịch theo thứ tự khóa chuẩn. Evaluator tính phạt nếu biết giờ đóng | Tính bằng chứng ở đây nhưng chỉ trừ **sau** khi tính điểm cá nhân. Bị cắt do giới hạn không đồng nghĩa bị loại vì thời tiết |
+| 8. Thời tiết | `FILTER_OUTDOOR` kiểm tra nơi ngoài trời ở giờ hẹn. Có thể khôi phục toàn bộ tập ngay trước bước này nếu lọc sạch | Giảm số cột cần gọi Routes. Không phục hồi nơi đã bị loại vì giờ đóng, khoảng cách hay category |
+| 9. Khả năng di chuyển | Tách mode, chia batch, ghép từng cặp. Chỉ giữ cột đủ tuyến cho tất cả người có vị trí hợp lệ | Không thay tuyến thiếu bằng ETA bằng 0. Đặt k hiệu dụng theo số cột đầy đủ |
+| 10. Quyết định mở rộng | Nếu chưa có cột đủ tuyến, tăng mức khi policy cho phép. Lọc lại dữ liệu tích lũy trước, chỉ tìm trang mới khi còn cần và còn trang | Một nơi quá xa ban đầu có thể đi tiếp ở mức mới. Cache tuyến dùng lại khi khóa và tọa độ đích không đổi. Không tăng bán kính chỉ để lấp đủ K |
+| 11. Chấm và xếp | Ghép tuyến với sở thích, tính điểm gốc, trừ điểm sắp đóng cửa, xét năm khoản trừ, xếp hạng và kiểm tra kết quả với mốc ban đầu | Ba đối chứng chạy sau đó không thay thứ tự chính. `WARN_ONLY` chỉ lấy dự báo cho phần ngoài trời đã vào Top-K |
+| 12. Ghi và trả | Lưu kết quả, feature, lý do và evidence liên quan, phát sự kiện sẵn sàng rồi chiếu theo viewer | UI đọc thứ hạng và cảnh báo. Impression chỉ phát sinh khi thực sự hiển thị. Vote và chốt còn kiểm tra freshness |
+
+**Đọc dấu vết đúng phạm vi.** Tập đầu vào cho mỗi bước là phần được giữ từ bước trước. Không cộng số lần loại của nhiều bán kính để suy ra số địa điểm khác nhau. Một nơi xuất hiện lại ở mức sau có thể đổi trạng thái. Snapshot kết thúc không phải nhật ký mọi trang đã gọi. Để đối chiếu từng mức, dùng trace, bộ đếm và bằng chứng query nếu có.
+
+<a id="s8"></a>
+
+## 8. Tìm ứng viên
+
+### 8.1. Tâm và bán kính
+
+[Hàm medoid](../src/bounded-contexts/recommendations/application/services/recommendation-context.builder.ts) chọn một vị trí thật bằng cách tối thiểu hóa tổng Haversine. Với vĩ độ $\phi$ và kinh độ $\lambda$ tính bằng radian,
+
+$$
+a=\sin^2(\Delta\phi/2)+\cos\phi_1\cos\phi_2\sin^2(\Delta\lambda/2),
+\quad d=2(6371000)\operatorname{atan2}(\sqrt a,\sqrt{1-a}),
+\quad c=\arg\min_{i\in I}\sum_{h\in I}d(i,h).
+$$
+
+Kẹp $a$ vào $[0,1]$, hòa thì lấy participant ID nhỏ theo `localeCompare`. Cách này ít bị kéo xa bởi một điểm lẻ, nhưng có thể lệch về một cụm. [Tâm trung bình](../src/bounded-contexts/recommendations/domain/group-search-center.ts) sắp theo kinh độ rồi vĩ độ, lấy kinh độ đầu làm mốc $b$. Với $w$ đưa góc về $[-180,180)$,
+
+$$
+\bar\phi=\frac1n\sum_i\phi_i,\qquad
+\bar\lambda=w\left(\frac1n\sum_i(b+w(\lambda_i-b))\right).
+$$
+
+Ở công thức trung bình, cả hai góc đều tính bằng độ. Xử lý quấn kinh độ giúp hai điểm gần đường đổi ngày không bị kéo về kinh tuyến gốc. Tâm có thể rơi vào nơi không đi được. ETA chỉ có ở bước tuyến. Để đo độ phân tán, context dùng khoảng cách xa nhất từ người đến tâm, chia thành ≤ 1 km, trên 1 đến 5 km và trên 5 km.
+
+| `RECOMMENDATION_SEARCH_POLICY` | Tâm | Vòng tìm |
+|---|---|---|
+| `medoid-fixed` mặc định | Medoid | Một bán kính |
+| `average-fixed` | Trung bình | Một bán kính |
+| `average-adaptive` | Trung bình | Tăng 1.000 m mỗi lần, tối đa hai lần, trần 10.000 m |
+
+Hai chế độ average đòi bật kiểm soát ngân sách provider trong [validation môi trường](../src/infrastructure/config/environment.validation.ts). Với 9.500 m chỉ còn một mức khác là 10.000 m. Khi đã có **một** nơi đủ tuyến, vòng dừng dù còn thiếu K.
+
+### 8.2. Từ sở thích tới truy vấn
+
+[planGroupCategories](../src/bounded-contexts/recommendations/application/services/group-category-plan.ts) ưu tiên snapshot sở thích của vòng. Danh sách ID của bộ sở thích hiệu lực phải khớp danh sách accepted, nếu không context bị coi là stale. Một người có thể góp sở thích cho truy vấn nhưng không góp ETA khi thiếu vị trí. Mỗi người chỉ được tính một lần trên mỗi nhóm. Chỉ `high` và `normal` tạo hỗ trợ. Xếp theo số người giảm dần, tiếp đến số người high, rồi thứ tự catalog. Khi không có hỗ trợ dùng `food` và `coffee`. Chọn tối đa ba nhóm. Chế độ chỉ định ánh xạ `restaurant → food`, `cafe → coffee`, `movie_theater → movie`, `park → park`, `bar → bar`.
+
+Tạo job gốc trước. Tag con thuộc nhóm đã chọn được xếp theo hỗ trợ rồi mã tag. Lấy type đầu, thêm biến thể cho chế độ nhóm, bỏ type trùng và cắt theo ngân sách trang. `textQuery` đổi dấu gạch dưới thành khoảng trắng. Ví dụ `food_hot_pot` có thể thêm `hot_pot_restaurant` sau `restaurant`. [Catalog](../src/bounded-contexts/recommendations/application/services/google-diverse-taxonomy.ts) và [classifyPlace](../src/bounded-contexts/recommendations/application/services/group-taxonomy.ts) dùng bằng chứng type của kết quả, ưu tiên primary. Phải xác định được đúng một gốc. Khi có nhiều gốc mâu thuẫn ở mức ưu tiên được chọn, không có gốc hợp lệ. Không tự gán sở thích theo từ khóa đã tìm.
+
+### 8.3. Hợp nhất và giới hạn
+
+```mermaid
+flowchart TD
+  A[Tag của vòng hoặc category chỉ định] --> B[Gốc và nhánh]
+  B --> C[Trang đầu theo job]
+  C --> D[Khóa provider và place ID]
+  D --> E{Cần thêm trang và còn token?}
+  E -->|Có ngân sách| C
+  E -->|Dừng| F[Chọn xen kẽ và gộp bằng chứng]
+  F --> G[Kiểm tra lại bán kính và loại]
+  G --> H[Giờ mở cửa, thời tiết, tuyến]
+  H --> I{Chưa có nơi đủ tuyến và được mở rộng?}
+  I -->|Có| J[Tăng bán kính, thử lại dữ liệu cũ]
+  J --> G
+  J -->|Cần thêm và còn trang| C
+  I -->|Không| K[Trả kết quả hoặc lỗi]
+```
+
+[Google Places](../src/bounded-contexts/recommendations/infrastructure/adapters/google-places.adapter.ts) dùng Text Search, `strictTypeFiltering`, `pageSize=20` và `locationBias`. Bias không bảo đảm nằm trong đường tròn, vì vậy máy chủ đo lại. [Generator](../src/bounded-contexts/recommendations/application/services/candidate-generator.ts) đi qua các job, ưu tiên trang đầu, hướng tới 20 khóa khác nhau, ở chế độ cố định giữ tối đa 30 theo cách xen kẽ các danh sách. Nhiều nguồn cùng khóa đóng góp trang, category và type. Mục tiêu 20 không bảo đảm 20 nơi đủ tuyến.
+
+Bốn trang logic được chia sẻ qua các mức bán kính. Nếu còn mức sau, lần thích nghi đầu ưu tiên truy vấn gốc. Ở mức tiếp theo có thể giữ lại một trang cho lần sau. Khi tăng bán kính, thử lại ứng viên tích lũy trước khi tốn thêm truy vấn. Nhánh này còn cắt danh sách sau kiểm giờ mở cửa, trước kiểm thời tiết. [Mã lọc và gộp](../src/bounded-contexts/recommendations/application/services/candidate-filter.ts) giữ dấu vết để phân biệt mất do giới hạn truy xuất và bị loại vì nghiệp vụ.
+
+<a id="s9"></a>
+
+## 9. Lọc và đánh giá ngữ cảnh
+
+| Bước | Điều kiện | Hành vi và bằng chứng |
+|---|---|---|
+| Trạng thái hoạt động | Đóng vĩnh viễn | Loại `CLOSED_PERMANENTLY`. Trạng thái tạm đóng hoặc chưa rõ không tự kích hoạt điều kiện này |
+| Không gian | Khoảng cách từ tâm vượt bán kính | `OUTSIDE_RADIUS`, có thể xét lại khi mở rộng |
+| Phân loại | Không có gốc khớp nhóm yêu cầu | `CATEGORY_MISMATCH` |
+| `ANY` | Không yêu cầu kiểm giờ | Không suy đoán đang mở |
+| `OPEN_AT_REQUEST_TIME` | Tìm nơi mở lúc yêu cầu | Truyền `openNow` cho Places. Không chứng minh mở lúc hẹn |
+| `OPEN_AT_SCHEDULED_TIME` | Xác nhận đóng lúc hẹn | `SCHEDULED_CLOSED`. Không đủ bằng chứng thì giữ và cảnh báo |
+| Sắp đóng | Có mốc đóng đủ tin cậy và bật policy | Trừ điểm theo `closingEvidence`, không loại |
+| `FILTER_OUTDOOR` | Ngoài trời và dự báo xấu | `WEATHER_UNSUITABLE`, nới nếu loại hết |
+| `WARN_ONLY` | Sau xếp hạng | Dự báo nơi ngoài trời được hiển thị, chỉ bổ sung cảnh báo |
+| Không có tuyến đầy đủ | Thiếu ít nhất một người | `NO_ROUTE` cho cột bị loại khi có kết quả khác |
+| Ánh sáng, chỗ đỗ, sức chứa, giá, giới hạn cá nhân | Có bằng chứng tương ứng | Phép đo đối chứng, xem [điểm cá nhân](#s11) |
+
+Trước khi gộp, bản ghi thiếu providerPlaceId hoặc có tọa độ không hữu hạn bị bỏ qua. Những dòng này không tạo hàng filtered có reason.
+
+### 9.1. Giờ địa phương
+
+[ScheduledOpeningEvaluator](../src/bounded-contexts/recommendations/application/services/scheduled-opening.evaluator.ts) đổi thời điểm tuyệt đối sang giờ nơi đến theo timezone hoặc offset khả dụng. Dùng lịch hiện hành trong khoảng bao phủ, dùng lịch tuần khi cần và đánh dấu `OPENING_FROM_REGULAR_HOURS`. Lịch hiện hành có mặt nhưng khoảng bao phủ không hợp lệ có thể cho `UNKNOWN`. Dữ liệu thiếu hoặc sai không được coi là đóng. Khoảng có giờ đóng dùng biên mở bao gồm và biên đóng loại trừ. Kiểm tra khoảng qua nửa đêm bằng cả ngày và giờ, ví dụ mở thứ sáu 22 giờ đến thứ bảy 2 giờ vẫn bao phủ 1 giờ sáng thứ bảy. [Policy](../src/bounded-contexts/recommendations/application/services/scheduled-opening-policy.ts) chỉ loại `CLOSED`. Không dịch giờ meetup theo ETA từng người.
+
+<a id="bước-6--weather-enrichment-và-policy"></a>
+
+### 9.2. Hai cách dùng dự báo
+
+[Open-Meteo adapter](../src/bounded-contexts/recommendations/infrastructure/adapters/open-meteo-weather.adapter.ts) làm tròn xuống đầu giờ UTC chứa lịch hẹn, đối chiếu dữ liệu tại cuối khoảng một giờ và kiểm tra chân trời 7 ngày. Khi giờ hẹn đã qua, cuối khoảng dự báo chạm hoặc vượt chân trời, thiếu hàng hoặc sai số liệu, không suy ra trời khô. Với xác suất mưa $q$ theo phần trăm và lượng mưa $x$ mm, [scoreWeatherForecast](../src/bounded-contexts/recommendations/application/services/weather-policy.ts) dùng
+
+$$
+S=(q/100)\min(x/2,1).
+$$
+
+`FILTER_OUTDOOR` loại khi $S\ge0.4$ **hoặc** $x\ge5$ nếu dự báo hợp lệ. Ví dụ 50% và 2 mm cho 0,5. Khi tất cả bị loại, khôi phục tập trước lọc và ghi `WEATHER_FILTER_RELAXED`, effective policy là `WARN_ONLY`. Thiếu provider có thể hạ xuống `OFF`. Các dự báo cùng tọa độ được dùng lại trong lượt.
+
+[WARN_ONLY](../src/bounded-contexts/recommendations/application/services/displayed-place-weather.ts) lấy theo lô sau Top-K với thời gian tối đa 1.500 ms hoặc phần deadline còn lại nếu ngắn hơn. `POSSIBLE_RAIN` dùng ngưỡng xác suất 60%, khác công thức lọc. Vì vậy cùng dự báo 50% và 2 mm sẽ kích hoạt điều kiện loại ở `FILTER_OUTDOOR` nhưng chưa đủ ngưỡng cảnh báo ở `WARN_ONLY`. Theo taxonomy, `park` là outdoor, `movie` và `mall` là indoor, các gốc khác có thể unknown.
+
+<a id="s10"></a>
+
+## 10. Ma trận tuyến và thời gian di chuyển
+
+| Mốc | Cách sử dụng |
+|---|---|
+| `requestedAt` | Đồng hồ khi dựng context, dùng để truy vết và chọn dữ liệu đánh giá |
+| `createdAt` | Thời điểm tạo bản ghi, mốc kiểm tra quá hạn |
+| Lúc gửi từng batch | [GoogleRoutesAdapter](../src/bounded-contexts/recommendations/infrastructure/adapters/google-routes.adapter.ts) gửi origin, destination, mode và routing preference, không truyền `departureTime` |
+| `scheduledAtSnapshot` | Giờ đã chốt để xét mở cửa, sắp đóng, dự báo và freshness |
+| `completedAt` | Kết thúc tính, khác thời điểm nhìn thấy kết quả `shownAt` |
+
+ETA là `duration` trả về cho yêu cầu Routes lúc gọi. `staticDurationSeconds` nếu có là quan sát bổ sung. Khi dùng traffic, các batch có thể được gửi ở các thời điểm khác nhau. Người dùng lên lịch nhiều ngày sau không nên đọc số giây này như dự báo khởi hành cho buổi hẹn.
+
+[RouteBatchPlanner](../src/bounded-contexts/recommendations/application/services/route-batch-planner.ts) sắp ID, tách `DRIVE` và `TWO_WHEELER`, thử kích thước khối $a\times b$ với $ab\le625$. Mỗi mode có $n_g$ người và $h$ đích. Số phần tử và số request logic cho một lượt đầy đủ là
+
+$$
+E=\sum_g n_g h=nh,\qquad B=\sum_g\left\lceil n_g/a_g\right\rceil\left\lceil h/b_g\right\rceil .
+$$
+
+Ưu tiên ít request, rồi nhiều phần tử mỗi khối, rồi nhiều origin. Ví dụ 20 người đi xe máy và 10 đi ô tô tới 30 đích cần hai khối 600 và 300 phần tử. Nếu 30 người cùng mode, khối 30 × 20 và 30 × 10 cũng đủ. Tính lại do retry hay fallback có thể vượt 900 phần tử gửi thực tế.
+
+[RouteMatrixService](../src/bounded-contexts/recommendations/application/services/route-matrix.service.ts) ghép theo cặp thay vì tin thứ tự HTTP. Trùng cặp hoặc số không hợp lệ là lỗi. Ở chế độ cố định, phần tử thiếu được đánh dấu `MISSING_ELEMENT`. Nhánh adaptive xem thiếu phản hồi hoặc lỗi khác `ROUTE_NOT_FOUND` và mã 5 là lỗi provider, tránh mở rộng do kết quả không xác định. Khi giảm từ `TRAFFIC_AWARE` sang `TRAFFIC_UNAWARE` sau lỗi, service tính lại, xóa trạng thái đã kiểm của tìm thích nghi và ghi `TRAFFIC_DATA_UNAVAILABLE`. Vượt ngân sách không cho phép thử vượt trần. Nếu $0<m<K$, trả $k=m$ với `RESULT_COUNT_BELOW_REQUESTED_K`.
+
+<a id="s11"></a>
+
+## 11. Đặc trưng và điểm cá nhân
+
+```mermaid
+flowchart LR
+  R[Tuyến đủ cặp] --> T[Điểm đi lại]
+  A[Tag đã phân loại] --> P[Khớp sở thích]
+  B[Rating và số đánh giá] --> Q[Điểm chất lượng]
+  T --> U[Tổng có trọng số]
+  P --> U
+  Q --> U
+  U --> V[Trừ phạt sắp đóng và kẹp]
+  V --> X[Xếp hạng chính]
+  X --> Y[Đối chứng riêng]
+```
+
+[FeatureBuilder.build](../src/bounded-contexts/recommendations/application/services/feature-builder.ts) nối theo ID người và khóa ứng viên. [MemberUtilityService.score](../src/bounded-contexts/recommendations/application/services/member-utility.service.ts) tính ba thành phần sau. Điểm càng cao thì mức phù hợp theo mô hình càng lớn. Các tham số lấy từ [recommendation-config](../src/bounded-contexts/recommendations/application/recommendation-config.ts).
+
+### 11.1. Di chuyển
+
+$$
+T_{ij}=\exp(-t_{ij}/\tau),\qquad \tau=1200\ \text{giây}.
+$$
+
+ETA bằng 0 cho 1. Sau 20 phút còn $e^{-1}\approx0.3679$, sau 40 phút còn 0,1353. Tăng $\tau$ làm điểm giảm chậm hơn. Khoảng cách tính bằng mét được kiểm tra và lưu, không cộng vào điểm lần nữa. Giá trị âm, NaN hoặc vô hạn của thời lượng hay khoảng cách khiến scorer từ chối đầu vào.
+
+### 11.2. Sở thích
+
+[matchGroupPreferences](../src/bounded-contexts/recommendations/application/services/group-taxonomy.ts) chọn nhiều nhất một tag cho mỗi gốc. Tag con khớp ưu tiên hơn gốc. Trong các tag con, ưu tiên `avoid` rồi `high` rồi `normal`, duyệt mã đã sắp. Như vậy thích đồ ăn nói chung nhưng tránh lẩu vẫn cho 0,1 ở nơi khớp tag lẩu.
+
+Gọi $M_{ij}$ là các tag khớp sau bước trên, $w_a>0$ mặc định 1 và $v_i(a)$ lần lượt bằng 1, 0,6, 0,1 cho high, normal, avoid.
+
+$$
+P_{ij}=\begin{cases}
+\frac{\sum_{a\in M_{ij}}w_a v_i(a)}{\sum_{a\in M_{ij}}w_a} & M_{ij}\ne\varnothing\\
+0.6 & M_{ij}=\varnothing .
+\end{cases}
+$$
+
+Scorer loại tag trùng, ghi `matchedTags` và cờ `PREFERENCE` nếu thiếu. Hai tag độc lập cùng trọng số high và normal ở đầu vào scorer cho 0,8. Taxonomy hiện chọn một gốc cho một nơi nên không mặc định mọi ứng viên đều có nhiều tag được tính. `avoid` hạ điểm, không cấm tuyệt đối.
+
+### 11.3. Chất lượng địa điểm
+
+Với rating $b_j$ trên thang 5 và số đánh giá nguyên không âm $c_j$,
+
+$$
+Q_j=\frac{b_j}{5}\min\left(1,\frac{\ln(1+c_j)}{\ln(1+999)}\right).
+$$
+
+Hệ số log giảm ảnh hưởng của rating có ít bằng chứng, bão hòa ở 999 lượt. Đây là quy tắc giảm điểm, không phải khoảng tin cậy thống kê. Rating 4 và 99 lượt cho $0.8\times2/3=0.5333$. Khi đủ đầu vào mà count bằng 0 thì $Q=0$. Nếu một trường là null thì $Q=0.6$ và gắn `PLACE_QUALITY`. Khi có đủ cả hai, rating ngoài miền hoặc count sai kiểu là lỗi.
+
+### 11.4. Điểm gốc và điểm dùng xếp hạng
+
+$$
+U_{ij}=0.6T_{ij}+0.3P_{ij}+0.1Q_j,\qquad
+V^{close}_{ij}=\operatorname{clip}_{[0,1]}(U_{ij}-C_j).
+$$
+
+Trọng số không âm, tổng sai lệch so với 1 tối đa $10^{-9}$. Utility thành phần và tổng phải hữu hạn trong $[0,1]$. Với $T=0.60653,P=1,Q=0.53333$ được $U\approx0.71725$. Nếu không phạt thì $V=U$. Điểm gốc vẫn được lưu để kiểm chứng.
+
+[ClosingSoonEvaluator.evaluate](../src/bounded-contexts/recommendations/application/services/closing-soon.evaluator.ts) chỉ tính khi bật, xác nhận `OPEN` và suy ra mốc đóng tiếp theo. Với $\Delta$ là số giây từ giờ hẹn đến lúc đóng, cửa sổ $W=5400$ và hệ số $\alpha=0.15$ ngoài production,
+
+$$
+C_j=\alpha\operatorname{clip}_{[0,1]}(1-\Delta/W).
+$$
+
+Còn 45 phút thì trừ 0,075. Còn từ 90 phút thì không trừ. Thiếu mốc hoặc policy tắt cho trạng thái unknown và phạt 0. Production dùng `closing-policy-off-v1`, bỏ qua công thức khi cửa sổ bằng 0. [applyClosingPenalty](../src/bounded-contexts/recommendations/application/services/closing-soon-adjuster.ts) kẹp riêng từng ô. Nếu $U=0.04,C=0.075$ thì $V=0$, không âm.
+
+### 11.5. Năm khoản trừ trong xếp hạng chính
+
+Sau khi lọc ứng viên, tính ETA và điều chỉnh vì sắp đóng cửa, engine dùng năm khoản trừ dưới đây để đánh giá các ứng viên còn lại. Mỗi khoản bằng 0 nếu thiếu bằng chứng cần thiết.
+
+$$
+V^{final}_{ij}=\max(0,V^{close}_{ij}-P_T(i,j)-P_G(j)-P_B(i,j)-P_D(j)-P_P(i,j)).
+$$
+
+| Yếu tố | Dữ liệu và điều kiện | Công thức và ví dụ |
+|---|---|---|
+| Travel Limit | So ETA với giới hạn di chuyển dương của từng thành viên. ETA bằng giới hạn cho 0. | $P_T=0.075\operatorname{clip}_{[0,1]}((ETA-L)/L)$. Giới hạn 30 phút và ETA 45 phút cho 0,0375. |
+| Group Fit | Xét food, coffee, dessert, bar, entertainment và live_music có `goodForGroups=false`. Đếm cả người đã chấp nhận tham gia nhưng chưa chia sẻ vị trí. Dữ liệu này cho biết mức phù hợp nói chung và không xác nhận số ghế. | $P_G=0.025\operatorname{clip}_{[0,1]}((n-1)/9)$. Nhóm 2 người trừ khoảng 0,00278. Nhóm 6 người trừ 0,01389. Từ 10 người trừ 0,025. |
+| Budget | So ngân sách VND của từng người với giá tối thiểu mỗi người đã xác minh. Tại thời điểm xếp hạng, bản ghi giá phải đã được quan sát và chưa hết hạn. | $P_B=0.025$ nếu giá tối thiểu lớn hơn ngân sách. Giá 180.000 VND/người so với ngân sách 150.000 VND cho 0,025. |
+| Daylight | Dùng giờ hẹn, tọa độ và cơ chế timezone hiện có để xác định trời đã tối. Chỉ xét địa điểm được phân loại `OUTDOOR`. | $P_D=0.01$ khi `AFTER_DARK`. Ví dụ công viên có giờ hẹn sau hoàng hôn. Weather Policy tiếp tục xử lý thời tiết riêng. |
+| Parking | Xét riêng người đi `DRIVE` và category movie, mall, culture. Cả bảy trường parking phải là `false` rõ ràng. | $P_P=0.01$ khi đủ bằng chứng. Một trường `false` và sáu trường thiếu cho 0. Người đi xe máy được 0. |
+
+Giá từ Google Text Search hiện thiếu đơn vị mỗi người, nên Budget cho 0 với dữ liệu adapter hiện cung cấp. Engine dùng nanos khi so tiền. Bằng chứng giá mỗi giờ, mỗi phòng hoặc cả nhóm giữ trung lập. Google Places có thể áp SKU Enterprise + Atmosphere khi yêu cầu `goodForGroups`, `reservable` và `parkingOptions` trên các truy vấn đủ điều kiện. Số lượt tìm kiếm và giới hạn gọi provider vẫn theo luồng hiện có.
+
+**Chọn kết quả.** Ranker chạy với cùng ứng viên, strategy, seed và Top-K. Khi địa điểm hạng nhất thay đổi, engine dùng toàn bộ kết quả ban đầu nếu số người vượt Travel Limit tăng, tổng giây vượt tăng, ETA lớn nhất tăng quá 120 giây hoặc Least Misery tính từ utility sau giờ đóng giảm quá 0,03. Nếu utility giữ nguyên ở mọi ô, ranker chỉ chạy một lần. Snapshot lưu utility của kết quả được chọn và replay đọc trực tiếp snapshot. Các cờ shadow hiện có điều khiển phép đo riêng. [Công thức](../src/bounded-contexts/recommendations/domain/ranking-penalties.ts) · [Điều phối](../src/bounded-contexts/recommendations/application/services/rank-with-penalties.ts)
+
+**Ví dụ tự xây dựng.** Hai người hẹn lúc 20:00 tại TP.HCM, một người đi ô tô có hạn 30 phút và ngân sách 150.000 VND. Địa điểm A là quán ăn ngoài trời, giá đã xác minh 180.000 VND/người, `goodForGroups=false`. Hai người có utility sau giờ đóng lần lượt là 0,80 và 0,78. Người đi ô tô có ETA 36 phút, người còn lại có ETA 20 phút, hạn 30 phút và ngân sách 200.000 VND. A chịu Travel Limit 0,015 và Budget 0,025 cho người đi ô tô. Cả hai chịu Group Fit 0,00278 và Daylight 0,01. A không thuộc nhóm category đánh giá Parking. Điểm mới là 0,74722 và 0,76722. Địa điểm B là trung tâm thương mại trong nhà có điểm gốc 0,78 và 0,77, ETA lần lượt 28 và 20 phút. B xác nhận cả bảy lựa chọn đỗ xe đều không có, nên điểm mới là 0,77 và 0,77. Với hai ứng viên, A dẫn trước trên cả hai thành viên ở mốc ban đầu và B dẫn trước sau điều chỉnh. B giảm thời gian vượt từ 6 phút xuống 0, giảm ETA lớn nhất từ 36 xuống 28 phút và Least Misery trên thang gốc giảm từ 0,78 xuống 0,77. Engine chấp nhận thứ tự mới.
+
+<a id="s12"></a>
+
+## 12. Thuật toán xếp hạng nhóm
+
+Nguồn cho toàn bộ phép toán trong chương là [GroupRankerService.rank, buildMemberRanks, dominates và rankFairPareto](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts). Đầu vào phải có đúng một feature cho từng cặp, đủ người trong từng cột và $1\le k\le m$. Ranker kiểm tra kích thước cột. Việc bảo đảm không lặp ID còn phụ thuộc khâu ghép dữ liệu và ràng buộc lưu trữ.
+
+### 12.1. Hạng cá nhân và đại lượng nhóm
+
+Với điểm của kết quả được chọn $V$ (điểm sau năm khoản trừ hoặc điểm sau giờ đóng khi dùng lại kết quả ban đầu), lượng tử hóa rồi tính hạng cạnh tranh
+
+$$
+z_{ij}=\operatorname{round}(V_{ij}/10^{-6}),\qquad
+r_{ij}=1+|\{a:z_{ia}>z_{ij}\}|.
+$$
+
+Sắp $z$ giảm dần rồi khóa chuẩn tăng dần. Hai điểm cùng ô nhận cùng hạng, chẳng hạn 1, 1, 3. Chênh lệch nhỏ hơn epsilon vẫn có thể nằm hai phía biên làm tròn. Khi thiếu `rankingUtility`, ranker dùng `memberUtility`. Nếu truyền map phạt chung trong đối chứng, ranker trừ thêm khoản đó trước khi tính chỉ số, không kẹp thêm ở bước này.
+
+$$
+G_j=\frac1n\sum_i V_{ij},\qquad L_j=\min_i V_{ij},\qquad
+\bar t_j=\frac1n\sum_i t_{ij},\quad t_j^*=\max_i t_{ij},\quad D_j=t_j^*-\min_i t_{ij}.
+$$
+
+$G$ mô tả mức trung bình, $L$ cho thấy người có điểm thấp nhất, $D$ đo chênh lệch thời lượng. Một nơi ai cũng đi xa có thể có $D=0$.
+
+### 12.2. Hai phương án so sánh theo thời gian
+
+Gọi $c_j$ trong riêng mục này là phạt đóng cửa hiệu dụng của ranker, $g_j$ là phạt chung truyền riêng và $a_{ij}$ là tổng phạt cá nhân travel và budget. Khi không có field `sharedClosingPenalty`, ranker suy $c_j$ từ $U-V-g_j$ của **hàng đầu tiên** sau điều chỉnh. Vì có kẹp điểm, con số suy ra có thể nhỏ hơn mức phạt danh nghĩa. Không trừ lại các khoản này vào $G$.
+
+$$
+A_j=\bar t_j/\tau+c_j+g_j+\frac1n\sum_i a_{ij},\qquad
+B_j=t_j^*/\tau+c_j+g_j+\max_i a_{ij}.
+$$
+
+- `min-sum` sắp tăng theo $(A_j,\mathrm{key})$. Với cùng $n$ và không phạt, tối thiểu trung bình cũng tối thiểu tổng.
+- `min-max` sắp tăng theo $(B_j,A_j,\mathrm{key})$. Hai cực đại ETA và phạt có thể thuộc hai người khác nhau.
+
+Hai nhánh vẫn tính hạng và Pareto để báo cáo, không lấy mẫu, `inclusionProbability=null`. Trọng số tag và rating không trực tiếp tham gia hai comparator này.
+
+### 12.3. Quan hệ trội và tập lấy mẫu
+
+$$
+a\prec j\iff(\forall i:r_{ia}\le r_{ij})\land(\exists i:r_{ia}<r_{ij}),\qquad
+\ell_j=1+|\{a:a\prec j\}|.
+$$
+
+Mức 1 là biên Pareto. **Mức trong mã bằng một cộng số ứng viên trội hơn nó khi so từng cặp.** Không bóc tuần tự từng biên. Một nơi bị hai nơi cùng mức 1 trội hơn có thể nhận mức 3 dù không có mức 2.
+
+Chọn mức nhỏ nhất $b$ sao cho tập $F=\{j:\ell_j\le b\}$ có ít nhất $k$ nơi. Lấy trọn mức cuối, không cắt tùy tiện theo khóa. Nếu $|F|=k$ thì mọi phần tử trong tập có xác suất 1.
+
+```mermaid
+flowchart TD
+  A[Nhóm feature theo khóa] --> B[Hạng từng người và chỉ số nhóm]
+  B --> C[Đếm số nơi trội từng cột]
+  C --> D{Strategy}
+  D -->|min-sum| E[Sắp A rồi khóa]
+  D -->|min-max| F[Sắp B rồi A rồi khóa]
+  D -->|fair-pareto-v1| G[Lấy trọn các mức đủ k]
+  G --> H[Mẫu trọng số và Top-K]
+  H --> I[Tần suất và luật phá hòa]
+  I --> J[Nối phần còn lại theo mức]
+  E --> K[Gán finalRank từ 1]
+  F --> K
+  J --> K
+```
+
+### 12.4. Monte Carlo
+
+[Validator](../src/bounded-contexts/recommendations/application/services/recommendation-request-validator.ts) tạo chuỗi JSON chuẩn theo thứ tự các field scope, topK, chế độ nhóm hoặc categories đã sắp, openingFilter và radiusMeters. `rankingSeed` là 16 ký tự hex đầu của SHA-256 chuỗi đó. Nếu gửi weatherPolicy tường minh, hash kiểm tra idempotency bao gồm policy nhưng seed vẫn lấy từ chuỗi cơ sở. Bỏ policy và gửi `WARN_ONLY` có thể khác hash dù cùng hành vi.
+
+Ranker sắp participant ID, trộn seed qua `hashSeed` 32 bit rồi dùng `mulberry32-v1`. Với mỗi mẫu $h$ và người $i$, `open01` tránh hai biên 0 và 1 trước khi lấy log.
+
+$$
+x_i=-\ln u_i,\qquad w_i=x_i/\sum_a x_a,\qquad
+Z_j=\sum_i w_i r_{ij},\qquad
+p_j=\frac1s\sum_{h=1}^s \mathbf{1}\{j\in\operatorname{TopK}_h\}.
+$$
+
+Chuẩn hóa các mẫu mũ tương ứng với trọng số Dirichlet đều trên simplex trong mô hình lấy mẫu độc lập. Mỗi lần sắp $Z$ tăng rồi khóa tăng, cộng 1 cho k nơi đầu. Với $s=1000$, bước xác suất là 0,001. Sai số chuẩn nhị thức tham khảo $\sqrt{p(1-p)/s}$ tối đa khoảng 0,0158. Đây là độ dao động nếu lấy mẫu lại, không phải sai số dự báo hành vi người dùng. Giữ seed, dữ liệu, thứ tự và phiên bản runtime giúp tái lập kết quả.
+
+### 12.5. Thứ tự cuối
+
+```text
+compute ranks, metrics and level for all candidates
+if min-sum: sort by A ascending, key ascending
+if min-max: sort by B ascending, A ascending, key ascending
+if fair:
+  take full levels until size >= k
+  repeat s times: draw weights, sort pool by weighted rank, count first k
+  tie = leastMisery descending, groupUtility descending, maxEta ascending, key ascending
+  head = sort pool by probability descending, then tie
+  tail = sort outside pool by level ascending, then tie
+  concatenate head and tail
+number all rows from 1, expose only ranks <= k
+```
+
+Trong pool, mức Pareto không đứng trước xác suất. Ngoài pool, `null` có nghĩa chưa được lấy mẫu, khác xác suất đo được bằng 0. Bất biến kiểm tra là $\sum_{j\in F}p_j=k$ trong sai số dấu phẩy động. Danh sách cuối có thể khác bất kỳ mẫu cụ thể nào.
+
+| Tiêu chí | min-sum | min-max | fair-pareto-v1 |
+|---|---|---|---|
+| Ưu tiên | Thời gian trung bình | Chuyến lâu nhất | Tần suất theo ưu tiên cá nhân |
+| Phù hợp khi | Cần giảm tổng di chuyển | Muốn bảo vệ người đi xa | Cần tính cả sở thích và chất lượng |
+| Điểm yếu | Có thể bỏ quên một người | Nhạy với một ETA cực lớn | Mất biên độ điểm, phụ thuộc pool và mẫu |
+| Giải thích | Chi phí trung bình | Chi phí tệ nhất | Hạng, mức và xác suất |
+| Chi phí sau tính chung | Sắp $m$ nơi | Sắp $m$ nơi | Thêm $s$ lượt sắp tập con, xem [độ phức tạp](#s20) |
+
+<a id="compare"></a>
+
+### 12.6. Ba chiến lược trả lời ba câu hỏi khác nhau
+
+**Min-sum** tìm phương án có chi phí đi lại trung bình thấp nhất sau chuẩn hóa và cộng phạt. Với cùng tập người, giảm trung bình cũng giảm tổng số phút cả nhóm dành cho việc đi lại. Dùng làm mốc so sánh khi ưu tiên tiết kiệm tổng thời gian. Khi đọc kết quả, kiểm tra thêm ETA lớn nhất vì nhiều chuyến ngắn có thể che một chuyến rất dài.
+
+**Min-max** xét chi phí của chuyến dài nhất trước. Đây là cách giới hạn tình huống bất lợi nhất xét theo thời gian. Khi hai nơi có cùng chi phí cực đại, ưu tiên chi phí trung bình nhỏ hơn. Dùng làm mốc khi một người đi quá xa có thể khiến cả nhóm hủy hẹn. Người đi lâu nhất chưa chắc là người có điểm thấp nhất, vì điểm còn phụ thuộc sở thích.
+
+**Fair Pareto** dùng thứ tự ưu tiên riêng của mỗi người. Một nơi bị trội khi một nơi khác được mọi người xếp ít nhất ngang bằng và có ít nhất một người xếp cao hơn. Engine chọn đủ mức cho k kết quả rồi đếm tần suất vào Top-K trên nhiều bộ trọng số. Dùng khi muốn đưa cả sở thích, chất lượng và di chuyển vào quyết định. Từ “fair” mô tả cách cân nhắc nhiều người, không bảo đảm mọi người nhận điểm tối thiểu như nhau.
+
+| Điều cần so | `min-sum` | `min-max` | `fair-pareto-v1` |
+|---|---|---|---|
+| Đại lượng quyết định đầu tiên | $A_j$ nhỏ nhất | $B_j$ nhỏ nhất | $p_j$ lớn nhất trong pool |
+| Một người đi thêm 10 phút, các phần khác giữ nguyên | Nếu nhóm 3 người, ETA trung bình tăng 200 s, chi phí tăng 1/6 | Có thể không đổi tiêu chí đầu nếu người đó vẫn không đi lâu nhất | Giảm điểm cá nhân. Nếu hạng không đổi, xác suất có thể giữ nguyên nhưng tiêu chí phá hòa vẫn có thể đổi |
+| Chỉ đổi sở thích, giữ nguyên tập nơi, ETA và mọi khoản phạt | Không đổi comparator | Không đổi comparator | Có thể thay điểm, hạng, mức và pool |
+| Phạt chung sắp đóng | Cộng vào chi phí | Cộng vào cả hai chi phí | Hạ điểm từng người trước khi tính hạng |
+| Nếu chạy thử với phạt cá nhân | Cộng mức trung bình | Cộng mức tối đa vào khóa đầu | So lại hạng từng người sau điều chỉnh thử |
+| Khi khóa đầu bằng nhau | Khóa chuẩn | Chi phí trung bình rồi khóa chuẩn | Điểm thấp nhất cao hơn, trung bình cao hơn, ETA max nhỏ hơn rồi khóa chuẩn |
+| Tăng K với cùng đầu vào và seed | Cắt danh sách dài hơn | Cắt danh sách dài hơn | Có thể thay pool và tần suất, cả Top-1 cũng có thể đổi |
+| Rủi ro khi diễn giải | Ít tổng phút chưa chắc ít chênh lệch | Giảm chuyến dài nhất chưa chắc đúng sở thích | Xác suất vào Top-K không phải xác suất được bỏ phiếu |
+| Cách gọi hiện tại | `rank(features, 'min-sum', k, seed)` | `rank(features, 'min-max', k, seed)` | `rank(features, 'fair-pareto-v1', k, seed)` |
+
+Đây là các lời gọi nội bộ trên cùng [GroupRankerService](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts). Để so sánh công bằng, giữ nguyên tập cột đủ tuyến, feature, configuration, k và seed. Đừng gọi Places ba lần vì tập ứng viên có thể thay đổi. HTTP tạo run không nhận `rankingStrategy`. `recommendationMode=balanced` ở meetup không phải công tắc đổi một trong ba comparator.
+
+<a id="walkthrough"></a>
+
+### 12.7. Ví dụ tự dựng từ lúc tìm đến khi ba chiến lược chọn ba nơi khác nhau
+
+Tình huống này được viết riêng, không lấy dòng nào từ dataset. Ba người hẹn lúc 19 giờ thứ sáu, giờ Việt Nam. Meetup lưu `searchRadiusM=5000`. Đã chốt lịch, có đủ ba vị trí, đã hết hạn thu thập và cả ba đi xe máy. Host gửi một khóa idempotency mới cùng body dưới đây.
 
 ```json
 {
-  "topK": 5,
+  "topK": 2,
+  "categoryMode": "group_preferences",
   "filters": {
-    "categories": ["cafe"],
+    "radiusMeters": 2000,
     "openingFilter": "OPEN_AT_SCHEDULED_TIME",
-    "weatherPolicy": "FILTER_OUTDOOR",
-    "radiusMeters": 5000
+    "weatherPolicy": "FILTER_OUTDOOR"
   }
 }
 ```
 
-Phiên bản đầu dùng response đồng bộ để khớp flow ở Mục 4–5. Run được persist trước khi trả `200 OK`. Nếu vượt timeout, trả lỗi retryable gắn `requestId`; retry cùng payload lấy lại run đã hoàn tất hoặc tiếp tục trạng thái hiện có. Async `202 Accepted` chỉ được thêm bằng một API/version mới có durable job, polling/event contract và state machine riêng.
+Tọa độ lần lượt là (10.77, 106.69), (10.77, 106.70), (10.77, 106.71). Tâm trung bình là (10.77, 106.70). Ba người có sở thích theo cùng thứ tự như sau.
 
-`filters.weatherPolicy` có thể bỏ qua. Giá trị tường minh tham gia payload hash. Retry phải giữ nguyên key và payload, kể cả việc có gửi policy hay không. Đổi policy với cùng key trả `409 IDEMPOTENCY_KEY_REUSED`. GET và retry đọc policy/evidence đã lưu, kể cả run tạo trước khi trường này được thêm vào API.
+| Gốc | Người 1 | Người 2 | Người 3 |
+|---|---|---|---|
+| food | normal | normal | avoid |
+| park | normal | avoid | high |
+| coffee | high | high | normal |
 
-#### Lấy kết quả
+Planner ưu tiên coffee, park, food. Để kiểm tra bộ lọc, giả lập 10 bản ghi thô từ nhiều nguồn, gồm một bản trùng và một kết quả sai nhóm. Giả sử lịch tuần của nơi còn mở là 08 giờ đến 22 giờ, không có phạt sắp đóng.
+
+| Dữ liệu giả lập | Kết quả xử lý |
+|---|---|
+| Quán Chi xuất hiện hai lần với cùng ID, cách tâm 500 m | Gộp thành một nơi. 10 bản ghi còn 9 khóa |
+| Quán Cũ đóng vĩnh viễn và cách 2.400 m | Loại vì đóng vĩnh viễn trước khi xét bán kính |
+| Nhà hàng Xa cách 2.600 m | Ngoài mức 2.000 m dù nằm trong 5.000 m lưu trên meetup |
+| Rạp Phim cách 800 m | Gốc movie không thuộc ba nhóm. Sau ba điều kiện cục bộ còn 6 nơi |
+| Quán Sớm cách 700 m, đóng lúc 18 giờ | Loại vì đã đóng lúc hẹn. Còn 5 nơi |
+| Công viên Mưa cách 900 m, dự báo 80% và 2 mm | $S=0.8$ nên bị loại trước Routes. Còn 4 nơi |
+| Công viên Bình cách 400 m, dự báo 20% và 0,5 mm | $S=0.05$ nên giữ. Nhà hàng An, quán Chi và nhà hàng Đảo cũng đi tiếp |
+| Nhà hàng Đảo cách 1.100 m, người 3 nhận `ROUTE_NOT_FOUND` | Có 12 cặp cần xét cho 4 nơi. Loại cả cột Đảo, giữ 9 cặp của 3 nơi |
+
+Không mở rộng lên 3.000 m vì đã có nơi đủ tuyến. Nếu chỉ còn công viên Mưa ngay trước bộ lọc thời tiết, policy sẽ giữ lại công viên này và ghi `WEATHER_FILTER_RELAXED`. Nếu bỏ hẳn `weatherPolicy`, cả năm nơi sau kiểm giờ đều đi tới bước Routes, cần xét 15 cặp thay vì 12. Việc hiển thị cảnh báo lúc đó tùy kết quả Top-K.
+
+Cho cả ba nơi cuối rating 4/5 với 999 lượt, nên $Q=0.8$. Mỗi bộ ba sau ghi theo thứ tự người 1, 2, 3. Các giá trị hiển thị được làm tròn sau khi xếp.
+
+| Địa điểm | ETA (s) | Điểm $V$ | Hạng cá nhân | Tổng ETA (s) | Trung bình / max (s) | $G$ / $L$ |
+|---|---|---|---|---:|---|---|
+| Nhà hàng An | 180 / 240 / 960 | 0.7764 / 0.7512 / 0.3796 | 2 / 2 / 3 | 1380 | 460 / 960 | 0.6358 / 0.3796 |
+| Công viên Bình | 540 / 540 / 540 | 0.6426 / 0.4926 / 0.7626 | 3 / 3 / 1 | 1620 | 540 / 540 | 0.6326 / 0.4926 |
+| Quán Chi | 420 / 540 / 600 | 0.8028 / 0.7626 / 0.6239 | 1 / 1 / 2 | 1560 | 520 / 600 | 0.7298 / 0.6239 |
+
+1. **Min-sum chọn An rồi Chi.** Không có phạt nên so 460/1200, 540/1200 và 520/1200. An tiết kiệm tổng cộng 180 giây so với Chi, nhưng người 3 phải đi 16 phút.
+2. **Min-max chọn Bình rồi Chi.** Chuyến dài nhất lần lượt là 960, 540 và 600 giây. Bình giữ mọi chuyến ở 9 phút, dù người 2 tránh công viên.
+3. **Fair Pareto chọn Chi rồi Bình.** Vector (1, 1, 2) của Chi trội hơn (2, 2, 3) của An. Bình tốt nhất cho người 3 nên không bị Chi trội. Chi và Bình cùng mức 1, An mức 2. Pool vừa đủ hai nơi, cả hai đều có $p=1$, An có `null`. Chi thắng ở tiêu chí phá hòa đầu tiên vì $0.6239>0.4926$.
+
+Các bước lọc, ghép tuyến, chấm điểm và ba lần xếp hạng trên đã được kiểm tra bằng service trong backend với phản hồi giả lập, seed `24679ac761bea818`. Ví dụ này cố ý cho pool vừa bằng k để thấy rõ vai trò phá hòa. [Ví dụ năm nơi](#s13) minh họa tình huống pool lớn hơn k và xác suất khác nhau.
+
+<a id="s13"></a>
+
+## 13. Ví dụ kiểm chứng bằng service thật
+
+**Dữ liệu giả lập.** Ba người ở $(10.770,106.690)$, $(10.770,106.700)$, $(10.770,106.710)$, cùng đi xe máy. Medoid là người 2. Giả sử giờ hẹn đã chốt, không có hạn di chuyển hay ngân sách, config production, `ANY` và weather `OFF`. [Mã tái hiện](#app-example) chạy validator, planner, scorer và ranker. Các tọa độ và ETA giả định minh họa biên provider, không phải phép đo ngoài đường.
+
+| Người | food | coffee | park |
+|---|---|---|---|
+| 1 | high | normal | avoid |
+| 2 | normal | high | normal |
+| 3 | avoid | normal | high |
+
+Coffee có ba người ủng hộ, food và park cùng hai. Planner cho các type `cafe`, `restaurant`, `park`, `tea_house` theo thứ tự. Giả định thu được năm khóa A–E khác nhau trong bán kính 3 km, hoạt động bình thường, đúng gốc và đủ 15 tuyến. Mọi khoảng cách tuyến trong dữ liệu thử đặt bằng 1.000 m để tách ảnh hưởng ETA.
+
+| Nơi | Gốc | Rating / lượt | ETA 1 / 2 / 3 (giây) | $P$ theo người | $Q$ |
+|---|---|---|---|---|---|
+| A | food | 4,5 / 999 | 240 / 540 / 1140 | 1 / 0,6 / 0,1 | 0,9 |
+| B | coffee | 4 / 99 | 660 / 600 / 600 | 0,6 / 1 / 0,6 | 0,5333 |
+| C | park | 5 / 9 | 1080 / 420 / 180 | 0,1 / 0,6 / 1 | 0,3333 |
+| D | coffee | 4,5 / 999 | 300 / 960 / 360 | 0,6 / 1 / 0,6 | 0,9 |
+| E | food | thiếu cả hai | 900 / 1080 / 1560 | 1 / 0,6 / 0,1 | 0,6 |
+
+Ví dụ người 2 ở D có $T=e^{-960/1200}=0.449329$, $P=1$, $Q=0.9$, suy ra $U=0.6(0.449329)+0.3+0.09\approx0.6596$. Phạt bằng 0 ở cả năm cột nên ma trận $V=U$. Các bảng dưới dùng dấu chấm thập phân như output và chỉ làm tròn lúc in.
+
+| Nơi | $T$ theo người | $U=V$ theo người | Hạng cá nhân |
+|---|---|---|---|
+| A | 0.8187 / 0.6376 / 0.3867 | 0.8812 / 0.6526 / 0.3520 | 1 / 3 / 4 |
+| B | 0.5769 / 0.6065 / 0.6065 | 0.5795 / 0.7173 / 0.5973 | 4 / 1 / 3 |
+| C | 0.4066 / 0.7047 / 0.8607 | 0.3073 / 0.6361 / 0.8498 | 5 / 4 / 1 |
+| D | 0.7788 / 0.4493 / 0.7408 | 0.7373 / 0.6596 / 0.7145 | 2 / 2 / 2 |
+| E | 0.4724 / 0.4066 / 0.2725 | 0.6434 / 0.4839 / 0.2535 | 3 / 5 / 5 |
+
+| Nơi | ETA trung bình / max / chênh (s) | $G$ | $L$ | Bị trội bởi | Mức | Số lần vào Top-3 / 1000 | $p$ |
+|---|---|---|---|---|---|---|---|
+| D | 540 / 960 / 660 | 0.7038 | 0.6596 | Không | 1 | 1000 | 1 |
+| B | 620 / 660 / 60 | 0.6313 | 0.5795 | Không | 1 | 902 | 0.902 |
+| A | 640 / 1140 / 900 | 0.6286 | 0.3520 | Không | 1 | 708 | 0.708 |
+| C | 560 / 1080 / 900 | 0.5977 | 0.3073 | Không | 1 | 390 | 0.390 |
+| E | 1180 / 1560 / 660 | 0.4603 | 0.2535 | A và D | 3 | Ngoài pool | null |
+
+Seed `ea18170e7a2adec0`, $k=3$. Bốn ứng viên mức 1 tạo pool. Tổng số lần được chọn là 3.000. Không có ứng viên mức 2.
+
+| Strategy | Toàn bộ thứ tự | Ba nơi hiển thị |
+|---|---|---|
+| min-sum | D, C, B, A, E | D, C, B |
+| min-max | B, D, C, A, E | B, D, C |
+| fair-pareto-v1 | D, B, A, C, E | D, B, A |
+
+**D** đứng thứ hai với cả ba người và không rơi khỏi Top-3 trong 1.000 mẫu. **B** đứng đầu với người 2 và có chuyến dài nhất chỉ 660 giây. **A** đứng đầu với người 1, lọt danh sách nhiều hơn C dù ETA trung bình cao hơn. C rất tốt cho người 3 nhưng xếp cuối với người 1. Kết quả cho thấy khác biệt giữa tần suất theo thứ hạng và tổng thời gian.
+
+<a id="s14"></a>
+
+## 14. Giải thích kết quả
+
+[ExplanationBuilder](../src/bounded-contexts/recommendations/application/services/explanation-builder.ts) tạo `summaryCode`, `facts` và `warnings` từ hạng, k, ETA, chỉ số nhóm và bằng chứng thời gian. Mỗi fact có key, value, unit và source. Mã `FAIR_PARETO_RANKED` cho biết chiến lược. [Presenter](../src/bounded-contexts/recommendations/application/services/recommendation-result.presenter.ts) lọc ba fact `groupUtility`, `candidateLeastMiseryUtility` và `inclusionProbability` khỏi kết quả thường. Nó không gửi toàn bộ hàng đặc trưng cho client.
+
+### 14.1. Yêu cầu lời giải thích riêng
+
+```mermaid
+sequenceDiagram
+  participant C as Người xem
+  participant U as GetAiExplanations
+  participant D as Membership và RunStore
+  participant A as AiExplanationService
+  participant R as Redis
+  participant G as Gemini
+  C->>U: GET ai-explanations
+  U->>D: Kiểm tra accepted và COMPLETED
+  loop Các place trong k, xử lý bằng Promise.all
+    U->>A: Facts snapshot và ngôn ngữ
+    A->>R: Đọc cache
+    alt Cache hợp lệ
+      R-->>A: text và factKeys
+    else Cache miss và có bật AI
+      A->>G: Rank, summaryCode, facts, warnings
+      G-->>A: JSON
+      A->>A: Kiểm tra schema và khóa
+      opt Kết quả hợp lệ
+        A->>R: Lưu với TTL
+      end
+    else Tắt hoặc lỗi
+      A->>A: Tạo chuỗi theo luật
+    end
+    A-->>U: source, text và factKeys
+  end
+  U-->>C: runId và items theo rank
+```
+
+[Use case](../src/bounded-contexts/recommendations/application/use-cases/get-ai-explanations.use-case.ts) chỉ lấy nơi hiển thị. [Prompt builder](../src/bounded-contexts/recommendations/application/services/ai-explanation-prompt.builder.ts) nhận facts của snapshot **trước** bước lọc public. Không truyền tọa độ người đi hay ma trận sở thích thô trong prompt. Language lấy theo `language`, `locale`, rồi `Accept-Language`. Nếu có giá trị thì tiền tố vi chọn tiếng Việt, còn lại tiếng Anh.
+
+[Cache](../src/bounded-contexts/recommendations/infrastructure/adapters/redis-ai-explanation-cache.ts) dùng tiền tố `ai-explanation:` cộng SHA-256 của run ID, config, provider, model, phiên bản prompt và schema, ngôn ngữ nếu có, cùng explanation. [Service](../src/bounded-contexts/recommendations/application/services/ai-explanation.service.ts) đọc cache trước khi xét cờ enabled. Tắt gọi mới vẫn có thể nhận kết quả AI đã lưu. Giá trị không hợp lệ bị yêu cầu xóa. Lỗi đọc cache trả fallback ngay.
+
+[Gemini adapter](../src/bounded-contexts/recommendations/infrastructure/adapters/gemini-ai-explanation.adapter.ts) giới hạn hai lần thử, 5 giây mỗi lần, temperature 0 và 512 token đầu ra. Text hợp lệ dài 1–1.500 ký tự, mọi fact key phải thuộc danh sách được cung cấp. Kiểm tra khóa không chứng minh từng câu đúng nghĩa. Khi lỗi sinh, sai dữ liệu hoặc lỗi ghi cache, dùng `rule_fallback` ghép mã tóm tắt và các cặp key=value. Nội dung AI không đi ngược vào tìm kiếm, lọc, utility hay thứ tự. Replay kiểm tra giải thích theo luật, không tái tạo văn bản Gemini.
+
+<a id="s15"></a>
+
+## 15. Bình chọn, phản hồi và lịch sử
+
+### 15.1. Từ hiển thị đến chốt
+
+1. Client gửi impression sau khi thực sự hiển thị. [Ledger](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-recommendation-feedback-ledger.ts) kiểm tra thành viên accepted, run thuộc meetup, khóa ứng viên tồn tại và rank nguyên dương. Nó không tự chứng minh rank gửi lên trùng rank lưu hay thuộc Top-K.
+2. Mỗi bộ run, participant và khóa có một slot impression. Lặp slot trả event ID cũ. Dùng lại event ID với payload khác bị từ chối. Ghi trong transaction và xử lý cả xung đột khi insert.
+3. [Vote](../src/bounded-contexts/meetups/application/use-cases/cast-meetup-vote.use-case.ts) dùng ID place hiển thị. Cùng lựa chọn có thể trả `changed=false`. Đổi lựa chọn cập nhật phiếu và phát `VoteUpdated.v1` cho số đếm liên quan. Tổng phiếu được đọc lại khi trình bày, không sửa điểm đã chụp.
+4. [Finalize](../src/bounded-contexts/meetups/application/use-cases/finalize-meetup.use-case.ts) cho host chọn rõ một place hợp lệ. Nếu bỏ lựa chọn thì cần ít nhất một phiếu. [VoteWinnerDomainService](../src/bounded-contexts/meetups/domain/services/vote-winner.domain-service.ts) xét số phiếu giảm, ETA lớn nhất tăng, group utility giảm, hạng tăng rồi canonical key tăng.
+5. [History reader](../src/bounded-contexts/recommendations/infrastructure/adapters/typeorm-recommendation-history-reader.ts) cung cấp dữ liệu kết quả cho luồng lịch sử. Sau thay đổi lịch, đọc một kết quả cũ không làm nó trở lại current.
+
+### 15.2. Ý nghĩa sự kiện
+
+| Loại | Diễn giải | Nhãn khi ghép được với impression |
+|---|---|---|
+| `MEETUP_PLACE_SELECTED` | Chọn cuối của cả nhóm | 3 |
+| `PLACE_VOTED`, `VOTE_CHANGED` | Tín hiệu lựa chọn của cá nhân | 2 |
+| `FAVORITE_ADDED`, `NAVIGATION_OPENED` | Quan tâm, chưa chứng minh đã tới | 1 |
+| `MEETUP_COMPLETED` hoặc đã thấy nhưng không có tín hiệu dương | Không cho điểm dương | 0 |
+| Không có impression | Không biết phản ứng | Không xuất hàng |
+
+Khi feedback HTTP có khóa đích, ledger yêu cầu impression trước đó của người gửi, trừ `MEETUP_PLACE_SELECTED`. Khóa nguồn nếu có cũng phải thuộc run. Ghi một event không thực hiện chuyển trạng thái vote hay finalize. Cần phân biệt hành vi do server xác nhận và sự kiện do client khai báo khi phân tích dữ liệu.
+
+[Favorite store](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-favorite-place-store.ts) tìm candidate mới nhất theo provider ID hoặc canonical key. Lưu riêng theo user và khóa. Khi insert mới và có membership accepted trong meetup của bản ghi tìm được, store ghi `FAVORITE_ADDED` cùng transaction. Cách nối theo bản ghi mới nhất có thể khác lượt người dùng đang xem. Xóa yêu thích không xóa lịch sử sự kiện. Danh sách yêu thích không phải đầu vào tự động của scorer.
+
+<a id="s16"></a>
+
+## 16. Lưu trữ, phiên bản và replay
+
+### 16.1. Quan hệ dữ liệu
+
+```mermaid
+erDiagram
+  meetup_sessions ||--o{ recommendation_runs : contains
+  recommendation_runs ||--o{ recommendation_candidates : audits
+  recommendation_runs ||--o{ recommendation_places : ranks
+  recommendation_candidates ||--o| recommendation_places : produces
+  recommendation_candidates ||--o{ recommendation_member_features : scores
+  recommendation_runs ||--o{ recommendation_run_holds : protects
+  recommendation_runs ||--o{ recommendation_impressions : tracks
+  recommendation_runs ||--o{ recommendation_feedback_events : receives
+  meetup_participants ||--o{ recommendation_impressions : sees
+  meetup_participants o|--o{ recommendation_feedback_events : acts
+```
+
+Sơ đồ lược bớt FK kép để dễ đọc. Đối chiếu [entities](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/entities/) và [migrations](../src/infrastructure/database/migrations/) khi thay schema.
+
+| Bảng | Khóa chính, ràng buộc và chỉ mục quan trọng | Nội dung |
+|---|---|---|
+| `recommendation_runs` | UUID id, unique meetup_id + request_id, index meetup và thời điểm tạo | Chủ thể, payload hash, status, K, mốc giờ, snapshot vòng, versions, seed, warnings và bộ đếm |
+| `recommendation_candidates` | UUID id, run_id + canonical_candidate_key duy nhất, index trạng thái và rank theo run | Nguồn, tag, tọa độ nơi đến, filter reason và bằng chứng |
+| `recommendation_member_features` | UUID id, unique run + participant + key, index run + candidate | Liên kết candidate, ETA, khoảng cách, matchedTags, missingFlags, điểm gốc và điểm rank |
+| `recommendation_places` | UUID id, unique run + candidate, unique rank trong run | Place đã xếp, chỉ số nhóm, ETA tổng hợp và explanation |
+| `recommendation_impressions` | event_id, unique run + meetup participant + key | Rank đã hiển thị, shownAt và payload hash |
+| `recommendation_feedback_events` | event_id, index run + participant và run + loại | Khóa nguồn và đích khi có, thời điểm, metadata, participant có thể null |
+| `recommendation_run_holds` | Khóa ghép run_id + reason | Bảo vệ khỏi dọn tự động |
+| `favorite_places` | ID riêng, unique user + canonical key | Bản ghi cá nhân độc lập với danh sách Top-K |
+
+[Repository](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-recommendation-run.repository.ts) dùng transaction preference hiện có nếu có. Lúc hoàn thành, khóa ghi run, lưu snapshot và outbox `RecommendationReady.v1` trong giao dịch. Chuyển sang failed có điều kiện trạng thái còn running. Không ghi lần lượt từng kết quả public trong lúc nhà cung cấp đang trả dữ liệu. Trường JSON giữ evidence và facts theo cấu trúc của phiên bản lúc ghi.
+
+### 16.2. Tái lập
+
+```mermaid
+flowchart LR
+  A[Run hoàn thành] --> B[Đọc snapshot theo quyền]
+  B --> C{Có seed, k và phiên bản phù hợp?}
+  C -->|Không| D[Từ chối replay]
+  C -->|Có| E[Rank lại feature đã lưu]
+  E --> F[Dựng lại explanation theo luật]
+  F --> G{Khớp toàn bộ thứ tự và số liệu?}
+  G -->|Có| H[Fingerprint và providerCalls bằng 0]
+  G -->|Không| I[RECOMMENDATION_REPLAY_MISMATCH]
+```
+
+[ReplayRecommendationRunUseCase](../src/bounded-contexts/recommendations/application/use-cases/replay-recommendation-run.use-case.ts) nhận algorithm `fair-pareto-v1`, `recommendation-engine-v2` hoặc `recommendation-engine-v3`, schema `recommendation-features-v1` hoặc `recommendation-features-e1a-v1`. Strategy phải là `fair-pareto-v1`, config phải khớp runtime và travel shadow version nếu có phải được hỗ trợ. Không phải mọi field version lưu trong DB đều là điều kiện chặn replay.
+
+So sánh cả phần ngoài Top-K theo khóa, hạng, $G,L,\ell,p$, ETA trung bình, lớn nhất, chênh lệch và explanation. Giá trị số bằng nhau hoặc lệch tuyệt đối dưới $10^{-12}$ được chấp nhận, null chỉ bằng null. `fullRankFingerprint` là SHA-256 của chuỗi JSON chứa rank, khóa và explanation theo thứ tự. Không gọi provider, không chấm lại từ rating mới. GET đọc dữ liệu đã lưu. Refresh tạo một lần tìm mới.
+
+### 16.3. Thời hạn lưu
+
+[Chính sách](../src/bounded-contexts/recommendations/application/recommendation-retention-policy.ts) `recommendation-retention-q13-v1` dùng `completed_at` làm mốc. Failed quá 7 ngày, completed chưa tương tác quá 30 ngày, completed có vote, được chọn, có impression hoặc feedback quá 180 ngày đủ điều kiện xét. Run đang chạy không thuộc tập này. Hold `replay`, `evaluation`, `export` hoặc `legal_hold` bảo vệ run.
+
+[Worker](../src/bounded-contexts/recommendations/infrastructure/workers/recommendation-snapshot-retention.job.ts) đặt lịch 03 giờ 30 tại TP.HCM ngoài môi trường test, tối đa ba lượt thử. Mặc định dry-run. [Truy vấn](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-recommendation-snapshot-retention.ts) lấy tối đa 100 hàng theo thứ tự tạo và ID, dùng `FOR UPDATE SKIP LOCKED` rồi loại hàng có hold. Khi bật xóa, xóa gốc run, FK cascade dọn bảng con. Tuổi đủ điều kiện không bảo đảm thời điểm xóa chính xác. Xem [runbook](recommendation_retention_runbook.md) trước khi vận hành.
+
+<a id="s17"></a>
+
+## 17. Hợp đồng HTTP
+
+[Controller](../src/bounded-contexts/recommendations/presentation/http/recommendations.controller.ts) yêu cầu Bearer token và role `user`. Prefix mặc định `/api/v1` có thể đổi bằng `API_PREFIX`. Trong bảng, `M` là `/api/v1/meetups/:meetupId`, `R` là `M/recommendation-runs/:runId`. ID trên path là UUID. Không có query bắt buộc. JSON thành công là giá trị controller trả trực tiếp. Các mã dưới đây là HTTP thành công, xem [lỗi](#s19) cho trường hợp khác.
+
+| Method và đường dẫn | Quyền, dữ liệu gửi | Mã và kết quả |
+|---|---|---|
+| `POST M/recommendations/candidates` | Host, không body | 201 theo mặc định POST của Nest. Trả meetupId, placeType, searchedAround và candidates |
+| `POST M/preference-collection/reopen` | Host, expectedRound ≥ 1, preferenceDeadlineAt ISO có offset nếu gửi | 200, trạng thái vòng, cycle, revision, active ID và mốc hạn nếu có |
+| `POST M/recommendation-runs` | Host, DTO [mục 6](#s6), dùng khóa idempotency | 200, tạo hoặc trả lại run theo viewer |
+| `GET R` | Thành viên accepted | 200, metadata, contextStatus, phiếu hiện tại và results. Có thể phục hồi running quá hạn |
+| `POST R/impressions` | Accepted, eventId, canonicalCandidateKey, rank, shownAt | 200, eventId và idempotent |
+| `POST R/feedback-events` | Accepted, eventId, eventType, occurredAt, khóa đích và khóa cũ tùy trường hợp | 200, eventId và idempotent |
+| `POST R/replay` | Accepted, run completed, không body | 200, phiên bản, seed, fingerprint, replayConsistent và providerCalls |
+| `GET R/ai-explanations` | Accepted, completed, query `language=vi` hoặc `en`, hỗ trợ locale | 200, runId và items gồm rank, canonicalCandidateKey và explanation |
+| `PUT R/vote` | Accepted, recommendationPlaceId UUID ở phần hiển thị | 200, ID, khóa, voteCount và changed |
+| `POST R/finalize` | Organizer, recommendationPlaceId tùy chọn | 200, kết quả chọn, chosenById, chosenAt và voteCount |
+| `GET /api/v1/favorites/places` | User đang đăng nhập | 200, mảng favorite của mình, mới trước |
+| `POST /api/v1/favorites/places` | User, placeId chuỗi sau trim dài 1–300 | 201, id, provider, providerPlaceId, canonicalCandidateKey, placeName, createdAt |
+| `DELETE /api/v1/favorites/places/:placeId` | User, provider ID hoặc khóa chuẩn đã mã hóa trong URL | 204, không body |
+
+[Tìm nhanh](../src/bounded-contexts/recommendations/application/use-cases/find-place-candidates.use-case.ts) dùng trung bình tọa độ làm tròn 6 chữ số và thiết lập của meetup. Endpoint này không đi qua medoid, ma trận hay ranker. Controller có `ApiOkResponse` cho tìm nhanh nhưng không đặt `HttpCode(200)`. Phân biệt metadata Swagger với mặc định thực thi. Xem thêm [controller vote và chốt](../src/bounded-contexts/meetups/presentation/http/meetups.controller.ts), [favorites](../src/bounded-contexts/recommendations/presentation/http/favorite-places.controller.ts), [DTO sự kiện](../src/bounded-contexts/recommendations/application/dto/recommendation-feedback.dto.ts).
+
+### 17.1. Tạo lượt như ví dụ
 
 ```http
-GET /meetups/{meetupId}/recommendation-runs/{runId}
+POST /api/v1/meetups/22222222-2222-4222-8222-000000000002/recommendation-runs HTTP/1.1
+Content-Type: application/json
+Idempotency-Key: 11111111-1111-4111-8111-111111111111
 ```
 
-Route này phục vụ cả trước và sau vote/finalize; không thêm route “member feature sau vote”. Trước finalize, actor phải là participant `accepted` hiện tại. Sau finalize/kết thúc, actor phải thuộc participant snapshot của run và còn quyền xem meetup/history. `invited`, `rejected`, outsider hoặc actor bị thu hồi quyền đều nhận 403/404 theo chính sách chống enumeration.
-
-GET chỉ đọc snapshot đã persist và gọi `RecommendationResultPresenter.presentForViewer(actorId, run)`. Nó không gọi Places/Routes, không tính lại utility và không thay rank. Vote/finalize response phải trả `runId` cùng `selectedCanonicalCandidateKey`; mobile dùng hai giá trị này để gọi lại GET và đánh dấu candidate đã chọn. `Cache-Control: no-store` là bắt buộc; mọi cache trung gian phải tách theo authorization.
-
-#### Ghi impression
-
-```http
-POST /recommendation-runs/{runId}/impressions
+```json
+{
+  "topK": 3,
+  "categoryMode": "group_preferences",
+  "filters": {
+    "openingFilter": "ANY",
+    "radiusMeters": 3000,
+    "weatherPolicy": "OFF"
+  }
+}
 ```
 
-Vote vẫn dùng API nghiệp vụ vote hiện có, nhưng payload phải chứa `runId` để liên kết feedback. Finalize không sao chép feature sang bảng vote; run snapshot là nguồn để xem lại, còn retention policy phải bảo vệ run đã vote/chọn cho đến khi policy được phê duyệt.
+Header Authorization được lược bỏ. [Response đầy đủ](#app-json) do presenter dựng trên dữ liệu giả. Khi mất kết nối, thử lại cùng khóa và cùng payload. Với thay đổi thật sự, cấp khóa mới. Không dùng eventId thay requestId.
 
-### 11.3. Versioning
+### 17.2. Ví dụ thao tác tiếp theo
 
-**[Tự đề xuất]** Một kết quả chỉ replay được khi có đủ:
+Các dòng dưới là body độc lập, không phải một batch. Thời gian dùng ISO 8601. Event ID là UUID, khóa ứng viên tối đa 300 ký tự. `fromCanonicalCandidateKey` ghi khóa cũ khi đổi lựa chọn.
 
-```text
-algorithmVersion
-configVersion
-featureSchemaVersion
-modelVersion (nullable)
-providerRequestOptions
-providerAdapterVersion
-categoryMappingVersion
-scheduledAtSnapshot
-openingEvaluatorVersion
-weatherProviderVersion / weatherThresholdVersion (nullable khi OFF)
-requestedRoutingPreference
-effectiveRoutingPreference
-memberTravelModes
-closingPolicyVersion
-closingSoonWindowSeconds
-closingPenaltyWeight
-randomSeed
-candidateSnapshot
-```
-
-Thay đổi công thức, tie-breaker hoặc preprocessing bắt buộc tăng version phù hợp.
-
-### 11.4. Run state và transaction
-
-**[Tự đề xuất]** Sau Step 1, backend tạo duy nhất một `recommendation_runs` record bằng unique key `(meetup_id, request_id)` và lưu `payload_hash`.
-
-```text
-RUNNING -> COMPLETED
-RUNNING -> FAILED
-```
-
-- `COMPLETED` và `FAILED` là terminal state; không ghi đè run cũ bằng kết quả của request khác.
-- Retry cùng key/payload khi run `COMPLETED` trả stored result.
-- Retry cùng key/payload khi run `RUNNING` trả `409 RECOMMENDATION_RUN_IN_PROGRESS` cùng `runId`; client có thể retry GET.
-- Retry cùng key/payload khi run `FAILED` trả lỗi đã lưu. Muốn chạy lại phải dùng `requestId` mới.
-- Ghi candidate/features/ranking và chuyển `RUNNING -> COMPLETED` trong cùng transaction. Nếu transaction fail, run không được đánh `COMPLETED`.
-- Nếu persist thành công nhưng HTTP response bị mất, retry idempotent trả lại kết quả đã persist.
-- Run đã hoàn tất là immutable. Khi `meetup.scheduledAt` khác `scheduled_at_snapshot`, API trả thêm `contextStatus=STALE_CONTEXT`; không tự đổi ranked data hay terminal state. Vote/chốt phải yêu cầu run mới theo rule nghiệp vụ đã duyệt.
-
-## 12. Xử lý lỗi, hiệu năng và quyền riêng tư
-
-### 12.1. Route Matrix limits và chi phí
-
-Google tính phí Compute Route Matrix theo số element, tức origins × destinations [4, mục “Usage and billing”]. Rate limit được công bố là 3.000 element/phút; giới hạn request thông thường là 625 element, hoặc 100 khi dùng `TRAFFIC_AWARE_OPTIMAL` [4, mục “Usage limits”].
-
-`TWO_WHEELER` là tính năng beta và Google yêu cầu hiển thị cảnh báo cho route hai bánh; tính năng này thuộc nhóm giá cao hơn theo tài liệu billing hiện hành [4, mục “SKU details”; 5, mục “Available route matrix vehicle types”].
-
-**[Tự đề xuất]** Biện pháp kiểm soát:
-
-- Giới hạn candidate trước Route Matrix.
-- Tính `elementCount` và estimated cost class trước khi gọi.
-- Chia batch hai chiều theo element limit và waypoint-encoding limit.
-- Đặt timeout và circuit breaker cho provider.
-- Cache ngắn hạn chỉ khi origin cell, destination cell, travel mode và routing preference khớp; thêm departure bucket chỉ khi route request thực sự gửi departure time. Không dùng provider Place ID làm khóa bắt buộc để route provider không phụ thuộc place provider.
-- Không cache quá lâu vì ETA có thể đổi theo bối cảnh giao thông.
-- `TRAFFIC_AWARE` được bật/tắt bằng `ROUTES_ROUTING_PREFERENCE` ở deployment. Giá trị ngoài enum làm ứng dụng fail fast khi boot; không im lặng dùng mặc định sai.
-- Weather filter chạy trước Routes để candidate chắc chắn không phù hợp không tiêu tốn matrix element. `weatherPolicy=OFF` không gọi weather provider.
-
-### 12.2. Lỗi từng element
-
-Google có thể trả lỗi cho toàn response hoặc chỉ một số element [3, mục “Response errors”].
-
-**[Tự đề xuất]** Chính sách phiên bản đầu:
-
-- Place provider: first-page query của bất kỳ required category nào lỗi sau retry thì run `failed`; page sau lỗi thì dừng pagination và ghi warning nếu đã có ít nhất `candidateTargetCount`, ngược lại run `failed`.
-- Route Matrix toàn request/batch lỗi: run chuyển `failed`, cho phép retry có backoff.
-- Với requested `TRAFFIC_AWARE`, lỗi traffic-aware sau retry có thể fallback **toàn matrix** sang `TRAFFIC_UNAWARE`; ghi warning và effective preference. Fallback lỗi thì run `failed`.
-- Một element lỗi: đánh `NO_ROUTE`.
-- Candidate có bất kỳ member `NO_ROUTE`: loại khỏi ranking và lưu lý do.
-- Nếu số candidate còn lại dưới `requestedK`: đặt `effectiveK` bằng số lượng thực có, tiếp tục ranking và trả warning; không tạo ETA giả.
-- Utility/config sinh giá trị không hữu hạn: run `failed` với `INVALID_ALGORITHM_CONFIG` hoặc `INVALID_FEATURE_VALUE`; không cho `NaN` đi vào sort.
-- Explanation lỗi: run `failed` trước persist kết quả thành công; không trả explanation được tạo một phần.
-- Opening evaluator thiếu/không parse được data: giữ candidate với `OPENING_STATUS_UNKNOWN`; chỉ evaluator xác định `CLOSED` mới hard-filter.
-- Weather provider lỗi/timeout/out-of-range: giữ candidate, ghi warning và effective policy; không fail run. Nếu `FILTER_OUTDOOR` làm rỗng candidate, hạ xuống `WARN_ONLY` và ghi `WEATHER_FILTER_RELAXED`.
-- Impression/feedback lỗi sau khi kết quả đã hiển thị: retry bằng `eventId`; không chạy lại recommendation.
-
-### 12.3. Quyền riêng tư
-
-**[Tự đề xuất]**
-
-- Chỉ đọc latest location khi meetup và quyền còn hiệu lực.
-- Không ghi raw member coordinates vào log ứng dụng, analytics hoặc training dataset.
-- Provider request có thể cần tọa độ để tính route, nhưng payload không được xuất hiện trong log thông thường.
-- `recommendation_member_features` ưu tiên lưu ETA/distance, không lưu origin coordinate lâu dài.
-- Mọi participant được phép xem `memberEtas`, nhưng presenter chỉ trả matched tags/preference/utility của chính actor. Organizer không có quyền xem feature riêng của người khác.
-- Group utility, candidate least-misery và ranking utility không nằm trong public DTO vì nhóm nhỏ có thể suy ra utility cá nhân từ aggregate.
-- Explanation công khai không chứa tọa độ, tên người hoặc numeric utility của người khác.
-- Dataset offline thay participant ID bằng pseudonymous ID theo export.
-
-### 12.4. Determinism và replay
-
-**[Tự đề xuất]** Cùng candidate snapshot, utility config, algorithm version và random seed phải tạo cùng ranking. External provider có thể trả dữ liệu khác theo thời gian, nên replay dùng snapshot đã lưu, không gọi provider lại.
-
-## 13. Quyết định thiết kế
-
-| Quyết định đã chốt | Lý do | Phương án đã cân nhắc | Vì sao chưa chọn | Trade-off |
-|---|---|---|---|---|
-| Modular monolith trước | Dễ tích hợp với NestJS và transaction hiện tại. | Microservice recommendation riêng. | Chưa có bằng chứng về tải hoặc chu kỳ deploy cần tách. | Coupling runtime cao hơn, nhưng vận hành đơn giản hơn. |
-| Một active place provider strategy mỗi run | Tránh merge taxonomy, rating scale và identity chưa được định nghĩa. | Gọi nhiều place provider song song. | Chưa có canonical cross-provider identity và source weighting. | Ít khả năng fallback nguồn hơn; đổi provider vẫn thực hiện qua adapter contract. |
-| Text Search theo từng category trong v1 | Có pagination và `OPEN_AT_REQUEST_TIME`; phù hợp adapter hiện tại. | Nearby Search một request nhiều types. | Nearby tối đa 20 result/request và không có `openNow` request filter trong contract đã kiểm tra [7]. | Nhiều category làm tăng số provider call; cần budget và deterministic merge. |
-| Hỗ trợ `OPEN_AT_SCHEDULED_TIME` bằng evaluator backend | `scheduledAt` là giờ gặp; `openNow` không trả lời câu hỏi địa điểm có mở lúc đó hay không. Places có current/regular hours và timezone data [8]. | Dùng `openNow`; coi thiếu data là đóng. | Sai semantics hoặc loại nhầm candidate. | Tăng field cost và logic timezone; `regularOpeningHours` không bảo đảm special day ngoài cửa sổ current hours. |
-| Vote sau recommendation | Vote là quyết định trên danh sách đã tạo. | Dùng vote hiện tại để thay đổi ranking trong cùng run. | Tạo vòng lặp khó giải thích và không đúng flow sản phẩm đã chốt. | Recommendation không thích nghi trong cùng phiên. |
-| `avoid` là soft penalty | Vẫn có kết quả khi candidate ít hoặc preference xung đột. | Hard filter. | Một member có thể loại toàn bộ lựa chọn. | Có khả năng item bị `avoid` vẫn xuất hiện; UI phải giải thích. |
-| `CLOSING_SOON` là soft ranking penalty | Nơi còn mở vẫn là lựa chọn hợp lệ nhưng rủi ro trải nghiệm cao hơn. | Hard-filter; chỉ cảnh báo không đổi rank. | Hard-filter dễ làm rỗng tập; warning-only không phản ánh quyết định đã chốt làm candidate tụt hạng. | Cần version window/weight; candidate có lợi thế lớn vẫn có thể đứng cao. |
-| Viewer-aware result trên cùng GET route | Run đã persist đủ ETA/feature; projection theo actor tránh recompute và tránh route trùng. | Route feature riêng sau vote; trả toàn bộ member feature cho organizer. | Route mới tạo hai nguồn contract; organizer không có căn cứ xem preference riêng của người khác. | Presenter và authorization phức tạp hơn; response không cache dùng chung. |
-| Travel mode từng member chỉ gồm `TWO_WHEELER`/`DRIVE`; thiếu thì mặc định xe máy | Thực tế nhóm có thể dùng hai phương tiện khác nhau nhưng vẫn giữ contract và batch hữu hạn. | Một mode cho cả nhóm; hỗ trợ mọi mode ngay. | Một mode kém chính xác; mọi mode làm scope/semantics tăng mạnh. | Nhiều route batch hơn; `TWO_WHEELER` vẫn beta và cần cảnh báo [4][5]. |
-| Traffic-aware là deployment config | Cho phép tắt để giảm latency/chi phí; Google phân biệt `TRAFFIC_UNAWARE` và `TRAFFIC_AWARE` [9]. | Cho mobile bật từng request; luôn bật. | Khó kiểm soát cost và làm run khó so sánh. | Cần snapshot requested/effective preference và fallback rõ ràng. |
-| Không gửi `scheduledAt` làm Routes `departureTime` ở giai đoạn này | `scheduledAt` là giờ đến, không phải giờ đi; Compute Route Matrix không có arrival-time semantics tương đương cho use case này. | Gửi thẳng `scheduledAt`; giải phương trình lặp ETA–departure. | Cách thứ nhất sai nghĩa; cách thứ hai là feature traffic tương lai riêng. | Traffic-aware hiện tại có thể không đại diện cho giờ meetup tương lai. |
-| Không thêm congestion penalty vào utility | Traffic-aware `duration` đã ảnh hưởng `T`; cộng penalty sẽ tính cùng tín hiệu hai lần. | Thêm score từ `duration-staticDuration`. | Chưa có bằng chứng cần trọng số riêng. | Congestion chỉ hiện trong explanation/metric, không có preference độc lập. |
-| Weather policy chạy trước Routes, mặc định an toàn là không loại khi thiếu dữ liệu | Tiết kiệm route element và tránh biến provider failure thành empty result. | Weather là utility; fail-closed. | Chưa có trọng số được kiểm chứng; fail-closed dễ loại sai. | Cần taxonomy outdoor và threshold có version; filter có cơ chế relax. |
-| Không tích hợp calendar | `scheduledAt` đã là thời điểm meetup cần cho engine. | Google/Outlook Calendar, FreeBusy, `latestArrivalAt`. | Chưa có nhu cầu, consent/OAuth và contract trong phạm vi hiện tại. | Không tự tìm slot rảnh hoặc dựa trên lịch cá nhân. |
-| Utility riêng từng member | Giữ khác biệt và hỗ trợ fairness. | Gộp location/preference thành một group profile trước. | Có thể che mất người bất lợi. | Tăng số feature và computation. |
-| XPO-inspired, không tuyên bố XPO nguyên bản | Dùng được ý tưởng Pareto trong khi dữ liệu MeetUp khác paper. | Triển khai nguyên XPO. | Paper giả định personal top-N/ground truth; MeetUp chưa có recommender cá nhân [1, Mục 3]. | Cần tự đánh giá lại, không được dùng kết quả MovieLens làm bằng chứng trực tiếp. |
-| Ba baseline song song | Có mốc so sánh và fallback. | Chỉ triển khai một công thức production. | Không biết cải tiến có thật sự tốt hơn. | Tốn thêm test và maintenance. |
-| Rule explanation trước AI text | Trung thực và tái lập. | LLM tự giải thích recommendation. | Có nguy cơ sinh lý do không dùng trong ranking. | Văn bản ít tự nhiên hơn. |
-| LTR là tầng mở rộng | Cần feedback thật trước khi học. | Dùng ML ngay từ đầu. | Cold start và thiếu label. | Chậm có cá nhân hóa học máy nhưng giảm rủi ro. |
-| Full candidate logging | Cần offline replay và phân tích funnel. | Chỉ lưu top-K. | Không thể so sánh algorithm khác trên cùng run. | Tăng dung lượng; phải kiểm soát retention. |
-| Loại candidate nếu một route lỗi | Không che giấu bất lợi hoặc bịa ETA. | Dùng khoảng cách đường chim bay làm fallback. | Hai đại lượng không tương đương, dễ xếp hạng sai. | Có thể trả ít hơn K khi provider thiếu route. |
-| `effectiveK = min(requestedK, routableCandidateCount)` | Ranker luôn có miền hợp lệ khi route filtering làm thiếu candidate. | Fail nếu còn ít hơn K. | Mất toàn bộ kết quả dù vẫn có lựa chọn hợp lệ. | UI phải hiển thị warning khi số kết quả ít hơn yêu cầu. |
-
-## 14. Đánh giá chất lượng
-
-### 14.1. Ba lớp metric
-
-**[Tự đề xuất]** Không dùng một metric duy nhất. Theo dõi ba lớp:
-
-1. Chất lượng recommendation/fairness.
-2. Hành vi sau recommendation.
-3. Độ tin cậy và chi phí hệ thống.
-
-### 14.2. Metric utility và fairness
-
-#### MeetUp list utility theo member
-
-**[Điều chỉnh]** [1] định nghĩa member utility của recommendation list bằng độ tương tự với personal ground-truth list. MeetUp v1 chưa có personal ground truth, nên không gọi metric dưới đây là utility nguyên bản của [1]. Báo cáo phải tách discounted average của `U_base` (chất lượng ETA/preference/place) và `U_rank` (sau closing penalty) để biết closing policy cải thiện an toàn mà không che mất fairness gốc:
-
-```math
-d_i = \frac{1}{\log_2(i+1)}
-```
-
-```math
-MeetUpListUtility_u@K
-= \frac{\sum_{i=1}^{effectiveK} d_i U_{u,p_i}}
-       {\sum_{i=1}^{effectiveK} d_i}
-```
-
-Ví dụ một member có utility `[0.90, 0.40]` ở top-2:
-
-```text
-d1 = 1
-d2 = 1/log2(3) ≈ 0.631
-MeetUpListUtility@2
-  = (1×0.90 + 0.631×0.40) / (1 + 0.631)
-  ≈ 0.707
-```
-
-#### Minimum và average MeetUp list utility
-
-```math
-MinMeetUpListUtility@K = \min_u MeetUpListUtility_u@K
-```
-
-```math
-AvgMeetUpListUtility@K = \frac{1}{m}\sum_u MeetUpListUtility_u@K
-```
-
-Minimum phản ánh member có list utility thấp nhất; average phản ánh mức chung. Dashboard có thể báo thêm `mean(F_p)` trong top-K nhưng phải đặt tên `MeanCandidateLeastMisery@K`, không gọi đó là list fairness của [1]. Khi có personal ground-truth list đủ tốt, team mới bổ sung metric similarity đúng theo [1] và ghi metric version riêng.
-
-#### ETA metrics
-
-**[Tự đề xuất]**
-
-```math
-AvgETASeconds_p = \frac{1}{m}\sum_u t^{(s)}_{u,p}
-```
-
-```math
-MaxETASeconds_p = \max_u t^{(s)}_{u,p}
-```
-
-```math
-ETARangeSeconds_p = \max_u t^{(s)}_{u,p} - \min_u t^{(s)}_{u,p}
-```
-
-Ví dụ ETA `[600, 900, 1.500]` giây, tương ứng `[10, 15, 25]` phút:
-
-```text
-AvgETASeconds = 1.000
-MaxETASeconds = 1.500
-ETARangeSeconds = 900
-```
-
-`AvgETASeconds` đo tổng hiệu quả, `MaxETASeconds` đo người đi lâu nhất, `ETARangeSeconds` đo chênh lệch. UI có thể đổi sang phút để hiển thị; engine và snapshot giữ giây.
-
-### 14.3. Metric ranking từ feedback
-
-#### HitRate@K
-
-```math
-HitRate@K = \frac{1}{R}\sum_{j=1}^{R} I[target_j \in TopK_j]
-```
-
-- `R`: số run đủ điều kiện đánh giá; nếu `R=0`, metric là `N/A`, không phải 0.
-- `target_j`: địa điểm cuối cùng được chọn trong run `j`.
-
-Ví dụ 8/10 shadow rankings chứa địa điểm cuối cùng được chọn trong top-5 thì `HitRate@5 = 0.8`.
-
-#### NDCG@K
-
-**[Tự đề xuất]** Dùng label graded ở Mục 9.3:
-
-```math
-DCG@K = \sum_{i=1}^{K}\frac{2^{rel_i}-1}{\log_2(i+1)}
-```
-
-```math
-NDCG@K = \frac{DCG@K}{IDCG@K}
-```
-
-- `rel_i`: label relevance của candidate ở rank `i`.
-- `IDCG@K`: DCG của thứ tự tốt nhất có thể cho cùng candidate set có label quan sát được.
-
-Ví dụ top-3 có relevance `[3,0,2]`:
-
-```text
-DCG@3 = 7/log2(2) + 0/log2(3) + 3/log2(4)
-      = 7 + 0 + 1.5
-      = 8.5
-```
-
-NDCG graded chỉ được dùng để so sánh thứ tự trên **cùng impressed candidate set**. Candidate `not shown = unknown` không được gán relevance 0 và không tham gia NDCG. Vì vậy metric này đánh giá re-ordering trong tập đã hiển thị, không đánh giá counterfactual retrieval của candidate chưa từng được xem. Run có `IDCG@K=0` bị loại khỏi NDCG và phải báo riêng `NDCGEvaluableRunCoverage`.
-
-Tham số `K` dùng `min(UI K, impressedCandidateCount)`. Label definition phải có version.
-
-#### Vote coverage và selection conversion
-
-**[Tự đề xuất]**
-
-```math
-VoteCoverage = \frac{membersWhoVoted}{membersWhoSawRecommendations}
-```
-
-```math
-SelectionConversion = \frac{runsWithFinalSelection}{successfulRunsShown}
-```
-
-Mỗi tử/mẫu đếm entity duy nhất trong evaluation window, không đếm số event retry. Nếu mẫu số bằng 0, metric là `N/A`. Các metric này phản ánh funnel, không chứng minh riêng thuật toán tốt hay xấu vì còn chịu ảnh hưởng UI và hành vi nhóm.
-
-### 14.4. Metric hệ thống
-
-**[Tự đề xuất]**
-
-| Metric | Cách tính | Ngưỡng ban đầu |
+| Thao tác | Body mẫu | Phản hồi minh họa, trích trường |
 |---|---|---|
-| Successful run rate | Run `completed` / run hợp lệ | ≥ 95% trong môi trường demo ổn định. |
-| Route element coverage | Element `OK` / element yêu cầu | ≥ 95%; nếu thấp phải phân tích theo provider/region. |
-| Route-complete candidate coverage | Candidate có route `OK` cho mọi member / candidate gửi tới Routes | Theo dõi theo group size; chưa đặt ngưỡng cho đến khi có dữ liệu. |
-| End-to-end p95 latency | Từ nhận request đến persist kết quả | ≤ 5 giây cho nhóm 2–6 và tối đa 20 candidate. |
-| Explanation coverage | Top-K có explanation có cấu trúc / tổng top-K | 100%. |
-| Replay consistency | Run replay có cùng full ranking / run kiểm tra | 100% khi dùng cùng snapshot/version/seed. |
-| Stale-location violation | Số run dùng stale location | 0. |
-| Unauthorized-location access | Số truy cập location trái quyền | 0. |
-| Matrix elements per run | `members × candidates` | Theo dõi distribution và budget; chưa có ngưỡng cố định. |
-| Scheduled-opening unknown rate | Candidate dùng `OPEN_AT_SCHEDULED_TIME` nhưng evaluator trả `UNKNOWN` / candidate được đánh giá | Theo provider/category/time horizon; chưa đặt ngưỡng. |
-| Stale-context rate | Run được đọc khi `scheduledAt` hiện tại khác snapshot / run được đọc | Theo dõi; vote/chốt từ stale run phải bằng 0. |
-| Traffic fallback rate | Run requested `TRAFFIC_AWARE` nhưng effective `TRAFFIC_UNAWARE` / run requested traffic-aware | Theo dõi theo provider/status; chưa đặt ngưỡng. |
-| Traffic delta | `duration - staticDuration` theo route element có đủ hai giá trị | Chỉ metric/explanation; không cộng utility. |
-| Weather availability | Candidate có forecast `AVAILABLE` / candidate cần weather | Báo theo forecast horizon/provider; chưa đặt ngưỡng. |
-| Weather filter relaxation rate | Run phát `WEATHER_FILTER_RELAXED` / run dùng `FILTER_OUTDOOR` | Theo dõi để điều chỉnh taxonomy/threshold; chưa đặt ngưỡng. |
+| Reopen | `{"expectedRound":1}` | `{"preferenceCollectionStatus":"COLLECTING"}` |
+| Impression | `{"eventId":"33333333-3333-4333-8333-333333333333","canonicalCandidateKey":"google-places:D","rank":1,"shownAt":"2026-12-27T08:01:00Z"}` | `{"idempotent":false}` |
+| Feedback | `{"eventId":"44444444-4444-4444-8444-444444444444","eventType":"NAVIGATION_OPENED","canonicalCandidateKey":"google-places:D","occurredAt":"2026-12-27T08:02:00Z"}` | `{"idempotent":false}` |
+| Vote | `{"recommendationPlaceId":"22222222-2222-4222-8222-000000000020"}` | `{"voteCount":1,"changed":true}` |
+| Chốt theo phiếu | `{}` | `{"canonicalCandidateKey":"google-places:D","voteCount":1}` |
+| Thêm yêu thích | `{"placeId":"google-places:D"}` | `{"providerPlaceId":"D"}` |
+| Replay | Không body | `{"replayConsistent":true,"providerCalls":0}` |
+| Đọc AI | Không body, `?language=vi` | Trích explanation của một item bên dưới |
 
-Các ngưỡng trên là **[Tự đề xuất]** cho giai đoạn đầu, không lấy từ [1]–[7]. Team phải điều chỉnh sau benchmark.
+```json
+{
+  "source": "ai",
+  "text": "Địa điểm đứng thứ nhất. Thời gian di chuyển trung bình là 9 phút.",
+  "factKeys": ["rank", "avgEtaSeconds"]
+}
+```
 
-### 14.5. Tiêu chí so sánh strategy
+Đây là ví dụ định dạng tự viết, chưa gọi Gemini. Khi mở lại vòng, không tiếp tục vote theo ID cũ trong bảng.
 
-**[Tự đề xuất]** Không promote strategy mới chỉ vì một metric tăng. Một strategy thử nghiệm phải:
+<a id="s18"></a>
 
-- Không vi phạm privacy, stale-location và replay guardrail.
-- Cải thiện fairness hoặc feedback metric chính trên test theo thời gian.
-- Không làm p95 latency vượt ngưỡng.
-- Không làm AvgETA hoặc provider cost xấu đi quá mức đã được product owner chấp thuận.
-- Có kết quả theo group size và category, không chỉ số trung bình toàn bộ.
+## 18. Cấu hình và chính sách
 
-Mức “xấu đi quá mức” chưa được chốt và là câu hỏi mở.
+Đọc cùng [config thuật toán](../src/bounded-contexts/recommendations/application/recommendation-config.ts), [config ứng dụng](../src/infrastructure/config/configuration.ts), [validation môi trường](../src/infrastructure/config/environment.validation.ts) và [wiring](../src/bounded-contexts/recommendations/recommendations.module.ts). Các hằng số dưới đây không phải tham số có thể tùy ý thêm vào body.
 
-## 15. Kế hoạch triển khai
-
-### Giai đoạn 1 — Pipeline và baseline
-
-**[Tự đề xuất]**
-
-- Tạo module recommendation và contracts.
-- Triển khai ContextBuilder, category mapping, CandidateGenerator, CandidateMerger, ConstraintFilter và place-provider contract.
-- Triển khai RouteBatchPlanner hai chiều và RouteMatrixProvider bằng `latLng`.
-- Triển khai utility formulas có config version.
-- Triển khai `min-sum`, `min-max`, `fair-pareto-v1`.
-- Lưu full candidate set, random seed và explanations.
-- Unit test bằng matrix nhỏ tính tay được.
-
-### Giai đoạn 1.1 — Temporal context và `scheduledAt`
-
-- Snapshot `scheduledAt` và trả `contextStatus=STALE_CONTEXT` khi meetup đổi thời gian.
-- Triển khai `ScheduledOpeningEvaluator` và `OPEN_AT_SCHEDULED_TIME` với `OPEN/CLOSED/UNKNOWN`.
-- Lưu opening evidence/evaluator version; không dùng `openNow` cho lịch tương lai.
-
-### Giai đoạn 1.2 — Traffic và travel mode
-
-- Validate `ROUTES_ROUTING_PREFERENCE` khi boot; snapshot requested/effective value.
-- Hỗ trợ `TWO_WHEELER`/`DRIVE` theo member, chia matrix theo mode.
-- Thêm `staticDuration`, traffic fallback toàn matrix và warning.
-- Không gửi `scheduledAt` làm `departureTime`; chưa làm future-traffic second pass.
-
-### Giai đoạn 1.3 — Weather context
-
-- Open-Meteo dùng forecast tối đa trong khoảng bảy ngày theo thời điểm hẹn.
-- `FILTER_OUTDOOR` lọc sau opening và trước Routes. `WARN_ONLY` lấy forecast cho kết quả hiển thị sau ranking.
-- Version taxonomy outdoor/threshold; thêm `WEATHER_FILTER_RELAXED`.
-- Weather chưa tham gia utility; chỉ eligibility và explanation/warning.
-
-### Giai đoạn 1.4 — Closing-soon và viewer-aware result
-
-- Thêm `ClosingSoonEvaluator` sau scheduled opening: `CLOSED` vẫn bị loại, `CLOSING_SOON` được giữ và tạo risk/penalty theo Mục 7.8.
-- Bump algorithm/config version; persist closing evidence/penalty và replay từ snapshot.
-- Đổi result presenter thành `presentForViewer`: mọi participant thấy ETA, actor chỉ thấy preference/utility của mình; group/least-misery utility không còn trong public DTO.
-- Mở quyền GET run từ requester-only sang participant-aware; vote/finalize trả `runId` để dùng lại cùng GET sau khi có kết quả, không thêm route feature riêng.
-
-### Giai đoạn 2 — Observability và feedback
-
-- Ghi impression, vote, selection, navigation và favorite bằng `eventId` idempotent.
-- Dashboard latency, error, element usage và funnel.
-- Replay command cho một `runId`.
-- Data retention và privacy review.
-
-### Giai đoạn 3 — Offline evaluation
-
-- Dataset builder theo thời gian.
-- So sánh ba strategy trên cùng candidate snapshots.
-- Báo cáo metric theo group size/category.
-- Hiệu chỉnh utility weights và thresholds bằng validation set; không chỉnh trên test set.
-
-### Giai đoạn 4 — LTR mở rộng
-
-- Feature schema và label version.
-- Huấn luyện model candidate.
-- Shadow evaluation.
-- A/B test theo meetup, không chia cùng một meetup cho hai strategy.
-- Giữ `fair-pareto-v1` làm fallback.
-
-## 16. Hạn chế và câu hỏi còn mở
-
-### 16.1. Hạn chế đã biết
-
-1. **[Điều chỉnh]** [1] đánh giá NPO/XPO bằng MovieLens và personal top-N lists. MeetUp dùng session utility từ ETA/preference. Hiệu quả được báo trong paper không chuyển trực tiếp sang domain địa điểm.
-2. **[Tự đề xuất]** Utility weights và mapping `high/normal/avoid` chưa được kiểm chứng với người dùng.
-3. **[Tự đề xuất]** Rating/review có thể thiên lệch theo popularity và provider coverage.
-4. **[Tự đề xuất]** Route Matrix là dependency có phí, quota và lỗi vùng địa lý.
-5. Route `TWO_WHEELER` đang beta và phải hiển thị cảnh báo [5].
-6. **[Tự đề xuất]** Vote phản ánh lựa chọn trong danh sách đã hiển thị, không cho biết người dùng sẽ nghĩ gì về candidate chưa từng thấy.
-7. **[Tự đề xuất]** Organizer có quyền chốt nên final selection không nhất thiết phản ánh đồng thuận của mọi thành viên.
-8. **[Tự đề xuất]** Top-K nhỏ giúp UI đơn giản nhưng hạn chế quan sát preference và tạo exposure bias.
-9. **[Tự đề xuất]** `TRAFFIC_AWARE` không dự báo đúng traffic tại một meetup xa trong tương lai vì giai đoạn này không gửi `departureTime`.
-10. **[Tự đề xuất]** `regularOpeningHours` không phản ánh chắc chắn ngày lễ/ngoại lệ ngoài cửa sổ của `currentOpeningHours`.
-11. Weather policy theo request dùng Open-Meteo, taxonomy exposure hiện hành và công thức `weather-policy-v2` tại Bước 6.
-12. **[Tự đề xuất]** `closing-policy-dev-v1` chỉ là baseline dev/staging; window/weight production chưa có feedback để hiệu chỉnh.
-
-### 16.2. Câu hỏi cần chốt
-
-| Câu hỏi | Vì sao quan trọng | Cách trả lời đề xuất |
+| Tham số | Mặc định hoặc giới hạn | Tác động |
 |---|---|---|
-| `tauSeconds` và utility weights nên là bao nhiêu? | Quyết định độ nhạy ETA/preference. | Benchmark + validation trên feedback thật. |
-| Candidate count trước Route Matrix là bao nhiêu? | Ảnh hưởng chất lượng, latency và chi phí. | Load test 20/30/50 candidates. |
-| Có cho candidate thiếu opening hours vào top-K không? | Thiếu dữ liệu không đồng nghĩa đã đóng. | Product decision + theo dõi conversion. |
-| Khi `scheduledAt` ngoài cửa sổ `currentOpeningHours`, có chấp nhận `regularOpeningHours` để hard-filter không? | Regular hours có thể sai vào ngày lễ hoặc đóng cửa đột xuất. | Hiện dùng regular hours nhưng gắn evidence/warning; Product duyệt có đổi thành `UNKNOWN` hay không. |
-| Route element lỗi có nên loại cả candidate lâu dài? | Có thể làm kết quả quá ít. | Thu thập tỷ lệ lỗi và thiết kế fallback có nhãn nếu cần. |
-| Khi nào bật diversity re-ranking? | Top-K cùng loại có thể kém hữu ích. | User test và metric category coverage. |
-| Định nghĩa label LTR cuối cùng là gì? | Vote, selection và navigation có ý nghĩa khác nhau. | So sánh nhiều label version offline. |
-| Ngưỡng dữ liệu tối thiểu để train là bao nhiêu? | Dữ liệu ít gây overfit và kết quả không ổn định. | Learning curve; chưa xác định được từ nguồn. |
-| Travel mode của member được nhập/lưu qua API nào? | Route engine đã có contract `TWO_WHEELER`/`DRIVE`, nhưng nguồn ghi preference chưa được chốt trong tài liệu hiện có. | Chốt owner, DTO và persistence; cho đến đó ContextBuilder mặc định `TWO_WHEELER`. |
-| Weather provider, forecast horizon và threshold | Open-Meteo và `weather-policy-v2`. | Mặc định `WARN_ONLY`. `FILTER_OUTDOOR` dùng ngưỡng severity hoặc lượng mưa tại Bước 6. |
-| Quy tắc phân loại `INDOOR/OUTDOOR/UNKNOWN` theo category nào? | Sai taxonomy có thể loại nhầm địa điểm. | Version mapping và test theo category; unknown không bị loại. |
-| Khi nào triển khai future-traffic second pass? | Traffic hiện tại có thể không đúng lúc meetup diễn ra. | Chỉ mở sau khi có thuật toán suy ra departure time, budget và benchmark; không gửi thẳng `scheduledAt`. |
-| Mức đánh đổi fairness–ETA nào product chấp nhận? | Không có strategy tốt tuyệt đối cho mọi nhóm. | User study và A/B test. |
-| LTR score kết hợp fairness bằng công thức nào? | Chưa có contract đủ để promote model khỏi shadow. | So sánh re-ranking strategies offline, chốt `ltrRankingStrategyVersion` rồi mới A/B. |
-| Có cần multi-place-provider retrieval không? | Merge nhiều nguồn cần canonical identity và conflict policy. | Chỉ mở scope sau khi một-provider pipeline có metric ổn định. |
-| Retention cho candidate/feature snapshot là bao lâu? | Cân bằng audit, training và privacy. | Security/privacy review trước production. |
-| `closingSoonWindowSeconds` và `closingPenaltyWeight` production là bao nhiêu? | Quá mạnh làm mất lựa chọn tốt; quá nhẹ khiến warning không ảnh hưởng rank. | Bắt đầu dev bằng 5.400 giây/0,15, đo conversion/final selection và fairness rồi Product phê duyệt. |
+| `version` | `recommendation-config-dev-v2` ngoài production, `recommendation-config-production-v2` trong production | Kiểm tương thích replay |
+| `maxTopK`, `maxSearchRadiusMeters` | 5, 10.000 m | Trần request |
+| `candidateTargetCount`, `candidateMaxCount` | 20, 30 | Dừng phân trang và cắt tập |
+| `providerCallBudget`, `maxRequiredCategories` | 4 trang, 3 nhóm | Kế hoạch Places |
+| `routeElementLimit` | 625 mỗi khối | Planner chia batch |
+| `tauSeconds` | 1.200 giây | Suy giảm ETA và chuẩn hóa baseline |
+| `preferenceScores`, `tagWeights` | high 1, normal 0,6, avoid 0,1. Map rỗng mặc định mỗi tag 1 | Tính $P$ |
+| `pMissing`, `qMissing` | 0,6 mỗi loại | Điểm khi thiếu dữ kiện |
+| `qualityReviewReference` | 999 lượt | Mốc bão hòa |
+| `utilityWeights` | travel 0,6, preference 0,3, quality 0,1 | Tính $U$ |
+| `utilityTieEpsilon`, `monteCarloSamples`, `randomAlgorithm` | $10^{-6}$, 1.000, `mulberry32-v1` | Hòa và xác suất |
+| `closingPolicy` | Ngoài production bật `closing-policy-dev-v1`, 5.400 s và 0,15. Production tắt, cả hai giá trị bằng 0 | Điều chỉnh $V$ khi đủ evidence |
 
-## 17. Tài liệu tham khảo
+### 18.1. Điều kiện kích hoạt
 
-[1] Dimitris Sacharidis. “Top-N Group Recommendations with Fairness.” *Proceedings of the 34th ACM/SIGAPP Symposium on Applied Computing (SAC ’19)*, 2019, pp. 1663–1670. DOI: [10.1145/3297280.3297442](https://doi.org/10.1145/3297280.3297442). Bản PDF được dùng để đối chiếu trang: [dsachar.net](https://dsachar.net/publication/2019-sac-sac/2019-sac-sac.pdf).
+| Tính năng đã có mã | Mặc định | Khi thay đổi | Có thể đổi danh sách chính |
+|---|---|---|---|
+| `RECOMMENDATION_SEARCH_POLICY` | `medoid-fixed` | Hai chế độ average yêu cầu budget | Có, qua tập tìm được |
+| `ROUTES_ROUTING_PREFERENCE` | `TRAFFIC_UNAWARE` | `TRAFFIC_AWARE` có thể fallback | Có, qua ETA |
+| Weather policy trên request | `WARN_ONLY` | `OFF` bỏ dự báo, `FILTER_OUTDOOR` lọc trước Routes | Chỉ nhánh lọc |
+| Budget cá nhân | Đánh giá mặc định khi có ngân sách hợp lệ | Xin priceRange theo luồng hiện có | Chỉ trừ điểm khi có giá mỗi người đã xác minh và còn hiệu lực |
+| `RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED` | false | Đo vượt thời gian cá nhân | Không |
+| `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED` | false | Thu thập và so nhóm lớn, tiện ích, ánh sáng | Không |
+| `AI_EXPLANATION_ENABLED` | false | Cần `GEMINI_API_KEY` cho lần sinh mới | Không |
+| `AI_EXPLANATION_PROMPT_VERSION` | `v1` | Tách khóa cache, model `gemini-2.5-flash-lite`, TTL 86.400 s | Không |
+| `RECOMMENDATION_RETENTION_ENABLED` | false | Chuyển từ mô phỏng sang xóa thật | Không đổi thứ tự, có thể mất khả năng đọc lại |
 
-[2] Thi Ngoc Trang Tran, Alexander Felfernig, Viet Man Le. “An overview of consensus models for group decision-making and group recommender systems.” *User Modeling and User-Adapted Interaction*, vol. 34, 2024, pp. 489–547. Published online 22/09/2023. DOI: [10.1007/s11257-023-09380-z](https://doi.org/10.1007/s11257-023-09380-z).
+`GOOGLE_MAPS_API_KEY` được adapter Google sử dụng. Không có khóa có thể khởi động được ứng dụng nhưng thao tác cần Google có thể thất bại. Không ghi giá trị bí mật trong log hoặc dữ liệu mẫu.
 
-[3] Google Maps Platform. “Get a route matrix — Routes API.” Tài liệu chính thức, truy cập ngày 26/10/2026. [https://developers.google.com/maps/documentation/routes/compute_route_matrix](https://developers.google.com/maps/documentation/routes/compute_route_matrix).
+### 18.2. Ngân sách nhà cung cấp
 
-[4] Google Maps Platform. “Routes API Usage and Billing.” Tài liệu chính thức, truy cập ngày 26/10/2026. [https://developers.google.com/maps/documentation/routes/usage-and-billing](https://developers.google.com/maps/documentation/routes/usage-and-billing).
+`RECOMMENDATION_PROVIDER_BUDGET_ENABLED=false` mặc định. Khi bật cần cung cấp **đủ** năm số nguyên sau. Khoảng hợp lệ không phải giá trị mặc định.
 
-[5] Google Maps Platform. “Available route matrix vehicle types.” Tài liệu chính thức, truy cập ngày 26/10/2026. [https://developers.google.com/maps/documentation/routes/vehicles-rm](https://developers.google.com/maps/documentation/routes/vehicles-rm).
+| Biến môi trường | Miền | Đơn vị |
+|---|---|---|
+| `RECOMMENDATION_PLACES_HTTP_ATTEMPTS` | 1–100 | lần gửi Places |
+| `RECOMMENDATION_ROUTES_HTTP_ATTEMPTS` | 1–1.000 | lần gửi Routes |
+| `RECOMMENDATION_ROUTES_TOTAL_ELEMENTS` | 1–100.000 | phần tử cộng dồn |
+| `RECOMMENDATION_PROVIDER_CONCURRENCY` | 1–32 | attempt cùng lúc |
+| `RECOMMENDATION_PROVIDER_DEADLINE_MS` | 1–100.000 | ms tính từ lúc khởi tạo accounting |
 
-[6] Google Maps Platform. “Text Search (New) — Places API (New).” Tài liệu chính thức, truy cập ngày 27/10/2026. [https://developers.google.com/maps/documentation/places/web-service/text-search](https://developers.google.com/maps/documentation/places/web-service/text-search).
+[ProviderAccounting](../src/bounded-contexts/recommendations/application/services/provider-accounting.ts) kiểm tra trước khi gửi. Trần đồng thời là chốt từ chối, không tạo thêm worker. Chế độ quan sát `observe-v1` vẫn đếm khi có instrumentation. `providerRequestOptionsVersion` kết hợp phiên bản Places, policy với các trần nếu bật và `price-all-v2` nếu yêu cầu giá. Đây là ngân sách tài nguyên của server, tách biệt với ngân sách VND của thành viên.
 
-[7] Google Maps Platform. “Nearby Search (New) — Places API (New).” Tài liệu chính thức, truy cập ngày 27/10/2026. [https://developers.google.com/maps/documentation/places/web-service/nearby-search](https://developers.google.com/maps/documentation/places/web-service/nearby-search).
+<a id="local-filters"></a>
 
-[8] Google Maps Platform. “REST Resource: places — Places API (New)” và “Place Data Fields (New).” Tài liệu chính thức, truy cập ngày 30/10/2026. [Place resource](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places), [data fields](https://developers.google.com/maps/documentation/places/web-service/data-fields).
+### 18.3. Trạng thái bộ lọc theo cấu hình local ngày 28/12/2026
 
-[9] Google Maps Platform. “RoutingPreference — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference](https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference).
+Đã kiểm tra `.env` bằng [validateEnvironment](../src/infrastructure/config/environment.validation.ts) và [configuration](../src/infrastructure/config/configuration.ts), sau đó đối chiếu [module](../src/bounded-contexts/recommendations/recommendations.module.ts) và [use case](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts). Đây là cấu hình của bản làm việc local. Biến môi trường tiến trình có thể ghi đè giá trị từ file. Không suy ra chính sách của một run cụ thể nếu chưa có request hoặc snapshot.
 
-[10] Google Maps Platform. “Method: computeRouteMatrix — Routes API.” Tài liệu chính thức, truy cập ngày 30/10/2026. [https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRouteMatrix).
+| Thành phần | Giá trị local | Kết quả thực tế khi tạo run |
+|---|---|---|
+| Môi trường và tìm kiếm | `development`, `average-adaptive` | Tâm trung bình, tối đa hai lần nới bán kính khi cần |
+| Ngân sách provider | Bật. Places 8 attempts, Routes 16 attempts, 2.500 phần tử, đồng thời 1, deadline 30.000 ms | Giới hạn tổng gửi. Không nâng trần 4 trang logic lên 8 trang |
+| Lọc nền | Luôn áp dụng trong pipeline run | Gộp trùng, kiểm đóng vĩnh viễn, bán kính, nhóm và đủ tuyến |
+| Giờ mở cửa | `openingFilter` bắt buộc từ client | `ANY` bỏ kiểm giờ, `OPEN_AT_REQUEST_TIME` hỏi hiện tại, `OPEN_AT_SCHEDULED_TIME` xét lịch hẹn |
+| Sắp đóng | Bật policy dev, 90 phút và mức phạt tối đa 0,15 | Có thể hạ điểm khi xác nhận đang mở lúc hẹn và biết giờ đóng. Không loại trực tiếp |
+| Open-Meteo | Adapter được khởi tạo trong module, không có cờ bật riêng trong luồng này | Bỏ `weatherPolicy` thì dùng `WARN_ONLY`. Chỉ xét dự báo cho nơi ngoài trời lọt Top-K |
+| Lọc ngoài trời | Không mặc định bật | Chỉ `filters.weatherPolicy="FILTER_OUTDOOR"` mới lọc trước khi định tuyến. Chỉ gốc `park` có exposure outdoor theo taxonomy hiện tại |
+| Traffic | `TRAFFIC_UNAWARE` mặc định | Có tính tuyến theo mode, không bật traffic-aware |
+| Giới hạn đi lại | `RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED=true` | Đo vượt ngưỡng sau ranking, không loại người hoặc nơi |
+| Ngân sách VND | Đo tự động sau ranking, có budget hợp lệ thì hỏi thêm giá | Không có hard filter giá. Không coi giá Google chưa rõ đơn vị là giá từng người |
+| Sức chứa và tiện ích | `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED=true` | Group fit chạy đối chứng. Parking và daylight chỉ đo bằng chứng |
 
+**Cách sử dụng.** Khi cần loại nơi đã đóng ở giờ hẹn và hạn chế công viên có dự báo mưa, dùng [body mẫu](#walkthrough) cho cả tạo và refresh. Khi refresh bổ sung `refresh=true` và đủ ba phiên bản kỳ vọng. Đây là hai lựa chọn độc lập. `FILTER_OUTDOOR` không tự bật kiểm giờ, không loại mọi địa điểm ngoài trời và không biến các phép đo shadow thành ràng buộc. Bỏ trường thời tiết khác với gửi `null`, giá trị null không hợp lệ.
 
-### Vòng thu thập preference và freshness
+**Cách xác nhận sau khi gọi.** Đọc `openingFilter`, `weatherPolicyRequested`, `weatherPolicyEffective`, `warnings` và `searchRadius` nếu có trong response tạo lượt hoặc GET run. Phân biệt các trường hợp sau.
 
-Meetup bắt đầu ở vòng 1 với trạng thái `COLLECTING`. Tạo recommendation giữ khóa meetup, kiểm tra organizer, chụp schedule, thành viên accepted và tag hiệu lực (ưu tiên preference meetup, sau đó dùng profile fallback), rồi ghi `LOCKED` và run `RUNNING` trong cùng transaction. Places và Routes chạy sau commit. Snapshot tag và fingerprint là dữ liệu nội bộ. Budget vẫn chưa ảnh hưởng ranking cho đến E2.
+| Quan sát | Kết luận được phép rút ra |
+|---|---|
+| Requested và effective đều `FILTER_OUTDOOR` | Policy được chọn. Chưa chứng minh đã gọi dự báo hay loại một nơi nào. Có thể không có park hoặc chưa có dữ liệu sử dụng được |
+| Requested `FILTER_OUTDOOR`, effective `WARN_ONLY` và có `WEATHER_FILTER_RELAXED` | Nếu giữ điều kiện thì mất toàn bộ ứng viên ở bước thời tiết, engine đã nới |
+| `WEATHER_DATA_UNAVAILABLE` | Thiếu dữ liệu ở ít nhất một phần luồng. Không xem đó là xác nhận không mưa |
+| `WARN_ONLY` nhưng không thấy `weatherWarning` | Có thể không có nơi ngoài trời trong Top-K, xác suất dưới ngưỡng hoặc dự báo không khả dụng |
+| Cần biết chính xác nơi nào bị loại vì mưa | Tra `recommendation_candidates.filter_reason` của run với `WEATHER_UNSUITABLE` và evidence. Chỉ nhìn `results` không đủ |
 
-Run `COMPLETED` giữ vòng khóa. Vote và finalize kiểm tra dưới khóa meetup rằng run thuộc vòng hiện tại, đang active, schedule và membership còn khớp, đồng thời áp dụng quyền, deadline và candidate hiện có. Thay đổi profile sau snapshot chỉ được dùng khi tạo run mới. Run không có round từ trước migration được đọc làm lịch sử với `STALE_CONTEXT`. Reopen giữ dữ liệu input và vote cũ, tăng round và loại run cũ khỏi quyết định mới.
+[Compose production](../compose.prod.yaml) nạp `.env.production`. Trong bản local đã kiểm tra, file này đặt `NODE_ENV=production` và không đặt các biến tìm kiếm, ngân sách provider, traffic và hai cờ shadow nêu trên. Nếu không có override khác thì mặc định là `medoid-fixed`, tắt budget provider tùy chọn, tắt hai cờ shadow, tắt phạt đóng cửa và dùng `TRAFFIC_UNAWARE`. Các giới hạn cố định của thuật toán và cơ chế chọn thời tiết theo request vẫn áp dụng. Đây không phải xác nhận cấu hình deployment thực tế.
 
-Run quá 120 giây được phục hồi khi đọc run hoặc khi organizer tiếp tục chạy/reopen. Recovery ghi `FAILED` với `RECOMMENDATION_RUN_TIMEOUT` và mở lại cùng round nếu run vẫn active. Worker hoàn tất muộn bị từ chối. Provider lỗi cũng mở lại cùng round. Client giữ nguyên idempotency key khi retry để tìm lại run cũ, dùng key mới sau khi đọc lại trạng thái và muốn tạo lần chạy khác.
+<a id="s19"></a>
 
-### 9.3 — ngữ cảnh lịch và đợt phản hồi
+## 19. Lỗi và khả năng phục hồi
 
-Cập nhật gợi ý có thể dùng lại input đã đóng. Bắt đầu lại mở poll và đợt sở thích mới trên cùng meetup. Recommendations đọc giờ chính thức, revision lịch, đợt phản hồi và vòng sở thích qua application port của Meetups. Snapshot của run mới dùng input explicit của đợt hiệu lực và fallback như lần đầu. GET, vote và finalize so cả revision/đợt để giữ run cũ ở trạng thái lịch sử, kể cả khi giờ hẹn quay về giá trị ban đầu.
+[AllExceptionsFilter](../src/presentation/http/filters/all-exceptions.filter.ts) trả DomainError với `statusCode`, `code`, `message`, `path` và `details` nếu có. DomainError không có ánh xạ riêng mặc định 409. HttpException giữ response riêng. Lỗi không xử lý trả 500. Bảng sau nhóm theo hành động phía client.
 
-Cả hai luồng chỉ tạo run qua lệnh tạo recommendation hiện có. Lưu giờ hoặc mở đợt mới tạo 0 run và 0 provider calls. Mỗi meetup có tối đa một run hiệu lực. Vote địa điểm gắn với đúng run. Lượt mới chạy pipeline theo policy đã phát hành, gồm E0 caps và ETA hiện hành khi E5 còn hoãn. [Doc 13 §9.3](13_implementation_plan.md#93-lưu-giờ-mới-cập-nhật-gợi-ý-và-bắt-đầu-lại)
+| HTTP và mã | Nguyên nhân và tác động | Cách xử lý |
+|---|---|---|
+| 400 `INVALID_INPUT`, `INVALID_RECOMMENDATION_REQUEST` | DTO, category, giới hạn hoặc scope refresh sai | Sửa payload, phân biệt nhóm và chỉ định |
+| 400 `MEETUP_INSUFFICIENT_PARTICIPANTS`, `INSUFFICIENT_VALID_MEMBERS`, `RECOMMENDATION_INSUFFICIENT_LOCATIONS` | Không đủ người nhận lời hoặc vị trí dùng được | Kiểm tra membership và chia sẻ vị trí |
+| 400 `INVALID_ROUTE_MATRIX_INPUT` | Trùng định danh, tọa độ hoặc K sai | Kiểm tra dữ liệu lập ma trận |
+| 401, 403 `MEETUP_FORBIDDEN`, `RECOMMENDATION_RUN_FORBIDDEN` | Phiên hoặc quyền không hợp lệ | Xác thực lại, kiểm tra host và tư cách thành viên |
+| 404 `MEETUP_NOT_FOUND`, `RECOMMENDATION_RUN_NOT_FOUND`, `RECOMMENDATION_CANDIDATE_NOT_FOUND` | Thiếu bản ghi, sai khóa hoặc cần một run completed | Đọc lại đúng meetup và run |
+| 409 `MEETUP_SCHEDULE_REQUIRED`, `PREFERENCE_COLLECTION_OPEN` | Thiếu lịch hoặc còn thời gian nhận sở thích | Chốt lịch, chờ hết hạn hoặc đóng sớm nếu đủ điều kiện |
+| 409 `PREFERENCE_ROUND_MISMATCH`, `MEETUP_SCHEDULE_REVISION_MISMATCH`, `MEETUP_COLLECTION_CYCLE_MISMATCH` | Client dùng phiên bản cũ | Đọc meetup trước khi thử lại |
+| 409 `RECOMMENDATION_STALE_CONTEXT`, `MEETUP_VOTING_CLOSED` | Lượt không còn hợp lệ hoặc hết hạn vote | Ngừng vote lượt cũ, kiểm tra lịch và vòng hiện tại |
+| 409 `IDEMPOTENCY_KEY_REUSED`, `RECOMMENDATION_EVENT_ID_REUSED` | Cùng ID khác nội dung | Chỉ dùng lại ID khi gửi cùng thao tác |
+| 409 `RECOMMENDATION_NOT_SHOWN` | Không có impression phù hợp | Ghi nhận lần hiển thị có thật trước feedback |
+| 409 `RECOMMENDATION_RUN_IN_PROGRESS`, `RECOMMENDATION_RUN_NOT_RUNNING` | Tranh chấp với lượt đang chạy hoặc đã kết thúc | Đọc trạng thái trước khi tạo mới |
+| 409 `RECOMMENDATION_REPLAY_UNAVAILABLE`, `RECOMMENDATION_REPLAY_VERSION_MISMATCH`, `RECOMMENDATION_REPLAY_MISMATCH` | Thiếu seed hoặc k, khác runtime, kết quả lệch | Giữ snapshot để điều tra, không thay bằng run mới khi đối chiếu |
+| 422 `INVALID_RECOMMENDATION_CONTEXT`, `INVALID_RECOMMENDATION_NUMERIC` | Mốc thời gian hoặc số liệu không hợp lệ | Kiểm tra nguồn và ghép cặp |
+| 422 `NO_ELIGIBLE_CANDIDATES` | Không qua được bộ lọc | Xem lý do, cân nhắc thay phạm vi |
+| 422 `NO_ROUTABLE_CANDIDATES` | Có nơi hợp lệ nhưng thiếu cột đầy đủ | Kiểm tra mode và vùng tuyến |
+| 503 `PLACE_SEARCH_UNAVAILABLE`, `ROUTE_MATRIX_UNAVAILABLE` | Không lấy được dữ liệu bắt buộc | Xem attempt, quota và deadline trước khi thử lại |
+| 503 `RECOMMENDATION_RUN_TIMEOUT` | Phát hiện lượt quá hạn | Đọc lại vòng và dùng request mới nếu cần |
+| 500 `INVALID_RECOMMENDATION_CONFIG`, `INTERNAL_SERVER_ERROR` | Cấu hình hoặc lỗi ngoài dự kiến | Điều tra phía server, không lặp vô hạn |
 
-### E0 — đo provider attempts theo run
+[HTTP attempt](../src/bounded-contexts/recommendations/infrastructure/adapters/provider-http-attempt.ts) phân loại timeout, rate limit, lỗi client, server, mạng và phản hồi sai. Places và Routes mặc định tối đa hai lần, 8.000 ms mỗi lần, có thể rút ngắn theo deadline. Với HTTP dưới 500 trừ 429, adapter dừng thử tiếp. Khi bật budget, chờ 150 ms trước retry nếu còn giờ. Không cộng hai giới hạn thời gian để suy ra cam kết latency toàn run.
 
-Generator vẫn dùng `providerCallBudget` cho số trang Places logic và planner dùng `routeElementLimit` cho từng batch. Application truyền một bộ đếm riêng cho mỗi run mới vào Places và Routes. Adapter ghi từng HTTP attempt và số elements trong payload Routes. Retry và chạy lại ma trận do traffic fallback dùng cùng bộ đếm. Trường `routeElementCount` trong snapshot giữ nghĩa số elements của ma trận kết quả cuối.
+Lỗi một cột có thể chỉ giảm k. Thiếu dự báo hoặc AI thường làm mất thông tin bổ sung. Khi lỗi không thuộc `RecommendationError` phát sinh trong khối tính chính, use case có thể quy về `PLACE_SEARCH_UNAVAILABLE`. Vì vậy cần xem stage và lỗi DB, kể cả khi mã bên ngoài nói về Places. Giao dịch ghi kết quả lỗi phải rollback trước khi đánh dấu failed. Nếu chính DB không truy cập được, cần kiểm tra lại trạng thái sau phục hồi.
 
-Policy E0 bật theo cấu hình và kiểm tra cap, concurrency, deadline trước HTTP dispatch. Run chạm giới hạn dùng lỗi provider hiện có. Nếu bật policy, run lưu suffix `+provider-budget-v1` kèm các giá trị giới hạn trong provider request options version. Replay dùng snapshot và không phát sinh attempts. Xem [báo cáo baseline và cách tái lập](recommendation_e0_baseline.md).
+<a id="s20"></a>
 
-### E1 — từ sở thích cá nhân tới kế hoạch tìm địa điểm
+## 20. Độ phức tạp và chi phí
 
-Luồng E1a có hai hướng. Từ snapshot sở thích accepted, engine tổng hợp mức quan tâm theo nhóm cha để chọn nhóm và nhánh tìm trong ngân sách E0. Khi Places trả kết quả, engine dùng `types` và `primaryType` để chuẩn hóa, dedup và xác định tag phù hợp. Ví dụ `food` chọn nhóm Ăn uống, `food_noodles` chọn nhánh Quán mì, provider type `noodle_shop` là một bằng chứng để suy ra nhánh và khớp tag. Các mã lưu trên API là activity tag của sản phẩm.
+Gọi $a$ là số bản ghi thô, $h$ số nơi gửi Routes, $f=|F|$, $b$ số cặp kích thước khối hợp lệ, $u$ số tag tối đa trong một hàng. Các ước lượng dưới đây giả thiết Map và Set tra cứu trung bình hằng số, comparator khóa có chi phí giới hạn và sắp xếp so sánh thông thường. Không gồm thời gian chờ mạng.
 
-Nhóm cha đếm mỗi người tối đa một lần. Nhánh chi tiết dùng mức ưu tiên của từng người, với quy tắc cùng trọng số cho organizer và participant. Thứ tự phá hòa ổn định. Khi cùng một candidate khớp cha và con, dùng lựa chọn khớp cụ thể nhất trên nhánh. Giữ nguồn query/page để audit và backlog nhánh bỏ qua vì cap. Chế độ cũ vẫn dùng filter do organizer gửi. Chế độ nhóm được yêu cầu tường minh, chụp cùng snapshot vòng và version policy. Xem [Doc 13 Mục 8.3](13_implementation_plan.md#83-e1--taxonomy-và-ngưỡng-di-chuyển-cá-nhân).
+| Thao tác | Thời gian ước lượng | Bộ nhớ phụ hoặc dữ liệu chính |
+|---|---|---|
+| Medoid, average | $O(n^2+n\log n)$, $O(n\log n)$ do sắp | $O(n)$ |
+| Kế hoạch nhóm | Duyệt $O(nu)$ và sắp nhóm, nhánh theo hỗ trợ | $O(nu)$ cho các tập hỗ trợ và tag |
+| Gộp, lọc một mức | $O(a\log a)$ khi số type mỗi bản ghi bị chặn | $O(a)$ |
+| Chọn kích thước và ghép tuyến | $O(nh+b\log b)$ với số mode cố định | $O(nh+b)$ |
+| Xây đặc trưng và utility | $O(nmu\log(1+u))$ gồm sắp tag | $O(nmu)$ nếu giữ chi tiết tag |
+| Hạng cá nhân | $O(mn^2+nm\log m)$ do `find` trong mỗi cột cho mỗi người | $O(nm)$ |
+| Đếm dominance | $O(m^2n)$ cho mọi strategy | $O(nm+m)$ gồm hạng, không lưu ma trận cặp đầy đủ |
+| Pool và phần đuôi | Tối đa $O(m^2)$ do lọc theo mức và `includes` | $O(m)$ |
+| Monte Carlo | $O(sn f\log(1+f))$ vì comparator tính lại hai tổng có trọng số | $O(n+f)$ mỗi lần, không giữ tất cả mẫu |
+| Sắp cuối | $O(m\log m)$ | $O(m)$ |
+| Lưu snapshot | Số hàng cỡ $O(a+nm+m)$, thêm chi phí index và JSON | Tăng theo số cặp và độ rộng evidence |
 
-E1b đưa ngưỡng cá nhân vào snapshot. Flag shadow bật đo trên cùng candidate/ETA. `tauSeconds` vẫn là tham số travel utility. Penalty đóng cửa chung được biểu diễn tường minh, tách khỏi điều chỉnh do vượt ngưỡng của từng member. Giữ routing và scoring phục vụ người dùng theo baseline cho đến khi qua gate.
+Min-sum và min-max chịu chi phí chung của hạng và dominance trong implementation hiện tại. Fair có thêm mô phỏng, đối chứng có thể gọi lại ranker. Khi $n$ lớn, số tuyến và tìm tuyến tính trong từng cột cùng tăng. Khi $f$ lớn, việc tính tổng lặp trong comparator là điểm cần đo trước khi tối ưu.
 
-#### Hợp nhất taxonomy
+**Cách tính chi phí.** Một job có thể có nhiều trang. Vòng lặp gọi trang và các batch Routes dùng await lần lượt. Dự báo cho các ứng viên khi lọc và giải thích cho nhiều place có thể được thực hiện song song. Mỗi trang logic có thể phát sinh nhiều HTTP attempt. Mỗi attempt Routes mang tích số origin và destination của riêng batch. Tổng gửi thực là tổng các tích qua retry, fallback và các lần mở rộng, khác `routeElementCount` logic lưu trên run. Không dùng số job thay hóa đơn. Mức giá, SKU và hạn mức tài khoản phải tra theo cấu hình dịch vụ tại thời điểm đo.
 
-Mọi run mới dùng `google-group-taxonomy-v4-unified`. Auth cung cấp một catalog active cho FE, AI và PUT. Request legacy tiếp tục nhận `restaurant`, `cafe`, `movie_theater`, `park`, `bar` và ánh xạ lần lượt về `food`, `coffee`, `movie`, `park`, `bar` sau khi canonicalize và tính hash. Legacy ưu tiên truy vấn chính của các nhóm được yêu cầu rồi thêm nhánh được ủng hộ trong chính các nhóm đó nếu còn lượt. Legacy có thể phân trang. Group mode suy nhóm từ accepted snapshot, ưu tiên truy vấn chính, nhánh được ủng hộ, biến thể và phân trang. Cả hai dùng restriction bán kính, thời gian mở cửa và cap E0. Candidate-only search giữ contract riêng.
+<a id="s21"></a>
 
-Cả hai request phân loại theo primaryType nhận diện được trước rồi dùng types. Ứng viên thiếu loại hoặc xung đột được ghi UNKNOWN. Legacy áp dụng OR trên category thực tế trong nhóm đã yêu cầu. Candidate từ query đúng nhóm vẫn có thể bị loại nếu loại thực khác. Dedup theo canonical ID, lưu provenance. Matching chấm tag phù hợp cụ thể nhất trên mỗi nhóm, ưu tiên avoid/high/normal khi các tag con cùng khớp.
+## 21. Quan sát và điều tra
 
-Run cũ giữ version, rank và feature snapshots, bao gồm những mode E1 đã dùng trước chuyển đổi. Exact retry dùng canonical hash cũ. Replay dùng feature đã lưu, không truy vấn Places/Routes hay tính lại taxonomy. [Kế hoạch và gate](13_implementation_plan.md#832-hợp-nhất-catalog-và-taxonomy) · [Đánh giá offline](recommendation_offline_evaluation.md#so-sánh-phần-bổ-sung-e1)
+[RecommendationObservabilityService](../src/bounded-contexts/recommendations/application/services/recommendation-observability.service.ts) định nghĩa bộ đếm, thời gian và dữ liệu pipeline. [ProviderAccounting](../src/bounded-contexts/recommendations/application/services/provider-accounting.ts) theo dõi logical calls, attempts, retries, profile, elements và lý do dừng. Chưa thể kết luận có dashboard bên ngoài chỉ từ việc tồn tại service này.
 
-### E2 — Shadow ngân sách cá nhân cho mọi ứng viên
+| Tín hiệu | Câu hỏi chẩn đoán |
+|---|---|
+| `recommendation_run_success_total`, `recommendation_run_failure_total` | Tăng lỗi ở giai đoạn nào, code gì? |
+| `recommendation_end_to_end_latency_ms` và thời gian theo stage | Nút thắt là tìm, tuyến, rank hay lưu? |
+| `recommendation_provider_http_attempts_total`, `recommendation_provider_http_outcomes_total` | Có 429, timeout hoặc dữ liệu không hợp lệ theo profile nào? |
+| `recommendation_route_elements_total` và `recommendation_provider_route_elements_dispatched_total` | Ma trận logic nhỏ nhưng chi phí gửi lớn do đâu? |
+| `recommendation_replay_consistency_total`, `recommendation_stale_context_total` | Khác phiên bản hay thay đổi meetup? |
+| `recommendation_weather_unavailable_total`, `recommendation_weather_relaxed_total`, `recommendation_traffic_fallback_total` | Có dùng chính sách giảm cấp không? |
 
-Recommendation lấy `budgetVnd` của mỗi member có location hợp lệ từ context lúc khóa vòng. Khi có ít nhất một budget hợp lệ (gồm `0`), engine yêu cầu `places.priceRange` trong các query Text Search của mọi nhóm, với mask giữ qua pagination. Adapter phân biệt request profile giá trong accounting E0. Candidate-only và run thiếu toàn bộ budget dùng mask cũ. Policy request-options `price-all-v2` được ghi cùng run.
+### 21.1. Trình tự điều tra theo run ID
 
-Giá nằm trong sidecar theo canonical ID, ngoài dữ liệu dùng để lọc, dedup và persist. Quan sát nhất quán dùng một lần. Giá trùng mâu thuẫn giữ trung tính. Parser Money xử lý VND chính xác đến nanos. Taxonomy dùng để đọc coverage và phân tích theo nhóm. Google REST chỉ trả khoảng giá gắn với địa điểm. Bằng chứng theo người hoặc xác nhận miễn phí cần nguồn đã xác minh. Sân thuê theo giờ, thuê phòng, giá nhóm và range không rõ đơn vị giữ `UNKNOWN`, kể cả khi parser thành công.
+| Triệu chứng | Kiểm tra theo thứ tự |
+|---|---|
+| Không có nơi | Tâm và bán kính → jobs và groups omitted → raw và unique → exclusions theo reason → cột đủ tuyến |
+| Thiếu K | So requestedK với effectiveK, số người có tọa độ và NO_ROUTE. Kiểm tra điều kiện dừng adaptive |
+| Hạng bất ngờ | Kiểm tag con, missingFlags, $U,V$, hạng lượng tử, số nơi trội, pool, seed và comparator |
+| ETA bất thường | Kiểm đơn vị giây, mode, batch index, routing preference yêu cầu và thực tế, static duration và fallback |
+| Chi phí tăng | So attempt với logical call theo profile. Tách retry, nhóm phương tiện, mức bán kính và traffic fallback |
+| Replay lệch | So phiên bản và k trước, sau đó so hàng đầu tiên khác key, metrics hoặc facts theo thứ tự |
+| AI không trả văn bản mong đợi | Kiểm source, locale, cache, enabled, timeout và factKeys. Không đưa khóa API vào trace |
 
-Mọi ứng viên đủ điều kiện đều được đánh giá. Với các cặp có ETA được chấm, `POSSIBLY_OVER` đòi hỏi cận dưới theo người lớn hơn budget; `NO_EVIDENCE_OVER` khi cận dưới bằng hoặc nhỏ hơn budget; trường hợp thiếu hoặc không so được trả `UNKNOWN`. Khoảng mở dùng được nếu có cận dưới đáng tin và bằng chứng theo người. Giá thiếu không được chuyển thành miễn phí.
+Khi so hai lượt cần giữ cùng tập thành viên, input, policy và phiên bản dữ liệu. Ghi nhận thiếu bằng chứng nếu logging chưa bật. Không suy ngược thời tiết hoặc giá từ việc một nơi vắng mặt ở Top-K.
 
-`all-candidate-budget-shadow-v2` áp mức thử tối đa 0,05 cho từng cặp có thể vượt. Fair Pareto dùng utility thử; min-sum và min-max dùng điều chỉnh cá nhân qua trung bình và cực đại. Closing dùng giá trị chung, travel shadow đo riêng. Hai lượt dùng cùng candidate, ETA, strategy và seed. Chỉ baseline được persist và dùng để trả kết quả/vote. Đọc và replay từ snapshot không cần Places hay Routes. Log tổng hợp ẩn budget shadow chi tiết khi có dưới năm member có budget; giá và signal từng người không vào log hay API.
+<a id="s22"></a>
 
-Xem [bằng chứng E2](recommendation_budget_shadow_evidence.md#v2--đánh-giá-budget-cho-mọi-ứng-viên) cho coverage, chi phí, lệnh tái lập và trạng thái gate.
+## 22. Quyền truy cập và riêng tư
 
-### E3 — Tâm nhóm và tự mở rộng bán kính
+| Dữ liệu | Sử dụng và lưu | Phạm vi hiển thị hoặc gửi ra ngoài |
+|---|---|---|
+| Vị trí người tham gia | Tính tâm và origin | Places nhận tâm tìm, Routes nhận điểm đi và đến. Không có trường tọa độ gốc từng người trong `viewerFeature` |
+| Địa điểm | Lưu ID, tên, tọa độ và dữ kiện | Client thấy thông tin nơi được trả. Open-Meteo dùng vị trí nơi đến và khoảng dự báo |
+| Sở thích và ngân sách | Context và snapshot vòng có dữ liệu cá nhân | Presenter bỏ `roundPreferenceSnapshot` và `preferenceFingerprint`. Chỉ người xem có feature khớp mới có matchedTags và utility của mình |
+| Di chuyển | ETA và khoảng cách theo cặp | `memberEtas` công khai trong nhóm các cặp participant ID và ETA có route OK, không chỉ ETA của viewer |
+| Điểm nhóm | Ranker, place, explanation | Ba fact bị lọc khi đọc run. AI dùng facts nội bộ nên không suy rộng quy tắc lọc này sang AI |
+| Phiếu và hành vi | Bảng phiếu, impression và feedback | Response có số phiếu và lựa chọn của viewer, không trả toàn bộ ledger |
+| Định danh và metadata | Dùng truy vết và replay | Presenter trải metadata còn lại, gồm requester, request hash và seed nếu có. Không coi response là dữ liệu ẩn danh |
 
-Baseline mặc định `medoid-fixed` dùng medoid và bán kính cố định. `average-adaptive` chọn `average-radius-v1`. Tâm bằng trung bình vĩ độ và kinh độ của participant accepted có location hợp lệ, trọng số bằng nhau. Sắp xếp tọa độ để kết quả ổn định. Unwrap kinh độ về độ lệch ngắn nhất so với kinh độ nhỏ nhất trước khi lấy trung bình; normalize kết quả về [-180°, 180°). Cách này xử lý cụm băng qua đường đổi ngày. Với tọa độ phân tán toàn cầu, tâm là một phép xấp xỉ xác định. Google Places bias và hậu kiểm tròn dùng cùng tọa độ tâm, giữ đúng biên. Routes dùng origin ban đầu và candidate-only dùng contract riêng.
+[GET run](../src/bounded-contexts/recommendations/application/use-cases/get-recommendation-run.use-case.ts) kiểm tra participant accepted và truyền participant ID vào presenter. Người có quyền đọc nhưng không có hàng feature có thể nhận `viewerFeature=null`. Tách quyền xem kết quả, tạo lượt và chốt. Cờ stale không thay thế kiểm tra quyền.
 
-Organizer nhập `filters.radiusMeters` làm mức đầu ở adaptive policy. Các mức tiếp theo tăng 1.000 m, tối đa hai lần, giữ <= `maxSearchRadiusMeters` và bỏ mức trùng. Vòng ban đầu ưu tiên một trang gốc cho mỗi nhóm. Nếu còn mức tiếp, tại vòng recovery giữ một lượt cho mức kế tiếp khi số lượt còn lớn hơn số nhóm. Với 4 lượt và 2 nhóm, vòng đầu có 2 lượt, vòng 3 km có thể dùng cả hai lượt còn lại. Nếu hết Places pages, vẫn có thể xét pool ở mức 4 km nếu còn tài nguyên Routes và thời gian.
+Không ghi token, key, tọa độ xuất phát hoặc prompt thô vào báo cáo sự cố. Dùng thông tin tổng hợp, mã run và lý do lỗi. Định danh giả vẫn cho phép nối dữ liệu giữa các hàng. Kiểm soát cả bản export và cache ngoài vòng đời snapshot. Tài liệu này không chứng nhận tuân thủ pháp lý.
 
-- Hậu kiểm pool tích lũy trước khi thêm query ở mức mới. Job mới bắt đầu trang đầu. Trong cùng mức, query gốc và nhánh của planner đứng trước phân trang. Giữ E1 taxonomy, opening/weather và E2 price evidence. Canonical provider ID khử trùng qua các mức và provenance nội bộ ghi bán kính query, nhóm, nhánh và trang. Candidate cap áp vào tập sau lọc tại mỗi mức, giữ thứ tự xác định.
-- Routes cache theo destination ID và tọa độ trong cùng run với tập origins cố định. Tái dùng cả route hợp lệ và xác nhận không có route. Khi đổi traffic policy, xóa phần đã kiểm tra và chạy lại toàn bộ ma trận của vùng hiện tại. Route element thiếu, malformed hoặc lỗi provider không được dùng làm tín hiệu mở rộng. Snapshot `routeElementCount` vẫn là kích thước ma trận cuối. E0 accounting ghi tổng thực gửi qua mọi mức và retry.
-- Dừng khi có ít nhất một ứng viên đủ route. `effectiveK = min(requestedK, routableCount)`, warning `RESULT_COUNT_BELOW_REQUESTED_K` khi thiếu K. Một candidate vẫn được vote và cần organizer chốt. Deadline, round lock và retry giữ hành vi cũ.
-- Kết quả rỗng xác nhận được trả `NO_ELIGIBLE_CANDIDATES` hoặc `NO_ROUTABLE_CANDIDATES`. Hỏng Places/Routes, quota hoặc hết cap provider/deadline trước khi đủ dữ liệu dùng nhóm lỗi provider tương ứng. Failed run đi qua recovery hiện có.
-- `searchRadius` lưu trong JSONB preference-round snapshot. RUNNING/FAILED có policy version và bán kính ban đầu. COMPLETED thêm bán kính dùng để trả kết quả và số lần tăng. Các giá trị hoàn tất được lưu trong transaction snapshot kết quả. Projection công khai chỉ trả radius metadata, không trả tâm. Medoid và run cũ omit trường. Exact retry và replay không truy vấn provider.
+<a id="s23"></a>
 
-Dùng `RECOMMENDATION_SEARCH_POLICY` để chọn `medoid-fixed` (mặc định), `average-fixed` (đối chiếu) hoặc `average-adaptive` (pilot). Hai policy tâm trung bình cần đầy đủ cap E0 đã validate. Giữ default đến khi guardrail và release contract được duyệt. [Bằng chứng và tái lập](recommendation_e3_evidence.md)
+## 23. Dữ liệu và đánh giá ngoại tuyến
 
+```mermaid
+flowchart TD
+  A[Run completed trong cửa sổ] --> B[Candidate và feature snapshot]
+  A --> C[Impression và feedback]
+  B --> D[Dataset builder]
+  C --> D
+  D --> E[JSONL và manifest]
+  B --> F[Xếp lại bằng ba strategy]
+  C --> G[Gán nhãn trên tập đã hiển thị]
+  F --> H[Thứ tự mới của các impression]
+  G --> H
+  H --> I[Metrics và phân nhóm]
+  I --> J[Report JSON]
+  K[Kiểm tra cửa sổ train, validation, test] --> J
+```
 
-## E4 — Category, weather và phương tiện cá nhân
+Hai nhánh xuất dữ liệu và đánh giá cùng đọc snapshot. Evaluator không huấn luyện mô hình từ tệp JSONL vừa xuất.
 
-- Context dùng `expectedAttendeeCount` từ accepted snapshot cho group fit; tâm và Routes vẫn dùng người có vị trí hợp lệ. Trường mới nằm trong JSONB snapshot của vòng và không được project ra public API. Phân tích offline giữ `groupSize` đo member features cùng `expectedAttendeeCount` nullable cho lịch sử.
-- Khi `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED=true`, Text Search thêm hai trường group/booking trên query ăn uống, cà phê, tráng miệng, bar, giải trí hoặc nhạc sống. Query rạp, TTTM hoặc văn hóa thử parking. Profile được tính theo loại query, áp dụng evidence theo loại thật của ứng viên. Duplicate merge theo canonical ID. Trường vắng hoặc mâu thuẫn trung tính. Raw amenities giữ trong bộ nhớ run, báo cáo chỉ dùng aggregate.
-- `group-fit-shadow-v1` dùng cùng features, ETA, seed và strategy. Cấu hình thử nhóm từ 10 người, trừ 0,05 khi có `goodForGroups=false`. Đây là điều chỉnh dùng chung cho candidate trong objective ETA hoặc utility của fair Pareto. Booking/parking không cộng phạt. Daylight tính theo tọa độ, instant và timezone, với fallback timezone cho vùng pilot TP.HCM. `solar-elevation-v1` là xấp xỉ thiên văn theo ngày, dùng cho thông tin shadow.
-- Chọn weather policy theo request. `WARN_ONLY` dùng một batch Open-Meteo cho kết quả outdoor hiển thị với timeout tối đa 1.500 ms trong ngân sách còn lại. Mốc cuối giờ mô tả lượng mưa và xác suất của giờ trước. Ví dụ 18:30 giờ địa phương đọc giá trị gắn 19:00. Persist evidence trong JSONB và project cảnh báo theo ứng viên.
-- Preference lưu riêng mode do từng actor khai báo. Context snapshot mode khai báo và hiệu lực, dùng `TWO_WHEELER` khi thiếu hoặc null. Planner chia nhóm origin theo mode và ghép cùng tập destination. ETA mới đi vào ranking hiện có. E3 cache theo phạm vi run với origins/modes cố định và giữ fallback toàn ma trận. Client tiếp tục retry bằng cùng key/payload, replay dùng feature lịch sử.
+### 23.1. Dòng dữ liệu và tránh rò rỉ nhãn
 
-Tắt cờ suitability để dừng E4a và gửi `filters.weatherPolicy: "OFF"` để bỏ qua forecast cho run mới. Áp migration `1792390000000` trước khi triển khai code đọc `travel_mode`. Khi rollback ứng dụng, giữ cột để bảo toàn phương tiện đã lưu. Migration down chặn thao tác xóa cột nếu còn giá trị đã khai báo. [Roadmap và điều kiện phát hành E4](13_implementation_plan.md)
+[TypeORM source](../src/bounded-contexts/recommendations/infrastructure/persistence/typeorm/typeorm-offline-evaluation-source.ts) chọn completed theo `requested_at` trong $[from,to)$ và có thể lọc algorithm hoặc config. [Builder](../src/bounded-contexts/recommendations/application/offline/offline-dataset-builder.service.ts) sắp ổn định, nối impression với candidate và feature của đúng người. Thiếu một trong hai làm tăng `incompleteSnapshotImpressionCount` và bỏ hàng. Candidate chưa hiển thị vẫn là unknown.
 
-## Bản bàn giao 8.8 — ETA tại thời điểm gọi Routes
+Một hàng ứng với một lượt, một thành viên và một địa điểm mà người đó đã thấy. Pseudonym gồm `p_` và 24 ký tự hex đầu của HMAC-SHA256 trên participant ID với salt của đợt xuất. Thay salt làm thay liên kết. Tệp vẫn có run ID và khóa địa điểm. Feature lấy từ snapshot lúc đề xuất. Nhãn và rawEvents đứng riêng, không đưa lượt vote, favorite hoặc kết quả chốt vào feature đầu vào.
 
-E5 ở trạng thái Deferred / Not promoted. Một run tính ma trận theo mode đã snapshot, có thể cần nhiều batch, retry và một lần fallback toàn ma trận khi policy yêu cầu. Adapter không gửi `departureTime`. `scheduledAt` vẫn dùng cho logic giờ hẹn, opening và weather pilot. ETA hiển thị ước tính thời gian di chuyển; nó chưa phản ánh dự báo ở giờ đi của meetup tương lai.
+[FeedbackLabelPolicy](../src/bounded-contexts/recommendations/application/offline/feedback-label.policy.ts) lấy mức cao nhất ở [bảng sự kiện](#s15). Ghép theo cùng candidate và cùng participant, riêng lựa chọn chung được áp dụng cho mọi người đã thấy nơi đó. Phép ghép này không tự kiểm tra thứ tự `occurredAt` so với `shownAt` hay đặt cửa sổ kết thúc cho nhãn. Khi sử dụng làm dữ liệu nghiên cứu, cần kiểm toán mốc thời gian và mức trưởng thành của nhãn.
 
-Release smoke kiểm chứng `medoid-fixed`, `TRAFFIC_UNAWARE`, travel shadow/suitability OFF, request weather `OFF` và E2 budget shadow tự động. Run thông thường mặc định `WARN_ONLY`. Mixed vehicle vẫn áp dụng. Trong production profile, closing penalty OFF. Trường `searchRadius` hoặc weather warning được đọc theo snapshot/response của từng run. GET, exact retry và replay giữ kết quả lưu trước khi đổi policy. Vote/finalize tiếp tục kiểm tra vòng active và deadline, kể cả khi một candidate duy nhất được hiển thị. [Kết quả kiểm chứng và runbook](13_implementation_plan.md#88-bàn-giao-và-release)
+### 23.2. Hai nghĩa khác nhau của chia thời gian
+
+[Time split](../src/bounded-contexts/recommendations/application/offline/time-split.policy.ts) yêu cầu mỗi khoảng có đầu nhỏ hơn cuối, có thứ tự, không chồng lấn và dùng biên trái đóng, phải mở. [CLI](../src/scripts/recommendation-offline-evaluate.ts) kiểm tra khoảng ngoài bao trùm cả ba và ghi chúng vào report. Lời gọi `evaluator.evaluate` thực tế nhận khoảng ngoài và k. Báo cáo strategy là tổng hợp cho khoảng ngoài, không tự động là điểm test riêng. Muốn đánh giá một khoảng độc lập phải lọc tập vào phù hợp và đối chiếu timestamp.
+
+[OfflineEvaluatorService](../src/bounded-contexts/recommendations/application/offline/offline-evaluator.service.ts) chạy lại ba strategy trên toàn bộ feature với seed và effectiveK của từng run. Sau đó chỉ ghép các khóa có impression, dùng hạng mới để sắp và giữ `originalRank`. Tham số CLI `--k` thay ngưỡng metric, không thay kích thước pool của lượt cũ. Lỗi thiếu thông tin tái lập có thể khiến một strategy báo `UNAVAILABLE`. Trình đánh giá dùng config runtime, cần đối chiếu version khi gộp nhiều đợt.
+
+### 23.3. Nguồn dữ liệu và phạm vi suy luận
+
+| Nguồn | Dùng để kiểm tra | Giới hạn |
+|---|---|---|
+| [Bộ OSM](recommendation_osm_test_dataset.md) | Phân bố địa lý và kịch bản nhóm | POI và vị trí mô phỏng không xác nhận kết quả hay giá Google |
+| [Đặc tả dataset V2](recommendation_dataset_v2_vi.md) và [runner](../test/support/dataset-v2/run.ts) | Ca giả lập, oracle, trace, replay, so strategy | Cần tách số thiết kế, ca chạy và số biến thể |
+| [Fixture offline](../test/support/recommendation-offline-dataset.fixture.ts) | Tạo snapshot và tương tác có kiểm soát | Hành vi được sinh theo kịch bản |
+| [Bằng chứng giá](recommendation_budget_shadow_evidence.md) và [taxonomy](recommendation_e1_report.md) | Kiểm tra độ phủ trường và type quan sát được | Có trường giá không đồng nghĩa biết đơn vị từng người |
+| Snapshot từ cơ sở dữ liệu được chọn | Đánh giá phản hồi đã quan sát | Có thiên lệch do chính danh sách từng hiển thị. Không mặc định là dữ liệu production |
+
+### 23.4. Xuất trên cơ sở dữ liệu thử nghiệm
+
+Cần cấu hình kết nối test chỉ đọc và `OFFLINE_DATASET_PSEUDONYMIZATION_SALT` ở môi trường chạy. Lệnh PowerShell sau minh họa các mốc hợp lệ. Chọn tệp đích mới trong thư mục được phép lưu dữ liệu.
+
+```powershell
+npm.cmd run recommendation:offline-evaluate -- --from 2026-09-01T00:00:00Z --to 2026-12-01T00:00:00Z --train-from 2026-09-01T00:00:00Z --train-to 2026-10-01T00:00:00Z --validation-from 2026-10-01T00:00:00Z --validation-to 2026-11-01T00:00:00Z --test-from 2026-11-01T00:00:00Z --test-to 2026-12-01T00:00:00Z --algorithm-version recommendation-engine-v2 --config-version recommendation-config-dev-v2 --k 3 --output ./tmp/meetup-eval.jsonl
+```
+
+[Writer](../src/bounded-contexts/recommendations/infrastructure/offline/offline-evaluation-artifact-writer.ts) ghi file đích, thêm `.manifest.json` và `.report.json` vào tên đó. Kiểm nguồn, số hàng, phiên bản nhãn, checksum, dữ liệu thiếu và trạng thái strategy trước khi đọc metrics. Nếu không có impression đánh giá được, xem `NO_EVALUABLE_IMPRESSIONS_IN_WINDOW`. Hướng dẫn chi tiết ở [offline evaluation](recommendation_offline_evaluation.md).
+
+<a id="s24"></a>
+
+## 24. Chỉ số và kết quả kiểm chứng
+
+### 24.1. Chỉ số có trong evaluator
+
+[rankingMetrics](../src/bounded-contexts/recommendations/application/offline/offline-metrics.service.ts) nhóm theo **run và participant** trên các hàng shown có nhãn. Do đó `evaluableRunCount` đếm nhóm quan sát, có thể nhiều hơn số run duy nhất. Gọi $y_r$ là nhãn vị trí thứ $r$ sau khi sắp tập đã thấy theo hạng của strategy, $q$ là cutoff metric.
+
+$$
+\operatorname{Hit}@q=\mathbf{1}\{\max_{1\le r\le q}y_r>0\},\qquad
+\operatorname{DCG}@q=\sum_{r=1}^{\min(q,N)}\frac{2^{y_r}-1}{\log_2(r+1)},\qquad
+\operatorname{NDCG}@q=\frac{\operatorname{DCG}@q}{\operatorname{IDCG}@q}.
+$$
+
+$N$ là số hàng của nhóm. IDCG dùng nhãn xếp giảm. HitRate là trung bình Hit trên nhóm có ít nhất một nhãn dương. NDCG chỉ lấy nhóm có IDCG dương. Cả hai nằm trong $[0,1]$, cao hơn tốt hơn. Mẫu số rỗng cho null. Coverage bằng số nhóm đánh giá được chia tổng nhóm có hàng shown và nhãn, null khi không có nhóm. Đây không phải tỷ lệ mọi ứng viên được hiển thị.
+
+Ví dụ nhãn theo hạng là 0, 2, 1. Với $q=2$, Hit bằng 1, DCG bằng $3/\log_2(3)$, IDCG bằng $3+1/\log_2(3)$ và NDCG xấp xỉ 0,5213. Nếu cả ba bằng 0, nhóm bị loại khỏi trung bình thay vì ghi NDCG bằng 0.
+
+`averageEtaSeconds`, `averageGroupUtility` và `averageLeastMiseryUtility` ở evaluator lấy trung bình trên **hàng impression ghép được**. Một nơi xuất hiện cho nhiều người đóng góp nhiều lần. Đọc breakdown theo group size, category và cặp algorithm/config. Nếu mọi nhóm đều đã thấy tối đa q nơi thì HitRate trên các nhóm có tương tác dương có thể luôn bằng 1. Không dùng riêng con số đó để quyết định strategy.
+
+### 24.2. Chỉ số phân tích bổ sung
+
+Các định nghĩa sau giúp phân tích một danh sách $S$ mà không mặc định có sẵn field cùng tên trong report.
+
+| Đại lượng | Cách tính và diễn giải |
+|---|---|
+| MeetUp list utility của người $i$ | $B_i(S)=\sum_{r=1}^k d_r U_{i,j_r}/\sum_{r=1}^k d_r$, với $d_r=1/\log_2(r+1)$ và $j_r$ là nơi hạng $r$ |
+| Bảo vệ người ít hài lòng | $\min_i B_i(S)$, khác với $L_j$ của một nơi |
+| Trung bình list utility | $\sum_i B_i(S)/n$, cao hơn tốt hơn |
+| Độ chênh ETA | $D_j$ tính bằng giây, xem cùng max và mean vì chênh nhỏ vẫn có thể đi xa |
+| Vote coverage | Số người đã xem và có phiếu hợp lệ chia số người đã xem trong cùng lượt |
+| Selection conversion | Tỷ lệ lượt có địa điểm được chốt trong các lượt đã hoàn thành và được hiển thị cùng cửa sổ quan sát |
+| Jaccard Top-K | Kích thước giao chia kích thước hợp, đo trùng tập chứ không đo thứ tự |
+
+Với D, B, A ở [ví dụ](#s13), điểm danh sách có chiết khấu theo hạng của ba người xấp xỉ 0,724, 0,675 và 0,595. Mức thấp nhất khoảng 0,595, khác với $L_D=0,6596$ của riêng nơi đầu tiên. Lấy trung bình các $L_j$ cũng không tương đương với lấy minimum sau khi tính điểm danh sách theo người. Với danh sách hoặc mẫu số rỗng, báo không xác định.
+
+### 24.3. So sánh Top-1 trên 150 kịch bản tổng hợp
+
+Chạy [ranker-sim-v1](../test/support/dataset-v2/offline.ts) ngày 27/12/2026 ở `72bd6ed`, config `recommendation-config-dev-v2`, seed sinh dữ liệu `20261218`, 50 ca mỗi nhóm, 2–6 người, 4–9 địa điểm và k bằng 3. Mỗi dòng là trung bình trên 50 nơi **đứng đầu** của strategy. Cột max là trung bình của chuyến dài nhất mỗi ca. Bảng này không dùng mẫu số impression của mục 24.1.
+
+| Nhóm | Strategy | ETA trung bình (s) ↓ | ETA max (s) ↓ | Least misery ↑ |
+|---|---|---:|---:|---:|
+| Cân bằng | fair-pareto-v1 | 477,50 | 558,82 | 0,6214 |
+| Cân bằng | min-sum | 472,85 | 564,22 | 0,6197 |
+| Cân bằng | min-max | 477,50 | 558,82 | 0,6214 |
+| Một người ở xa | fair-pareto-v1 | 987,48 | 1657,70 | 0,4030 |
+| Một người ở xa | min-sum | 903,05 | 1752,96 | 0,3924 |
+| Một người ở xa | min-max | 1048,37 | 1453,50 | 0,4245 |
+| Sở thích xung đột | fair-pareto-v1 | 531,16 | 621,86 | 0,4714 |
+| Sở thích xung đột | min-sum | 467,72 | 556,22 | 0,4846 |
+| Sở thích xung đột | min-max | 476,41 | 552,62 | 0,4831 |
+
+Trong nhóm có người ở xa, min-max giảm trung bình chuyến dài nhất 299,46 giây so với min-sum, đồng thời tăng ETA trung bình 145,32 giây. Fair chọn khác min-sum ở 21/50 ca nhóm này. Khi sở thích xung đột, fair có least misery trung bình thấp hơn cả hai phương án so sánh. Tần suất theo hạng không đồng nhất với tối đa hóa điểm nhỏ nhất. Các ca này không có nhãn người dùng, không đủ kết luận strategy nào được ưa thích hơn.
+
+Dấu vết tái hiện `snapshotsSha256` là `f8e3790c5e682e5ae90416d450829ffc59f5485c9762f73da31a419064bd833c`. Xem lệnh ở [kiểm thử](#s25).
+
+### 24.4. Bằng chứng về tìm kiếm và chi phí
+
+[Báo cáo ba search policy](recommendation_e3_evidence.md) dùng fixture Nest HTTP với PostgreSQL và Redis local, Google giả lập, 4 trang logic, trần 8 và 12 attempts, 300 phần tử, concurrency 1, deadline 30 giây. Mỗi cặp kịch bản và policy chỉ chạy một lượt. Trường hợp một người ở xa tại bán kính 2 km cho 0 nơi đủ tuyến ở medoid và 1 nơi ở cả hai nhánh average. Không thể suy ra tỷ lệ thành công tổng thể từ một lượt.
+
+[Bằng chứng weather và mode](recommendation_e4_evidence.md) tách phép đo provider thật khỏi fixture. Trong lần chạy mock của mục 25, ca so sánh thời tiết ghi 6 phần tử khi tắt và 4 khi lọc. Hai phần tử tránh gửi là kết quả của đúng ca này, không phải tỷ lệ tiết kiệm chung.
+
+<a id="s25"></a>
+
+## 25. Kiểm thử và tái hiện
+
+| Phạm vi | Tệp tiêu biểu | Điều có thể xác nhận |
+|---|---|---|
+| Utility, thiếu dữ liệu và biên | [member utility](../src/bounded-contexts/recommendations/application/services/member-utility.service.spec.ts), [closing](../src/bounded-contexts/recommendations/application/services/closing-soon.evaluator.spec.ts) | Công thức, kiểm số và mốc đóng |
+| Pareto, hòa và seed | [group ranker](../src/bounded-contexts/recommendations/application/services/group-ranker.service.spec.ts) | Đối chiếu tính tay và lặp lại thứ tự |
+| Tìm kiếm và tuyến | [candidate](../src/bounded-contexts/recommendations/application/services/candidate-generator.spec.ts), [planner](../src/bounded-contexts/recommendations/application/services/route-batch-planner.spec.ts), [matrix](../src/bounded-contexts/recommendations/application/services/route-matrix.service.spec.ts) | Phân trang, giới hạn và lỗi từng phần |
+| Ngữ cảnh | [orchestration](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.spec.ts), [weather](../src/bounded-contexts/recommendations/application/services/weather-policy.spec.ts) | Luồng ứng dụng với provider thay thế |
+| Quyền hiển thị và AI | [presenter](../src/bounded-contexts/recommendations/application/services/recommendation-result.presenter.spec.ts), [AI service](../src/bounded-contexts/recommendations/application/services/ai-explanation.service.spec.ts) | ETA chung, điểm riêng và cache hoặc fallback |
+| Offline | [evaluation](../src/bounded-contexts/recommendations/application/offline/offline-evaluation.spec.ts), [scenarios](../src/bounded-contexts/recommendations/application/offline/offline-evaluation-scenarios.spec.ts) | Nhãn, định danh giả, split và strategy |
+| HTTP đơn lập | [candidate-only](../test/recommendations.e2e-spec.ts) | Ánh xạ năm lỗi HTTP với use case mock |
+| PostgreSQL | [integration](../test/recommendations.integration-spec.ts) | Migration lên xuống, atomicity, rollback, retention, dataset |
+| HTTP kết hợp DB | [recommendation runs](../test/recommendation-runs.e2e-spec.ts) | Nest, PostgreSQL, Redis, provider giả lập, lịch, vote và replay |
+
+Từ thư mục backend đã cài dependency, dùng PowerShell. Thư mục tạm riêng giữ kết quả các lần chạy không ghi đè nhau.
+
+```powershell
+node node_modules/jest/bin/jest.js --runInBand --testPathPatterns=bounded-contexts/recommendations --silent
+node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand --runTestsByPath test/recommendations.e2e-spec.ts
+$out = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+node -r ts-node/register/transpile-only -r tsconfig-paths/register test/support/dataset-v2/run.ts mock "$out/mock" --verify
+node -r ts-node/register/transpile-only -r tsconfig-paths/register test/support/dataset-v2/run.ts offline "$out/offline"
+```
+
+Đọc `mock-report.json` và `offline-report.json` trong hai thư mục tương ứng. Ở lần kiểm chứng 27/12/2026, 32 suite unit với 194 test và 5 ca HTTP đơn lập đạt. Lượt unit đầu có một test thời tiết vượt 5 giây, các lượt chạy lại với 30 giây và với mặc định đều đạt. Mock chạy 266 kịch bản, 267 lượt với biến thể, 1.103/1.103 assertion đạt. Runner ghi 272 mục thiết kế, 6 mục experimental, 5 nhóm nhánh còn thiếu bằng chứng. Không diễn giải số assertion như phần trăm bao phủ source.
+
+Hai lệnh dưới cần **PostgreSQL và Redis thử nghiệm riêng** theo cấu hình test. Suite có thao tác migration và dọn dữ liệu. Không dùng DB đang phục vụ người dùng. Chúng không nằm trong số test đã chạy nêu trên.
+
+```powershell
+npm.cmd run test:integration -- --runTestsByPath test/recommendations.integration-spec.ts
+npm.cmd run test:e2e -- --runInBand --runTestsByPath test/recommendation-runs.e2e-spec.ts
+```
+
+<a id="s26"></a>
+
+## 26. Quyết định thiết kế và đánh đổi
+
+Bảng phân tích hệ quả từ mã hiện hành. Các lý do dưới đây là diễn giải kỹ thuật, không thay thế biên bản quyết định của nhóm.
+
+| Bối cảnh | Cách giải quyết | Lợi ích và chi phí |
+|---|---|---|
+| Đường đi khác khoảng cách thẳng | Dùng tâm để tìm, ETA để chấm | Giảm số tuyến phải hỏi nhưng nơi tốt ngoài bán kính có thể bị bỏ qua |
+| Nhiều tiêu chí khác đơn vị | Đưa về cùng thang trước khi cộng | Dễ truy vết, phụ thuộc trọng số và điểm mặc định |
+| Mức hài lòng khác nhau | Pareto trên hạng, Monte Carlo trên trọng số | Giảm phụ thuộc vào một bộ trọng số người cố định, mất thông tin về độ chênh điểm |
+| Cần so sánh phương pháp | Chung ranker và dữ liệu cho ba strategy | Hạn chế chênh do cách ghép dữ liệu, baseline vẫn tốn bước tính Pareto |
+| Chất lượng dữ liệu giá và tiện ích không đều | Đo shadow tách riêng | Có thể xem mức đổi Top-K trước khi áp dụng, tốn chi phí lấy thêm trường và tính lại |
+| Provider thay đổi theo thời gian | Lưu feature, version và seed | Kiểm chứng hạng không cần gọi lại, tăng dung lượng và trách nhiệm bảo vệ dữ liệu |
+| Nhu cầu giải thích | Facts theo luật và AI theo yêu cầu | Có fallback xác định, cần kiểm soát khác biệt dữ liệu giữa hai projection |
+| Hành vi đến sau kết quả | Tách ledger và offline evaluation | Hạn chế rò rỉ nhãn vào scoring, vẫn có thiên lệch do tiếp xúc |
+
+<a id="s27"></a>
+
+## 27. Hạn chế và hướng nghiên cứu
+
+- **Phạm vi tìm kiếm.** Ngân sách trang và điều kiện dừng khi đủ một cột có thể làm danh sách ngắn hoặc thiếu nhóm sở thích thiểu số. Đánh giá độ phủ theo từng nhóm hữu ích hơn chỉ đếm địa điểm.
+- **Dữ liệu.** Thiếu sở thích và chất lượng cùng có thể dẫn tới điểm 0,6. Cần đọc missingFlags khi phân tích người mới. Đơn vị giá và forecast thiếu không chứng minh phù hợp.
+- **Thời gian.** ETA tại lúc gọi có thể lệch đáng kể so với lúc đi. Việc dự báo khởi hành cho từng người cần dữ liệu và kiểm định riêng.
+- **Công bằng.** Việc chuyển sang hạng làm hai phương án cách xa nhau về điểm có thể chỉ chênh một bậc. Kiểm tra độ nhạy theo trọng số, seed và nhóm có người ở xa trước khi diễn giải kết quả.
+- **Đánh giá.** Lượt chưa hiển thị thiếu nhãn. Vote phụ thuộc thứ tự hiển thị, cơ hội tham gia và quyết định của host. Tách thời gian thực sự và kiểm soát phản hồi đến muộn là điều kiện cho nghiên cứu learning-to-rank. Chưa có bước train, triển khai model hay tự cập nhật tham số trong pipeline này.
+- **Vận hành.** Replay phụ thuộc snapshot còn lưu và runtime tương thích. Kết quả benchmark giả lập không cho biết độ trễ, chi phí tiền tệ hoặc độ tin cậy trên production.
+
+<a id="s28"></a>
+
+## 28. Kết luận
+
+MeetUp chuyển ngữ cảnh của nhóm thành tập nơi có thể đi được, tính điểm từng người và trả một danh sách ngắn có thể giải thích. Khi kiểm tra một đề xuất, cần tách ba câu hỏi. Địa điểm có được tìm thấy và qua lọc không? Mỗi thành viên xếp nó ở đâu? Nó có thường vào Top-K khi thay đổi trọng số hay không? Snapshot trả lời hai câu sau trong phạm vi dữ liệu đã lưu. Trace tìm kiếm và bằng chứng provider bổ sung cho câu đầu. Phiếu bầu và quyết định chốt vẫn thuộc về nhóm.
+
+<a id="s29"></a>
+
+## 29. Tài liệu tham khảo
+
+### Nghiên cứu
+
+- Dimitris Sacharidis, [Top-N Group Recommendations with Fairness](https://dsachar.net/publication/2019-sac-s/), SAC 2019. Cơ sở đối chiếu cho thứ hạng nhóm và công bằng ở mục 3 và 12.
+- Thi Ngoc Trang Tran, Alexander Felfernig và Viet Man Le, [An overview of consensus models for group decision-making and group recommender systems](https://link.springer.com/article/10.1007/s11257-023-09380-z), User Modeling and User-Adapted Interaction 34, 2024. Tổng quan cách tổng hợp sở thích và đồng thuận.
+- Kalervo Järvelin và Jaana Kekäläinen, [Cumulated Gain-based Evaluation of IR Techniques](https://researchportal.tuni.fi/en/publications/cumulated-gain-based-evaluation-of-ir-techniques/), 2002. Cơ sở của đánh giá theo độ lợi tích lũy. Mục 24 ghi riêng hàm gain trong mã MeetUp.
+
+### Hợp đồng provider
+
+- Google Maps Platform, [Text Search (New)](https://developers.google.com/maps/documentation/places/web-service/text-search) và [Get a route matrix](https://developers.google.com/maps/documentation/routes/compute_route_matrix). Đối chiếu query, origin, destination và phần tử tuyến ở mục 8–10.
+- Open-Meteo, [Weather Forecast API](https://open-meteo.com/en/docs). Đối chiếu trường lượng mưa và xác suất theo giờ ở mục 9.
+- Google, [Structured outputs](https://ai.google.dev/gemini-api/docs/structured-output). Đối chiếu schema sinh lời giải thích ở mục 14.
+
+### Bằng chứng nội bộ
+
+- [Đếm lần gọi và chi phí](recommendation_e0_baseline.md), [độ phủ taxonomy](recommendation_e1_report.md), [giá và đơn vị](recommendation_budget_shadow_evidence.md).
+- [Tâm và bán kính](recommendation_e3_evidence.md), [thời tiết, tiện ích và mode](recommendation_e4_evidence.md).
+- [Xuất dữ liệu](recommendation_offline_evaluation.md), [vận hành retention](recommendation_retention_runbook.md), [lịch hẹn](23_meetup_scheduling_summary.md).
+
+Các báo cáo nội bộ phản ánh phiên bản và fixture ghi trong từng tệp. Khi kiểm chứng hành vi hiện hành, xem trực tiếp symbol được liên kết bên dưới.
+
+<a id="app"></a>
+
+## Phụ lục A. Tra cứu từ đầu vào đến kết quả
+
+| Câu hỏi | Điểm vào mã nguồn | Bất biến hoặc dữ liệu để đối chiếu |
+|---|---|---|
+| Sở thích lấy từ đâu? | [MeetupPreferenceReader](../src/bounded-contexts/meetups/application/public/meetup-preference-reader.ts) → [adapter](../src/bounded-contexts/recommendations/infrastructure/adapters/meetups-preference.adapter.ts) | Ưu tiên bộ sở thích meetup, khi chưa gửi dùng profile fallback, không lấp từng tag thiếu tùy ý |
+| Ai được chấm? | [RecommendationContextBuilder](../src/bounded-contexts/recommendations/application/services/recommendation-context.builder.ts) | So acceptedMemberCount với số người có vị trí |
+| Vì sao có địa điểm này? | [planGroupCategories](../src/bounded-contexts/recommendations/application/services/group-category-plan.ts) → [filterCandidatesWithAudit](../src/bounded-contexts/recommendations/application/services/candidate-filter.ts) | Tra nguồn query, primary type, tag, bán kính và filter reason |
+| Tại sao $P$ thấp? | [FeatureBuilder](../src/bounded-contexts/recommendations/application/services/feature-builder.ts) → [matchGroupPreferences](../src/bounded-contexts/recommendations/application/services/group-taxonomy.ts) | Với taxonomy evidence áp dụng ưu tiên tag con, nhánh tương thích thiếu evidence dùng normalizedTags |
+| Điểm có đúng không? | [score](../src/bounded-contexts/recommendations/application/services/member-utility.service.ts) → [applyClosingPenalty](../src/bounded-contexts/recommendations/application/services/closing-soon-adjuster.ts) | Mỗi cặp có một hàng. Tách $U$ và $V$, kiểm đơn vị thời gian |
+| Thứ tự có đúng không? | [GroupRankerService](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts) | Hạng cá nhân có thể hòa. FinalRank liên tục từ 1, tổng xác suất trong pool bằng k |
+| Vì sao chỉ thấy k nơi? | [presentForViewer](../src/bounded-contexts/recommendations/application/services/recommendation-result.presenter.ts) | Mỗi place trả về phải nối được candidate eligible, rank không vượt effectiveK |
+| Chọn đúng điều kiện và lỗi? | [Bảng cấu hình](#s18), [mã lỗi](#s19), [exception filter](../src/presentation/http/filters/all-exceptions.filter.ts) | Không đổi policy qua field DTO ngoài danh sách |
+| Có thể kiểm tra lại không? | [Replay](../src/bounded-contexts/recommendations/application/use-cases/replay-recommendation-run.use-case.ts) → [offline evaluator](../src/bounded-contexts/recommendations/application/offline/offline-evaluator.service.ts) | Replay kiểm cùng thứ tự. Đánh giá so được nhiều strategy nhưng chỉ có nhãn cho nơi đã thấy |
+
+<a id="app-json"></a>
+
+## Phụ lục B. JSON trả về cho người thứ nhất
+
+Ví dụ lấy từ `presentForViewer` với snapshot dựng trong bộ nhớ, ID và thời gian giả. A–E được thêm tiền tố provider. Các ID người giữ thứ tự 1, 2, 3. `contextStatus` giả định current, chưa có phiếu. Đây là kiểm chứng phép chiếu response, không phải bản ghi HTTP thu trên production.
+
+<details>
+<summary>Xem phản hồi đầy đủ với ba kết quả D, B, A</summary>
+
+```json
+{
+  "id": "22222222-2222-4222-8222-000000000001",
+  "meetupId": "22222222-2222-4222-8222-000000000002",
+  "requestId": "11111111-1111-4111-8111-111111111111",
+  "payloadHash": "3d44600e20e8b1bb5bab78315956ccd653f9e31aab198158c38935a0948005b6",
+  "requestedById": "22222222-2222-4222-8222-000000000003",
+  "requestedK": 3,
+  "status": "COMPLETED",
+  "failureCode": null,
+  "rankingStrategy": "fair-pareto-v1",
+  "algorithmVersion": "recommendation-engine-v3",
+  "configVersion": "recommendation-config-production-v2",
+  "featureSchemaVersion": "recommendation-features-e1a-v1",
+  "providerMappingVersion": "google-group-taxonomy-v4-unified",
+  "providerRequestOptionsVersion": "google-places-text-search-v2-scheduled-opening",
+  "preferenceRound": 1,
+  "openingFilter": "ANY",
+  "openingEvaluatorVersion": "scheduled-opening-evaluator-v1",
+  "routingPreferenceRequested": "TRAFFIC_UNAWARE",
+  "routingPreferenceEffective": "TRAFFIC_UNAWARE",
+  "weatherPolicyRequested": "OFF",
+  "weatherPolicyEffective": "OFF",
+  "weatherPolicyVersion": "weather-policy-v2",
+  "closingPolicyVersion": "closing-policy-off-v1",
+  "requestedAt": "2026-12-27T08:00:00.000Z",
+  "scheduledAtSnapshot": "2026-12-28T11:00:00.000Z",
+  "scheduleRevisionSnapshot": 1,
+  "collectionCycleSnapshot": 1,
+  "createdAt": "2026-12-27T08:00:00.000Z",
+  "completedAt": "2026-12-27T08:00:02.000Z",
+  "effectiveK": 3,
+  "warnings": [],
+  "randomSeed": "ea18170e7a2adec0",
+  "routeBatchCount": 1,
+  "routeElementCount": 15,
+  "contextStatus": "CURRENT_CONTEXT",
+  "myVoteRecommendationPlaceId": null,
+  "results": [
+    {
+      "recommendationPlaceId": "22222222-2222-4222-8222-000000000020",
+      "voteCount": 0,
+      "rank": 1,
+      "canonicalCandidateKey": "google-places:D",
+      "candidate": {
+        "canonicalCandidateKey": "google-places:D",
+        "provider": "google-places",
+        "providerPlaceId": "D",
+        "name": "D",
+        "latitude": 10.77,
+        "longitude": 106.703,
+        "rating0To5": 4.5,
+        "userRatingCount": 999
+      },
+      "avgEtaSeconds": 540,
+      "maxEtaSeconds": 960,
+      "etaRangeSeconds": 660,
+      "memberEtas": [
+        {
+          "participantId": "22222222-2222-4222-8222-000000000031",
+          "etaSeconds": 300
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000032",
+          "etaSeconds": 960
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000033",
+          "etaSeconds": 360
+        }
+      ],
+      "viewerFeature": {
+        "participantId": "22222222-2222-4222-8222-000000000031",
+        "matchedTags": [
+          {
+            "tagCode": "coffee",
+            "level": "normal",
+            "weight": 1
+          }
+        ],
+        "travelUtility": 0.7788007830714049,
+        "preferenceUtility": 0.6,
+        "placeQualityUtility": 0.9,
+        "memberUtility": 0.7372804698428429
+      },
+      "scheduledOpeningStatus": null,
+      "closingEvidence": {
+        "policyVersion": "closing-policy-off-v1",
+        "status": "UNKNOWN",
+        "nextClosingAt": null,
+        "secondsUntilClose": null,
+        "closingRisk": 0,
+        "closingPenalty": 0,
+        "reason": "POLICY_DISABLED"
+      },
+      "explanation": {
+        "summaryCode": "FAIR_PARETO_RANKED",
+        "facts": [
+          {
+            "key": "rank",
+            "value": 1,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "effectiveK",
+            "value": 3,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "avgEtaSeconds",
+            "value": 540,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "maxEtaSeconds",
+            "value": 960,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "paretoLevel",
+            "value": 1,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "recommendationPlaceId": "22222222-2222-4222-8222-000000000021",
+      "voteCount": 0,
+      "rank": 2,
+      "canonicalCandidateKey": "google-places:B",
+      "candidate": {
+        "canonicalCandidateKey": "google-places:B",
+        "provider": "google-places",
+        "providerPlaceId": "B",
+        "name": "B",
+        "latitude": 10.77,
+        "longitude": 106.70100000000001,
+        "rating0To5": 4,
+        "userRatingCount": 99
+      },
+      "avgEtaSeconds": 620,
+      "maxEtaSeconds": 660,
+      "etaRangeSeconds": 60,
+      "memberEtas": [
+        {
+          "participantId": "22222222-2222-4222-8222-000000000031",
+          "etaSeconds": 660
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000032",
+          "etaSeconds": 600
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000033",
+          "etaSeconds": 600
+        }
+      ],
+      "viewerFeature": {
+        "participantId": "22222222-2222-4222-8222-000000000031",
+        "matchedTags": [
+          {
+            "tagCode": "coffee",
+            "level": "normal",
+            "weight": 1
+          }
+        ],
+        "travelUtility": 0.5769498103804866,
+        "preferenceUtility": 0.6,
+        "placeQualityUtility": 0.5333333333333334,
+        "memberUtility": 0.5795032195616253
+      },
+      "scheduledOpeningStatus": null,
+      "closingEvidence": {
+        "policyVersion": "closing-policy-off-v1",
+        "status": "UNKNOWN",
+        "nextClosingAt": null,
+        "secondsUntilClose": null,
+        "closingRisk": 0,
+        "closingPenalty": 0,
+        "reason": "POLICY_DISABLED"
+      },
+      "explanation": {
+        "summaryCode": "FAIR_PARETO_RANKED",
+        "facts": [
+          {
+            "key": "rank",
+            "value": 2,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "effectiveK",
+            "value": 3,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "avgEtaSeconds",
+            "value": 620,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "maxEtaSeconds",
+            "value": 660,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "paretoLevel",
+            "value": 1,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "recommendationPlaceId": "22222222-2222-4222-8222-000000000022",
+      "voteCount": 0,
+      "rank": 3,
+      "canonicalCandidateKey": "google-places:A",
+      "candidate": {
+        "canonicalCandidateKey": "google-places:A",
+        "provider": "google-places",
+        "providerPlaceId": "A",
+        "name": "A",
+        "latitude": 10.77,
+        "longitude": 106.7,
+        "rating0To5": 4.5,
+        "userRatingCount": 999
+      },
+      "avgEtaSeconds": 640,
+      "maxEtaSeconds": 1140,
+      "etaRangeSeconds": 900,
+      "memberEtas": [
+        {
+          "participantId": "22222222-2222-4222-8222-000000000031",
+          "etaSeconds": 240
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000032",
+          "etaSeconds": 540
+        },
+        {
+          "participantId": "22222222-2222-4222-8222-000000000033",
+          "etaSeconds": 1140
+        }
+      ],
+      "viewerFeature": {
+        "participantId": "22222222-2222-4222-8222-000000000031",
+        "matchedTags": [
+          {
+            "tagCode": "food",
+            "level": "high",
+            "weight": 1
+          }
+        ],
+        "travelUtility": 0.8187307530779818,
+        "preferenceUtility": 1,
+        "placeQualityUtility": 0.9,
+        "memberUtility": 0.881238451846789
+      },
+      "scheduledOpeningStatus": null,
+      "closingEvidence": {
+        "policyVersion": "closing-policy-off-v1",
+        "status": "UNKNOWN",
+        "nextClosingAt": null,
+        "secondsUntilClose": null,
+        "closingRisk": 0,
+        "closingPenalty": 0,
+        "reason": "POLICY_DISABLED"
+      },
+      "explanation": {
+        "summaryCode": "FAIR_PARETO_RANKED",
+        "facts": [
+          {
+            "key": "rank",
+            "value": 3,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "effectiveK",
+            "value": 3,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          },
+          {
+            "key": "avgEtaSeconds",
+            "value": 640,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "maxEtaSeconds",
+            "value": 1140,
+            "unit": "SECOND",
+            "source": "ROUTES"
+          },
+          {
+            "key": "paretoLevel",
+            "value": 1,
+            "unit": "COUNT",
+            "source": "ENGINE"
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}
+```
+
+</details>
+
+<a id="app-example"></a>
+
+## Phụ lục C. Mã tái hiện ví dụ số
+
+Tại root backend, chạy đoạn dưới trong PowerShell. Lệnh truyền JavaScript qua stdin, không ghi DB và không cần API key. Dữ liệu bắt đầu từ các tag đã phân loại và ma trận tuyến giả. Đầu ra gồm seed, type theo job, thứ tự của ba strategy, bộ ba travel, utility, rank, ba đại lượng ETA, điểm nhóm, least misery, mức và xác suất.
+
+```powershell
+@'
+const app = './src/bounded-contexts/recommendations/application/'
+const service = file => require(app + 'services/' + file)
+const cfg = require(app + 'recommendation-config').recommendationConfigForEnvironment('production')
+const score = new (service('member-utility.service').MemberUtilityService)(cfg)
+const ranker = new (service('group-ranker.service').GroupRankerService)(cfg)
+const input = {requestId:'11111111-1111-4111-8111-111111111111', topK:3,
+  categoryMode:'group_preferences', filters:{openingFilter:'ANY', radiusMeters:3000, weatherPolicy:'OFF'}}
+const {rankingSeed} = service('recommendation-request-validator').validateRecommendationRequest(input,'demo',cfg)
+const preferences = [['high','normal','avoid'],['normal','high','normal'],['avoid','normal','high']]
+const tags = ['food','coffee','park']
+const members = preferences.map((levels,i)=>({participantId:String(i+1),
+  tags:tags.map((tagCode,j)=>({tagCode,level:levels[j]}))}))
+const plan = service('group-category-plan').planGroupCategories(members,3,4)
+const rows = [
+  ['A',0,4.5,999,240,540,1140],
+  ['B',1,4,99,660,600,600],
+  ['C',2,5,9,1080,420,180],
+  ['D',1,4.5,999,300,960,360],
+  ['E',0,null,null,900,1080,1560]]
+const features = rows.flatMap(([key,j,rating0To5,userRatingCount,...eta]) =>
+  members.map(({participantId,tags:preferences},i)=>score.score({
+    participantId, canonicalCandidateKey:key, etaSeconds:eta[i], distanceMeters:1000,
+    placeTags:[tags[j]], preferences, rating0To5, userRatingCount})))
+console.log(rankingSeed,plan.jobs.map(j=>j.includedType))
+for(const strategy of ['min-sum','min-max','fair-pareto-v1']){
+  const ranked=ranker.rank(features,strategy,3,rankingSeed)
+  console.log(strategy,ranked.map(x=>x.canonicalCandidateKey).join(''))
+  if(strategy==='fair-pareto-v1') for(const x of ranked){
+    const fs=features.filter(f=>f.canonicalCandidateKey===x.canonicalCandidateKey)
+    const triple=k=>fs.map(f=>f[k].toFixed(4)).join(' / ')
+    console.log(x.canonicalCandidateKey,triple('travelUtility'),triple('memberUtility'),
+      Object.values(x.memberRanks).join('/'),x.avgEtaSeconds,x.maxEtaSeconds,x.etaRangeSeconds,
+      x.groupUtility.toFixed(4),x.leastMiseryUtility.toFixed(4),x.paretoLevel,x.inclusionProbability)
+  }
+}
+'@ | node -r ts-node/register/transpile-only -r tsconfig-paths/register
+```

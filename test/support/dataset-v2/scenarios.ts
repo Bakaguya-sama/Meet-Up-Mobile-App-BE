@@ -1134,6 +1134,7 @@ for (const [id, basis, lowerVnd, upperVnd, expected] of [
 }
 
 for (const [size, amenity, expectedPenalty] of [
+  [2, false, 0],
   [9, false, 0],
   [10, false, 1],
   [11, false, 1],
@@ -1166,7 +1167,7 @@ for (const [size, amenity, expectedPenalty] of [
         success,
         check('shadow', 'suitability.penalizedCount', expectedPenalty),
         check('shadow', 'suitability.topKEntriesChanged', expectedPenalty),
-        shown('a'),
+        shown(amenity === false ? 'b' : 'a'),
       ],
     ),
   );
@@ -1578,7 +1579,7 @@ scenarios.push(
       check('shadow', 'travel.topKNew', 1),
       check('shadow', 'travel.baseline.overLimit', 2),
       check('shadow', 'travel.shadow.overLimit', 0),
-      shown('a'),
+      shown('b'),
     ],
   ),
   scenario(

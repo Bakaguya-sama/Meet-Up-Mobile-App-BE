@@ -38,3 +38,19 @@ export function mergePlaceAmenities(
   }
   return merged;
 }
+
+const groupCategories = [
+  'food',
+  'coffee',
+  'dessert',
+  'bar',
+  'entertainment',
+  'live_music',
+];
+const parkingCategories = ['movie', 'mall', 'culture'];
+
+export function amenityProfileForCategory(category: string) {
+  if (groupCategories.includes(category)) return 'groups' as const;
+  if (parkingCategories.includes(category)) return 'parking' as const;
+  return undefined;
+}

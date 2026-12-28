@@ -3,6 +3,7 @@ import {
   daylightAtScheduledTime,
 } from '../../domain/daylight';
 import {
+  amenityProfileForCategory,
   PARKING_OPTIONS,
   type PlaceAmenities,
 } from '../../domain/place-amenities';
@@ -17,22 +18,6 @@ import type { MemberFeature } from './member-utility.service';
 export const PLACE_SUITABILITY_VERSION = 'group-fit-shadow-v1';
 const largeGroupSize = 10;
 const groupPenalty = 0.05;
-const groupCategories = [
-  'food',
-  'coffee',
-  'dessert',
-  'bar',
-  'entertainment',
-  'live_music',
-];
-const parkingCategories = ['movie', 'mall', 'culture'];
-
-export function amenityProfileForCategory(category: string) {
-  if (groupCategories.includes(category)) return 'groups' as const;
-  if (parkingCategories.includes(category)) return 'parking' as const;
-  return undefined;
-}
-
 export function measurePlaceSuitabilityShadow(input: {
   candidates: readonly EligibleCandidate[];
   amenities: ReadonlyMap<string, PlaceAmenities>;
@@ -158,3 +143,5 @@ export function measurePlaceSuitabilityShadow(input: {
       .filter((item) => !baselineKeys.has(item.canonicalCandidateKey)).length,
   };
 }
+
+export { amenityProfileForCategory } from '../../domain/place-amenities';
