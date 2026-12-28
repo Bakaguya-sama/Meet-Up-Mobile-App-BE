@@ -8,6 +8,7 @@ export type PlacePriceRange = {
   | { source: 'google-places-text-search'; basis?: never }
   | {
       source: 'verified-place-price';
+      expiresAt?: Date;
       basis:
         'PER_PERSON' | 'FREE_ADMISSION' | 'PER_HOUR' | 'PER_GROUP' | 'PER_ROOM';
     }

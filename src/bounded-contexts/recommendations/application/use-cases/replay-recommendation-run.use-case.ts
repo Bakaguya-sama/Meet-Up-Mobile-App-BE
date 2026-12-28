@@ -1,3 +1,4 @@
+import { RANKING_PENALTY_VERSION } from '../../domain/ranking-penalties';
 import { createHash } from 'node:crypto';
 import type { MeetupMembershipReader } from '../../../meetups/application/public/meetup-membership-reader';
 import { RecommendationError } from '../../domain/recommendation.error';
@@ -50,9 +51,11 @@ export class ReplayRecommendationRunUseCase {
       );
     }
     if (
-      !['fair-pareto-v1', 'recommendation-engine-v2'].includes(
-        run.algorithmVersion,
-      ) ||
+      ![
+        'fair-pareto-v1',
+        'recommendation-engine-v2',
+        RANKING_PENALTY_VERSION,
+      ].includes(run.algorithmVersion) ||
       ![BASELINE_FEATURE_SCHEMA, GROUP_FEATURE_SCHEMA].includes(
         run.featureSchemaVersion,
       ) ||

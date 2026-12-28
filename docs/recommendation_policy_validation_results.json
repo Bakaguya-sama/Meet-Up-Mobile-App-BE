@@ -1,0 +1,454 @@
+﻿{
+  "displayChecks": [
+    "outdoor at night",
+    "rescheduled to noon",
+    "same instant different offset",
+    "indoor at night",
+    "unknown daylight",
+    "car parking available",
+    "partial false",
+    "all false",
+    "contradictory parking",
+    "two-wheeler",
+    "category without parking profile"
+  ],
+  "gates": {
+    "leastLoss": 0.03,
+    "maxEtaIncrease": 120,
+    "travelMinutesReductionPct": 5,
+    "escalationsAllowedPct": 2,
+    "groupReductionPct": 20
+  },
+  "variants": {
+    "travel": {
+      "travel": 0.075,
+      "group": 0,
+      "budget": 0
+    },
+    "group": {
+      "travel": 0,
+      "group": 0.025,
+      "budget": 0
+    },
+    "budgetDiagnostic": {
+      "travel": 0,
+      "group": 0,
+      "budget": 0.025
+    },
+    "combined": {
+      "travel": 0.075,
+      "group": 0.025,
+      "budget": 0
+    },
+    "travelGuarded": {
+      "travel": 0.075,
+      "group": 0,
+      "budget": 0,
+      "guard": true
+    }
+  },
+  "trace": {
+    "summary": {
+      "travel": {
+        "n": 210,
+        "top1": 1,
+        "newTopK": 1,
+        "blockedTop1": 0,
+        "travelKnown": [
+          62,
+          62
+        ],
+        "travelOver": [
+          58,
+          56
+        ],
+        "minutes": [
+          94.03333333333333,
+          91.7
+        ],
+        "budgetKnown": [
+          8,
+          8
+        ],
+        "budgetOver": [
+          2,
+          2
+        ],
+        "group": [
+          2,
+          2
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": null,
+        "cpuP95Ms": 15.065699999999651,
+        "travelNumericalGate": false,
+        "groupNumericalGate": false
+      },
+      "group": {
+        "n": 210,
+        "top1": 2,
+        "newTopK": 2,
+        "blockedTop1": 0,
+        "travelKnown": [
+          62,
+          62
+        ],
+        "travelOver": [
+          58,
+          58
+        ],
+        "minutes": [
+          94.03333333333333,
+          94.03333333333333
+        ],
+        "budgetKnown": [
+          8,
+          8
+        ],
+        "budgetOver": [
+          2,
+          2
+        ],
+        "group": [
+          2,
+          0
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": null,
+        "cpuP95Ms": 15.22799999999961,
+        "travelNumericalGate": false,
+        "groupNumericalGate": true
+      },
+      "budgetDiagnostic": {
+        "n": 210,
+        "top1": 0,
+        "newTopK": 0,
+        "blockedTop1": 0,
+        "travelKnown": [
+          62,
+          62
+        ],
+        "travelOver": [
+          58,
+          58
+        ],
+        "minutes": [
+          94.03333333333333,
+          94.03333333333333
+        ],
+        "budgetKnown": [
+          8,
+          8
+        ],
+        "budgetOver": [
+          2,
+          2
+        ],
+        "group": [
+          2,
+          2
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": null,
+        "cpuP95Ms": 15.703700000000026,
+        "travelNumericalGate": false,
+        "groupNumericalGate": false
+      },
+      "combined": {
+        "n": 210,
+        "top1": 3,
+        "newTopK": 3,
+        "blockedTop1": 0,
+        "travelKnown": [
+          62,
+          62
+        ],
+        "travelOver": [
+          58,
+          56
+        ],
+        "minutes": [
+          94.03333333333333,
+          91.7
+        ],
+        "budgetKnown": [
+          8,
+          8
+        ],
+        "budgetOver": [
+          2,
+          2
+        ],
+        "group": [
+          2,
+          0
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": null,
+        "cpuP95Ms": 10.600800000000163,
+        "travelNumericalGate": false,
+        "groupNumericalGate": true
+      },
+      "travelGuarded": {
+        "n": 210,
+        "top1": 1,
+        "newTopK": 1,
+        "blockedTop1": 0,
+        "travelKnown": [
+          62,
+          62
+        ],
+        "travelOver": [
+          58,
+          56
+        ],
+        "minutes": [
+          94.03333333333333,
+          91.7
+        ],
+        "budgetKnown": [
+          8,
+          8
+        ],
+        "budgetOver": [
+          2,
+          2
+        ],
+        "group": [
+          2,
+          2
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": null,
+        "cpuP95Ms": 11.265599999999722,
+        "travelNumericalGate": false,
+        "groupNumericalGate": false
+      }
+    },
+    "sha256": "8700bf78602c92888b818232d5eb41fa5cf0e4e329f7104157242eab18591cc3",
+    "executions": 267,
+    "coverage": {
+      "daylight": {
+        "AFTER_DARK": 20
+      },
+      "parking": {
+        "unknown": 24
+      }
+    }
+  },
+  "independent": {
+    "summary": {
+      "travel": {
+        "n": 150,
+        "top1": 6,
+        "newTopK": 1,
+        "blockedTop1": 0,
+        "travelKnown": [
+          462,
+          462
+        ],
+        "travelOver": [
+          66,
+          62
+        ],
+        "minutes": [
+          531.2666666666667,
+          477.7166666666667
+        ],
+        "budgetKnown": [
+          232,
+          227
+        ],
+        "budgetOver": [
+          105,
+          102
+        ],
+        "group": [
+          9,
+          9
+        ],
+        "etaRegression": 1,
+        "leastRegression": 0,
+        "minutesDelta95": [
+          -0.712888888888889,
+          -0.08788888888888889
+        ],
+        "cpuP95Ms": 4.82930000000033,
+        "travelNumericalGate": true,
+        "groupNumericalGate": false
+      },
+      "group": {
+        "n": 150,
+        "top1": 6,
+        "newTopK": 5,
+        "blockedTop1": 0,
+        "travelKnown": [
+          462,
+          462
+        ],
+        "travelOver": [
+          66,
+          65
+        ],
+        "minutes": [
+          531.2666666666667,
+          529.0833333333333
+        ],
+        "budgetKnown": [
+          232,
+          237
+        ],
+        "budgetOver": [
+          105,
+          106
+        ],
+        "group": [
+          9,
+          5
+        ],
+        "etaRegression": 1,
+        "leastRegression": 0,
+        "minutesDelta95": [
+          -0.29777777777777775,
+          0.2676666666666667
+        ],
+        "cpuP95Ms": 4.5692999999992026,
+        "travelNumericalGate": false,
+        "groupNumericalGate": true
+      },
+      "budgetDiagnostic": {
+        "n": 150,
+        "top1": 16,
+        "newTopK": 18,
+        "blockedTop1": 0,
+        "travelKnown": [
+          462,
+          462
+        ],
+        "travelOver": [
+          66,
+          67
+        ],
+        "minutes": [
+          531.2666666666667,
+          520.9499999999997
+        ],
+        "budgetKnown": [
+          232,
+          212
+        ],
+        "budgetOver": [
+          105,
+          91
+        ],
+        "group": [
+          9,
+          10
+        ],
+        "etaRegression": 5,
+        "leastRegression": 3,
+        "minutesDelta95": [
+          -0.319,
+          0.16799999999999995
+        ],
+        "cpuP95Ms": 4.447200000000521,
+        "travelNumericalGate": false,
+        "groupNumericalGate": false
+      },
+      "combined": {
+        "n": 150,
+        "top1": 11,
+        "newTopK": 5,
+        "blockedTop1": 0,
+        "travelKnown": [
+          462,
+          462
+        ],
+        "travelOver": [
+          66,
+          63
+        ],
+        "minutes": [
+          531.2666666666667,
+          488.38333333333327
+        ],
+        "budgetKnown": [
+          232,
+          232
+        ],
+        "budgetOver": [
+          105,
+          103
+        ],
+        "group": [
+          9,
+          6
+        ],
+        "etaRegression": 2,
+        "leastRegression": 0,
+        "minutesDelta95": [
+          -0.683111111111111,
+          0.07755555555555564
+        ],
+        "cpuP95Ms": 4.84480000000076,
+        "travelNumericalGate": true,
+        "groupNumericalGate": true
+      },
+      "travelGuarded": {
+        "n": 150,
+        "top1": 5,
+        "newTopK": 0,
+        "blockedTop1": 1,
+        "travelKnown": [
+          462,
+          462
+        ],
+        "travelOver": [
+          66,
+          63
+        ],
+        "minutes": [
+          531.2666666666667,
+          491.4666666666667
+        ],
+        "budgetKnown": [
+          232,
+          229
+        ],
+        "budgetOver": [
+          105,
+          102
+        ],
+        "group": [
+          9,
+          9
+        ],
+        "etaRegression": 0,
+        "leastRegression": 0,
+        "minutesDelta95": [
+          -0.5373333333333334,
+          -0.03133333333333333
+        ],
+        "cpuP95Ms": 4.925100000000384,
+        "travelNumericalGate": true,
+        "groupNumericalGate": false
+      }
+    },
+    "sha256": "f8e3790c5e682e5ae90416d450829ffc59f5485c9762f73da31a419064bd833c",
+    "coverage": {
+      "daylight": {
+        "DAYLIGHT": 49,
+        "AFTER_DARK": 39
+      },
+      "parking": {
+        "unknown": 109,
+        "knownAvailable": 56
+      }
+    }
+  }
+}

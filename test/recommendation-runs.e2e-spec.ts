@@ -1608,7 +1608,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     }
   });
 
-  it('runs budget shadow automatically without changing displayed ranking, routes or replay', async () => {
+  it('ignores price evidence without expiry and persists the penalty for fresh verified prices', async () => {
     const base = '/api/v1/meetups/' + meetupId;
     const actor = 'Bearer ' + await token();
     const member = 'Bearer ' + await token(memberId, memberSessionId);
@@ -1627,13 +1627,19 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       .post(base + '/recommendation-runs/' + id + '/replay').set('Authorization', actor).expect(200);
     const provider = app.get<GooglePlacesAdapter>(PLACE_SEARCH);
     const searchPage = provider.searchPage.bind(provider);
+    let freshPrice = false;
     const prices = jest.spyOn(provider, 'searchPage').mockImplementation(async (...args) => {
       const page = await searchPage(...args);
       return {
         ...page,
         candidates: page.candidates.map((place) => place.priceRange ? {
           ...place,
-          priceRange: { ...place.priceRange, source: 'verified-place-price', basis: 'PER_PERSON' },
+          priceRange: {
+            ...place.priceRange,
+            source: 'verified-place-price',
+            basis: 'PER_PERSON',
+            ...(freshPrice && { expiresAt: new Date(Date.now() + 60_000) }),
+          },
         } : place),
       };
     });
@@ -1662,7 +1668,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       });
       expect(accounting.snapshot().attempts).toEqual(baselineAccounting.snapshot().attempts);
       expect(accounting.snapshot().routeElements).toBe(baselineAccounting.snapshot().routeElements);
-      expect(accounting.snapshot().profiles).toHaveProperty('places-text-basic-mask-primary-type-price-range');
+      expect(accounting.snapshot().profiles).toHaveProperty('places-text-basic-mask-primary-type-price-range-amenities-groups');
       expect(metrics.budgetShadow).toMatchObject({
         validMembersWithBudget: 2, candidatesInScope: 3, candidatesWithUsableRange: 2,
         pairsInScope: 6, pairsEvaluable: 4, possiblyOver: 3, topKNew: 1,
@@ -1699,6 +1705,19 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       expect(group.body.results.map(withoutRunPlaceId)).toEqual(baseline.body.results.map(withoutRunPlaceId));
       // Group mode gives remaining logical calls to food variants before more pages.
       expect(obs.mock.calls.at(-1)?.[0].budgetShadow).toMatchObject({ validMembersWithBudget: 1, pairsEvaluable: 1 });
+
+      await reopen(group.body.preferenceRound);
+      await put(actor, 0);
+      freshPrice = true;
+      const applied = await start(randomUUID());
+      const [{ adjusted }] = await db.query(
+        `SELECT count(*)::int AS adjusted FROM recommendation_member_features f
+         JOIN recommendation_candidates c ON c.id = f.candidate_id
+         WHERE f.run_id = $1 AND c.provider_place_id = 'expensive'
+           AND f.ranking_utility < f.member_utility`, [applied.body.id],
+      );
+      expect(adjusted).toBe(2);
+      await replay(applied.body.id);
       if (process.env.RECOMMENDATION_E1_REPORT === '1') {
         process.stdout.write('E2_BUDGET_FIXTURE ' + JSON.stringify({
           counts: metrics.counts, shadow: metrics.budgetShadow,
@@ -2242,7 +2261,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     }
   });
 
-  it('E4 keeps shadow/weather informational and uses the confirmed vehicle in mixed Routes batches', async () => {
+  it('persists default ranking penalties independently of shadow flags and uses mixed Routes batches', async () => {
     const base = '/api/v1/meetups/' + meetupId;
     const actor = 'Bearer ' + await token();
     const useCase = app.get(CreateRecommendationRunUseCase) as unknown as {
@@ -2301,6 +2320,17 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       const ids = (result: { body: { results: Array<{ candidate: { providerPlaceId: string } }> } }) =>
         result.body.results.map((row) => row.candidate.providerPlaceId);
       expect(ids(baseline)).toHaveLength(5);
+      const [runRow] = await db.query('SELECT algorithm_version FROM recommendation_runs WHERE id = $1', [baseline.body.id]);
+      expect(runRow.algorithm_version).toBe('recommendation-engine-v3');
+      const [{ adjusted }] = await db.query(
+        `SELECT count(*)::int AS adjusted FROM recommendation_member_features
+         WHERE run_id = $1 AND ranking_utility < member_utility`, [baseline.body.id],
+      );
+      expect(adjusted).toBeGreaterThan(0);
+      const persisted = await request(app.getHttpServer()).get(base + '/recommendation-runs/' + baseline.body.id)
+        .set('Authorization', actor).expect(200);
+      expect(persisted.body.results).toEqual(baseline.body.results);
+
       expect(e4Routes.map((call) => [call.travelMode, call.origins.length, call.destinations.length]))
         .toEqual([['TWO_WHEELER', 8, 5]]);
       await reopen(baseline.body.preferenceRound);
@@ -3293,6 +3323,23 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     });
     expect(JSON.stringify(aiExplanation.body)).not.toMatch(
       /latitude|longitude|memberFeatures|email|token/i,
+    );
+    expect(aiExplanation.body.items[0].explanation.text).not.toMatch(
+      /FAIR_PARETO_RANKED|groupUtility|avgEtaSeconds|seconds/i,
+    );
+    const localizedAi = await request(app.getHttpServer())
+      .get(
+        `/api/v1/meetups/${meetupId}/recommendation-runs/${createdBody.id}/ai-explanations?locale=vi`,
+      )
+      .set('Authorization', authorization)
+      .set('Accept-Language', 'en-US')
+      .expect(200);
+    expect(localizedAi.body.items[0].explanation).toMatchObject({
+      source: 'rule_fallback',
+      text: expect.stringMatching(/đến đây|địa điểm|giờ hẹn|phút/i),
+    });
+    expect(Object.keys(localizedAi.body.items[0].explanation).sort()).toEqual(
+      ['factKeys', 'source', 'text'],
     );
     const afterAi = await request(app.getHttpServer())
       .get(`/api/v1/meetups/${meetupId}/recommendation-runs/${createdBody.id}`)

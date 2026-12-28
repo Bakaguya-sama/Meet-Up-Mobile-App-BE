@@ -1,119 +1,282 @@
 # MeetUp Backend
 
-NestJS 11 modular monolith for the MeetUp mobile application. Business code is organized by bounded context and follows the dependency direction `presentation -> application -> domain` described in `docs/08_huong_dan_cau_truc_ddd.md`.
+MeetUp Backend is the API for the MeetUp mobile app. It handles accounts and friend relationships, meetup scheduling and invitations, group venue recommendations, and voting on places. It also supports location sharing with privacy controls, direct and meetup chat, push notifications, and meetup moments.
 
-## Prerequisites
+The backend is a NestJS 11 and TypeScript modular monolith. PostgreSQL with PostGIS stores application data. Redis supports temporary state and real-time workflows. TypeORM migrations manage the database schema.
 
-- Node.js 22 or newer LTS
-- Docker with Compose (for local Redis)
-- A PostgreSQL database with PostGIS support (Neon or the optional local Docker profile below)
+## Features
 
-## Local setup
+| Area                 | Capabilities                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| Accounts and friends | Email and Google sign-in, session management, friend requests, and QR-based connections |
+| Meetups              | Invitations, scheduling, time polls, and participant preferences                        |
+| Recommendations      | Group venue ranking, route estimates, voting, and final place selection                 |
+| Location             | Location sharing, privacy controls, and nearby discovery                                |
+| Communication        | Direct and meetup chat, media attachments, and push notifications                       |
+| Moments              | Meetup-related media sharing and social interactions                                    |
+
+## Technology stack
+
+| Area                                   | Technology                                         |
+| -------------------------------------- | -------------------------------------------------- |
+| Runtime and application                | Node.js 22+, TypeScript, NestJS 11                 |
+| Data and migrations                    | PostgreSQL 17 with PostGIS 3.5 in Compose, TypeORM |
+| Temporary state and real-time delivery | Redis 7 in Compose, Socket.IO                      |
+| API and tests                          | OpenAPI and Swagger UI, Jest and Supertest         |
+| Local services and deployment          | Docker Compose, GitHub Actions                     |
+
+## Quick start
+
+Run these commands from the backend repository root. You need Node.js 22 or newer, npm, and Docker with Compose v2. CI and the production image use Node.js 24 and npm.
+
+1. Install dependencies from the tracked npm lockfile.
+
+   ```sh
+   npm ci
+   ```
+
+2. Create a local `.env` from [`.env.example`](.env.example) if one does not already exist.
+
+   **macOS or Linux**
+
+   ```sh
+   [ -f .env ] || cp .env.example .env
+   ```
+
+   **PowerShell**
+
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+3. Point the API and migrations at the local Compose services. These values use the development-only defaults in [`compose.yaml`](compose.yaml).
+
+   ```dotenv
+   DATABASE_URL=postgresql://meetup:meetup@localhost:5432/meetup
+   DATABASE_DIRECT_URL=postgresql://meetup:meetup@localhost:5432/meetup
+   REDIS_URL=redis://localhost:6379
+   ```
+
+   Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` to different random strings of at least 32 characters. Set `DEVICE_TOKEN_ENCRYPTION_KEY` to 32 random bytes encoded as Base64. Run the first command twice for the JWT secrets and use the second command for the device-token key.
+
+   ```sh
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+   ```
+
+   Keep the example's TTL and rate-limit settings for local development. For Google sign-in, set the OAuth client values and register the exact callback URL shown in the [configuration table](#configuration). The sample OAuth strings are sufficient for a local startup check, while sign-in requires valid Google credentials. Keep `.env` and generated secrets out of version control.
+
+4. Start PostgreSQL/PostGIS and Redis in Docker, apply the migrations, and run the API on your host.
+
+   ```sh
+   docker compose --profile offline up -d --wait postgres redis
+   npm run migration:run
+   npm run start:dev
+   ```
+
+5. In a second terminal, verify that the process and its dependencies are ready.
+
+   ```sh
+   curl -fsS http://localhost:3000/api/v1/health
+   curl -fsS http://localhost:3000/api/v1/health/ready
+   ```
+
+   On Windows, use `curl.exe` if `curl` resolves to a PowerShell alias. The first endpoint returns HTTP 200 with `status: "ok"` and a timestamp. The second returns HTTP 200 with `status: "ready"` when PostgreSQL, Redis, and the outbox worker are ready, or HTTP 503 when a dependency is unavailable.
+
+Stop the API with Ctrl+C. Use `docker compose --profile offline stop postgres redis` to stop the local services and keep their data volumes.
+
+## Configuration
+
+The following settings cover local development. See [`.env.example`](.env.example) for the remaining defaults. Change host ports with `POSTGRES_PORT` or `REDIS_PORT` if necessary, and update the corresponding connection URLs.
+
+| Setting                                                                    | When it matters               | What to configure                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DATABASE_DIRECT_URL`                                      | Startup and migrations        | Use the Compose values above for local development. The API reads `DATABASE_URL`. Migrations use `DATABASE_DIRECT_URL` when it is set, otherwise they use `DATABASE_URL`. With a managed PostgreSQL service, use a PostGIS-enabled database and a direct migration connection where applicable. |
+| `REDIS_URL`                                                                | Startup and readiness         | Defaults to `redis://localhost:6379`.                                                                                                                                                                                                                                                           |
+| `PUBLIC_APP_BASE_URL`                                                      | Required outside tests        | An HTTPS base URL for public app links. The example value is suitable for local startup checks. Use the actual app URL to test generated links.                                                                                                                                                 |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `DEVICE_TOKEN_ENCRYPTION_KEY`   | Required outside tests        | Set the three generated values from the quick start. The device-token key is required even when Firebase sending is disabled.                                                                                                                                                                   |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`          | Required outside tests        | Use your OAuth client settings to test Google sign-in. With the default host and API prefix, register `http://localhost:3000/api/v1/auth/google/callback`.                                                                                                                                      |
+| `GOOGLE_MAPS_API_KEY`                                                      | Live venue search and routing | Provide a server-side key with Places API (New) and Routes API enabled. The API can start with an empty key. Live provider calls can incur charges.                                                                                                                                             |
+| `FIREBASE_ENABLED` and Firebase service-account settings                   | Push delivery                 | Enable and configure Firebase to send FCM notifications. With it disabled, the backend skips external FCM delivery.                                                                                                                                                                             |
+| `CLOUDINARY_ENABLED` and Cloudinary credentials                            | Media uploads                 | Enable Cloudinary and set the cloud name, API key, and secret. Text chat remains available with Cloudinary disabled.                                                                                                                                                                            |
+| `GEMINI_API_KEY`, `AI_EXPLANATION_ENABLED`, `MEETUP_PREFERENCE_AI_ENABLED` | Optional AI features          | Keep the flags disabled for basic local work. Configure the key before enabling either feature.                                                                                                                                                                                                 |
+
+## API access
+
+| Interface    | Default local URL                 |
+| ------------ | --------------------------------- |
+| REST API     | `http://localhost:3000/api/v1`    |
+| Swagger UI   | `http://localhost:3000/docs`      |
+| OpenAPI JSON | `http://localhost:3000/docs-json` |
+
+Swagger is enabled by default. Set `SWAGGER_ENABLED=false` to disable it. `PORT` and `API_PREFIX` control the API address and prefix.
+
+Register with `POST /api/v1/auth/register` or sign in with `POST /api/v1/auth/login` to obtain an access token. Use Swagger for the request schema. After signing in, use its **Authorize** button or send the access token in an HTTP header.
+
+```sh
+curl -fsS http://localhost:3000/api/v1/auth/me \
+  -H "Authorization: Bearer <access-token>"
+```
+
+Replace both stored tokens after a successful refresh. The backend rotates refresh tokens, so clients should serialize refresh requests for a session.
+
+### Connecting from Android
+
+| Client                                           | API base URL                                      |
+| ------------------------------------------------ | ------------------------------------------------- |
+| Browser or API client on the development machine | `http://localhost:3000/api/v1`                    |
+| Android Studio Emulator                          | `http://10.0.2.2:3000/api/v1`                     |
+| Physical Android device                          | `http://<development-machine-lan-ip>:3000/api/v1` |
+
+For a physical device, connect it to the same network as the development machine and allow inbound connections to the API port on that network. If Android blocks local HTTP, check the app's debug network security configuration.
+
+## Development and testing
+
+| Command                           | Purpose                                         |
+| --------------------------------- | ----------------------------------------------- |
+| `npm run start:dev`               | Start the API in watch mode.                    |
+| `npm run typecheck`               | Check TypeScript using the build configuration. |
+| `npm run build`                   | Compile the API into `dist/`.                   |
+| `npm run lint`                    | Run ESLint with automatic fixes enabled.        |
+| `npm run format`                  | Rewrite source and test files with Prettier.    |
+| `npm test -- --runInBand`         | Run the Jest unit suite.                        |
+| `npm run test:integration`        | Run the integration suite.                      |
+| `npm run test:e2e -- --runInBand` | Run the end-to-end suite serially.              |
+| `npm run migration:run`           | Apply pending TypeORM migrations.               |
+
+### Isolated test environment
+
+| Test type                   | Dependencies                                                        |
+| --------------------------- | ------------------------------------------------------------------- |
+| Unit tests                  | Usually run without PostgreSQL, Redis, or live providers            |
+| Integration tests           | PostgreSQL/PostGIS and Redis as required by the suite               |
+| Recommendation HTTP E2E     | PostgreSQL/PostGIS and Redis, with fixture-based provider responses |
+| Random meetup smoke         | Starts its own test services and supports mock or live providers    |
+| Recommendation dataset mock | Uses in-memory test adapters and provider fixtures                  |
+
+The following example runs a recommendation persistence test in its own Compose project. Use a dedicated terminal. If either port is already in use, choose a free port and update the matching connection URL.
+
+**macOS or Linux**
+
+```sh
+export POSTGRES_PORT=127.0.0.1:55432
+export REDIS_PORT=127.0.0.1:56379
+export PREFERENCE_TEST_DATABASE_URL=postgresql://meetup:meetup@127.0.0.1:55432/meetup
+export PREFERENCE_TEST_REDIS_URL=redis://127.0.0.1:56379
+export DATABASE_DIRECT_URL="$PREFERENCE_TEST_DATABASE_URL"
+```
+
+**PowerShell**
 
 ```powershell
-npm install
-Copy-Item .env.example .env
-docker compose up -d redis
+$env:POSTGRES_PORT = '127.0.0.1:55432'
+$env:REDIS_PORT = '127.0.0.1:56379'
+$env:PREFERENCE_TEST_DATABASE_URL = 'postgresql://meetup:meetup@127.0.0.1:55432/meetup'
+$env:PREFERENCE_TEST_REDIS_URL = 'redis://127.0.0.1:56379'
+$env:DATABASE_DIRECT_URL = $env:PREFERENCE_TEST_DATABASE_URL
+```
+
+Then run these commands in order. Continue to the next command after the preceding one succeeds.
+
+```sh
+docker compose -p meetup-readme-test --profile test up -d --wait postgres redis
 npm run migration:run
-npm run start:dev
+npm run test:e2e -- --runInBand recommendation-runs.e2e-spec.ts -t "persists default ranking penalties" --forceExit
 ```
 
-Configure `DATABASE_URL` and `DATABASE_DIRECT_URL` in your own `.env` before running migrations. For Neon, use the pooled connection for the API and the direct connection for migrations. For local Docker, follow the optional setup below. Copy `.env.example` only when `.env` does not exist. Secrets and `.env` files must not be committed.
+Migrations give priority to `DATABASE_DIRECT_URL`. The integration and E2E Jest setup loads `.env` and then applies the two `PREFERENCE_TEST_*` overrides. The values above put migrations and the tests on the same database. Run database-backed fixtures only against a test database. The one-off command uses `--forceExit` so Jest exits after reporting results if a test handle remains open.
 
-Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` to different random values of at least 32 characters; example placeholders are rejected.
-Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALLBACK_URL` to the OAuth client values before starting a non-test environment; startup validates these values before Passport is initialized.
+When finished, remove the containers and data volumes for this dedicated test project.
 
-The REST API is served below `/api/v1`; Swagger is available at `/docs` by default. Set `SWAGGER_ENABLED=false` to disable it.
-
-## Authentication
-
-| Method | Path | Request |
-|---|---|---|
-| POST | `/api/v1/auth/register` | `email`, `password`, `displayName`, optional `deviceName` |
-| POST | `/api/v1/auth/login` | `email`, `password`, optional `deviceName` |
-| GET | `/api/v1/auth/me` | `Authorization: Bearer <accessToken>` |
-| PATCH | `/api/v1/auth/profile` | Optional `displayName`, `avatarUrl`, `preferences` (`Bearer`) |
-| GET | `/api/v1/auth/preferences` | `Authorization: Bearer <accessToken>` |
-| PUT | `/api/v1/auth/preferences` | `tags: [{ activityTagId/tagCode, level }]` (`Bearer`) |
-| GET | `/api/v1/auth/activity-tags` | Public list of available activity tags |
-| GET | `/api/v1/auth/privacy` | Current location privacy settings (`Bearer`) |
-| PUT | `/api/v1/auth/privacy` | Sharing mode, expiry, approximate location and selected users (`Bearer`) |
-| DELETE | `/api/v1/auth/privacy/selected-friends/:friendId` | Remove one user from your selected audience (`Bearer`) |
-| POST | `/api/v1/auth/refresh` | `refreshToken` |
-| POST | `/api/v1/auth/logout` | `refreshToken` |
-
-Register/login return the user profile and an access/refresh token pair. Passwords require 8–128 characters and are hashed with Argon2id. Locked accounts cannot sign in or access protected endpoints.
-
-On refresh, replace both stored tokens and serialize refresh requests on the client. Reusing an old refresh token revokes that session family; the user must sign in again. Logout revokes the current device's session family.
-
-## Friends (BE-03)
-
-Authenticated APIs support user search, sending/accepting/rejecting friend requests, pending request lists and accepted friends. Apply the new migration with `npm run migration:run` before starting the API. See [BE-03 API and test guide](docs/friends/friends_api.md) and the **Friends** group in Swagger for the full contract.
-
-## Location privacy
-
-Location privacy APIs and the per-request access service are documented in [Location privacy](docs/11_location_privacy_api.md). Apply the privacy migration before using them. Meetup-scoped access is denied until a server-side membership provider is connected.
-
-## Push notifications (BE-07)
-
-Register a mobile FCM token using `POST /api/v1/notifications/devices` with `{ token, platform }`; the response contains the opaque device-token id. Rotate it through `PUT /api/v1/notifications/devices/:id` and revoke it through `DELETE /api/v1/notifications/devices/:id`. Tokens are AES-256-GCM encrypted in PostgreSQL and never appear in API responses or logs.
-
-Set `DEVICE_TOKEN_ENCRYPTION_KEY` to a base64-encoded 32-byte secret in every non-test environment. Set `FIREBASE_ENABLED=true` and configure the Firebase service-account variables to make actual sends; with it disabled, the adapter safely accepts outbox delivery without calling Firebase. Notification deep-link data is limited to `type`, `meetupId`, and optional `placeId`.
-
-## Optional local PostgreSQL
-
-To use Docker PostgreSQL/PostGIS instead of Neon, start the existing offline profile:
-
-```bash
-docker compose --profile offline up -d --wait postgres redis
+```sh
+docker compose -p meetup-readme-test --profile test down --volumes
 ```
 
-Set both database URLs in your own `.env` to `postgresql://meetup:meetup@localhost:5432/meetup`. This is a local choice; the shared Compose configuration does not need to change. Data persists in the `postgres_data` volume.
+### Meetup smoke and recommendation evaluation
 
-## Useful commands
+The meetup smoke script starts its own test services. Its default mode mocks Google Places and Routes. Use a fixed seed to reproduce the generated inputs.
 
-```bash
-npm run build
-npm run lint
-npm test
-npm run test:e2e
-npm run migration:generate -- --name descriptive-name
-npm run migration:run
-npm run migration:revert
-```
-
-Schema changes are append-only TypeORM migrations. Runtime connections use `DATABASE_URL`; migration commands prefer `DATABASE_DIRECT_URL`.
-
-Recommendation release checks and migration order are in [Doc 13 section 8.8](docs/13_implementation_plan.md#88-bàn-giao-và-release). Confirm the target database before migration. Azure Compose uses its own PostgreSQL service; migration history checked on Neon is specific to Neon.
-
-## Kiểm thử meetup ngẫu nhiên
-
-Chạy từ thư mục backend với Node.js 22+, các dependency đã cài và Docker đang chạy. Script tự tạo PostgreSQL/PostGIS và Redis trên cổng loopback riêng, chạy migrations, rồi dọn project Docker kiểm thử khi kết thúc. Tài khoản, phiên đăng nhập và quan hệ bạn bè là dữ liệu thử. Các bước tạo meetup, chấp nhận lời mời, chia sẻ vị trí, lưu sở thích, đề xuất, bình chọn, chốt và kết thúc đều đi qua HTTP backend. Script mô phỏng giờ hẹn đã qua trên database test để kiểm tra bước kết thúc. Dùng `--mode mock --production-config` để thử đúng config recommendation production trên fixture local, xem [lệnh smoke 8.8](docs/recommendation_offline_evaluation.md#release-smoke-doc-13-mục-88).
-
-```bash
+```sh
 npm run test:meetup:random -- --runs 6 --seed 42 --min-members 2 --max-members 6
-npm run test:meetup:random -- --mode google --runs 4 --seed 42
-npm run test:meetup:random -- --mode mock-places --runs 4 --seed 42
-npm run test:meetup:random -- --help
 ```
 
-- `mock` là mặc định. Cả Places và Routes trả dữ liệu giả lập để kiểm tra luồng ứng dụng.
-- `google` gọi cả hai API thật. `mock-places` chỉ gọi Routes thật để có thể kiểm tra độc lập khi Places lỗi. Hai chế độ này dùng `GOOGLE_MAPS_API_KEY` từ môi trường shell hoặc file `.env` của backend và có thể phát sinh phí Google.
-- Giữ cùng seed, số lượt và khoảng số thành viên để tạo lại kịch bản đầu vào. ID, thời điểm chạy và dữ liệu từ Google có thể khác nhau.
-- Xem `.tmp/meetup-smoke/seed-<seed>-<id>/index.json` để biết kết quả từng lượt. `scenarios.json` chứa đầu vào đã sinh. Trong từng thư mục meetup, `stages.json` ghi endpoint, HTTP status và trạng thái provider. Các file đánh số chứa nguyên body HTTP. Có thể chỉ định thư mục cha với `--output`.
-- Script lưu lỗi và tiếp tục chạy các kịch bản còn lại. Exit code khác 0 nghĩa là có lượt chưa tới trạng thái `finished` hoặc môi trường test lỗi. Nếu tiến trình bị buộc tắt, dùng `docker compose -p <tên-project-đã-in> --profile test down --volumes` từ thư mục backend để dọn project test.
+Use `npm run test:meetup:random -- --help` for options. The `google` and `mock-places` modes call live Google APIs and can incur charges. The script writes its reports under `.tmp/meetup-smoke/` by default.
 
-## Current structure
+See the [recommendation dataset guide](docs/recommendation_dataset_v2_vi.md) for fixture-based ranking checks and the [offline evaluation guide](docs/recommendation_offline_evaluation.md) for evaluation and smoke-test details.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Mobile[Mobile app]
+    subgraph Backend[MeetUp Backend]
+        HTTP[REST API]
+        Realtime[Socket.IO gateway]
+        Contexts[Application and domain modules]
+        Worker[Outbox worker]
+        HTTP --> Contexts
+        Contexts --> Database[(PostgreSQL and PostGIS)]
+        Worker -->|Reads queued events| Database
+        Worker --> Realtime
+    end
+    Mobile --> HTTP
+    Mobile <--> Realtime
+    Contexts --> Cache[(Redis)]
+    Contexts --> Providers[Maps, weather, AI, and media providers]
+    Worker --> Push[Firebase Cloud Messaging]
+```
+
+### Repository layout
 
 ```text
 src/
-├── bounded-contexts/       # Added one vertical slice at a time
-├── infrastructure/
-│   ├── config/
-│   ├── database/
-│   └── redis/
-├── presentation/http/
-└── shared-kernel/domain/
+  bounded-contexts/
+    admin/ auth/ friends/ locations/ nearby/
+    meetups/ recommendations/ chat/ notifications/
+    media/ moments/
+  app.module.ts      Root module
+  main.ts            Application bootstrap
+  infrastructure/    Shared configuration, database, Redis, and outbox infrastructure
+  presentation/http/ Shared HTTP controllers and filters
+  shared-kernel/     Shared domain primitives
+test/                Integration and E2E suites, fixtures, and smoke scripts
+docs/                API contracts, architecture notes, and operational guides
 ```
 
-Do not create empty bounded contexts in advance. Each context should arrive with a real use case, its ports/adapters, and tests.
+Inside a bounded context, presentation handles the transport, application coordinates use cases, and domain owns business rules. Infrastructure implements persistence and external-provider adapters. See the [DDD guide](docs/08_huong_dan_cau_truc_ddd.md) for the repository conventions.
+
+## Troubleshooting
+
+| Symptom                                             | What to check                                                                                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| A port is already in use                            | Change `PORT`, `POSTGRES_PORT`, or `REDIS_PORT` as appropriate and update the client or service URL.                      |
+| Migration cannot enable PostGIS                     | Verify that the database selected by `DATABASE_DIRECT_URL` has PostGIS available. The supplied Compose image includes it. |
+| Startup reports invalid configuration               | Compare required values with `.env.example` and check the variables named in the startup error.                           |
+| Readiness returns HTTP 503                          | Check PostgreSQL and Redis with `docker compose --profile offline ps`. Review application logs for outbox startup errors. |
+| Swagger is unavailable                              | Check `SWAGGER_ENABLED` and the `/docs` URL.                                                                              |
+| Live venue search fails                             | Check that the server key permits Places API (New) and Routes API and that billing is active.                             |
+| Android cannot reach the API                        | Confirm the emulator or LAN address, firewall settings, and the app's debug HTTP policy.                                  |
+| An integration or E2E suite uses the wrong database | Check `DATABASE_DIRECT_URL` for migrations and the `PREFERENCE_TEST_*` overrides for Jest.                                |
+
+## Security
+
+- Keep environment files, API keys, and service-account credentials outside version control.
+- Use separate JWT secrets and restrict provider keys to the required services.
+- Use synthetic credentials and locations in test fixtures. Keep real tokens and private location data out of logs.
+
+## Documentation
+
+The [documentation index](docs/README.md) links to the full project documentation. Start with the guide for the area you are working on.
+
+- [Group recommendation engine](docs/12_meetup_group_recommendation_engine.md) covers candidate retrieval, filtering, routing, Fair Pareto ranking, and replay. New runs apply travel limit, group fit, budget, daylight, and parking adjustments when the necessary evidence is available.
+- [Database schema](docs/06_database_schema.dbml) describes the data model.
+- [Friends API](docs/friends/friends_api.md), [Chat API](docs/chat/chat_api.md), [Notifications API](docs/outbox_event/notifications_api.md), and [Moments API](docs/25_moments_backend_contract.md) describe the integration contracts.
+- [Real-time event contracts](docs/outbox_event/realtime_event_contracts.md) documents socket events and outbox delivery.
+
+## Deployment
+
+Production uses [`compose.prod.yaml`](compose.prod.yaml) with the API, PostgreSQL/PostGIS, and Redis as separate services. The [production workflow](.github/workflows/deploy-production.yml) installs locked npm dependencies, runs checks, builds the Docker image, and applies migrations with `npm run migration:run:prod` before starting the API. Configure deployment values through the production environment.
+
+## License
+
+See the [MIT license file](LICENSE). The private npm package is marked `UNLICENSED` in [`package.json`](package.json).

@@ -12,10 +12,10 @@ import type {
 import type { RawCandidate } from './candidate-filter';
 
 import {
+  amenityProfileForCategory,
   mergePlaceAmenities,
   type PlaceAmenities,
 } from '../../domain/place-amenities';
-import { amenityProfileForCategory } from './place-suitability-shadow';
 
 interface RetrievalState {
   mapping: PlaceCategoryMapping;
@@ -37,6 +37,8 @@ export class CandidateGenerator {
       jobs: PlaceCategoryMapping[];
       collectPriceRange?: boolean;
       collectAmenities?: boolean;
+      collectGroupFit?: boolean;
+      collectParking?: boolean;
       radiusSearch?: { pageBudget: number };
       openingFilter: OpeningFilter;
       center: { latitude: number; longitude: number };
@@ -58,9 +60,10 @@ export class CandidateGenerator {
     const candidates: RawCandidate[] = [];
     const unique = new Set<string>();
     const priceRanges = new Map<string, PlacePriceObservation>();
-    const amenities = input.collectAmenities
-      ? new Map<string, PlaceAmenities>()
-      : undefined;
+    const amenities =
+      input.collectAmenities || input.collectGroupFit || input.collectParking
+        ? new Map<string, PlaceAmenities>()
+        : undefined;
     let calls = 0;
     const pageBudget = Math.min(
       input.radiusSearch?.pageBudget ?? this.config.providerCallBudget,
@@ -80,9 +83,15 @@ export class CandidateGenerator {
         ) {
           continue;
         }
-        const amenityProfile = input.collectAmenities
-          ? amenityProfileForCategory(state.mapping.internalCategory)
-          : undefined;
+        const profile = amenityProfileForCategory(
+          state.mapping.internalCategory,
+        );
+        const amenityProfile =
+          input.collectAmenities ||
+          (profile === 'groups' && input.collectGroupFit) ||
+          (profile === 'parking' && input.collectParking)
+            ? profile
+            : undefined;
         const query = {
           query: state.mapping.textQuery,
           includedType: state.mapping.includedType,
