@@ -3,72 +3,39 @@ import type { AiExplanationPrompt } from '../ports/ai-explanation.port';
 export const AI_EXPLANATION_PROMPT_VERSIONS = ['v1'] as const;
 export type AiExplanationPromptVersion =
   (typeof AI_EXPLANATION_PROMPT_VERSIONS)[number];
-
 export type AiExplanationLanguage = 'vi' | 'en';
 
 export function normalizeAiExplanationLanguage(
   raw?: string,
 ): AiExplanationLanguage {
-  if (typeof raw === 'string' && raw.trim().toLowerCase().startsWith('vi')) {
-    return 'vi';
-  }
-  return 'en';
+  return raw?.trim().toLowerCase().startsWith('vi') ? 'vi' : 'en';
 }
 
-export interface AiExplanationPromptFacts {
-  rank: number;
-  summaryCode: string;
-  facts: Array<{
-    key: string;
-    value: string | number;
-    unit?: string;
-    source: string;
-  }>;
-  warnings: string[];
-  language?: AiExplanationLanguage;
-}
-
-/**
- * Builds reviewed, versioned Gemini input from already-redacted aggregate facts.
- * Configuration selects a version; it never injects arbitrary prompt text.
- */
 export class AiExplanationPromptBuilder {
   constructor(private readonly version: AiExplanationPromptVersion = 'v1') {}
 
-  build(input: AiExplanationPromptFacts): AiExplanationPrompt {
-    const allowedFactKeys = input.facts.map((fact) => fact.key);
-    const languageName =
-      input.language === 'vi'
-        ? 'Vietnamese'
-        : input.language === 'en'
-          ? 'English'
-          : undefined;
-    const baseInstruction = systemInstructionFor(this.version);
+  build(
+    options: readonly string[],
+    factKeys: readonly string[],
+    language: AiExplanationLanguage,
+  ): AiExplanationPrompt {
+    const languageName = language === 'vi' ? 'Vietnamese' : 'English';
     return {
-      systemInstruction: languageName
-        ? `${baseInstruction} Write text in ${languageName}.`
-        : baseInstruction,
+      systemInstruction: [
+        'Help a group of friends decide whether to meet at this place.',
+        'Choose the supplied paragraph that puts the most useful information first.',
+        'Prefer a closing-time concern or an uncertain opening status first when that affects the meetup.',
+        'Copy the chosen paragraph verbatim. Keep its facts, qualifications, and language intact.',
+        'Return JSON with text and factKeys. Copy the complete supplied list of factKeys.',
+        `Write text in ${languageName}.`,
+      ].join(' '),
       userPrompt: JSON.stringify({
         promptVersion: this.version,
-        ...(languageName ? { language: languageName } : {}),
-        rank: input.rank,
-        summaryCode: input.summaryCode,
-        facts: input.facts,
-        warnings: input.warnings,
+        language: languageName,
+        options,
+        factKeys,
       }),
-      allowedFactKeys,
+      allowedFactKeys: [...factKeys],
     };
-  }
-}
-
-function systemInstructionFor(version: AiExplanationPromptVersion): string {
-  switch (version) {
-    case 'v1':
-      return [
-        'You are a recommendation explanation formatter.',
-        'Write only from the supplied structured facts and warnings.',
-        'Do not add people, locations, scores, estimates, claims, or facts absent from the input.',
-        'Return JSON with text and factKeys; factKeys must identify every supplied fact used.',
-      ].join(' ');
   }
 }

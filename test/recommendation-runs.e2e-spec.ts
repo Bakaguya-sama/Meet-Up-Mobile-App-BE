@@ -3324,6 +3324,23 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
     expect(JSON.stringify(aiExplanation.body)).not.toMatch(
       /latitude|longitude|memberFeatures|email|token/i,
     );
+    expect(aiExplanation.body.items[0].explanation.text).not.toMatch(
+      /FAIR_PARETO_RANKED|groupUtility|avgEtaSeconds|seconds/i,
+    );
+    const localizedAi = await request(app.getHttpServer())
+      .get(
+        `/api/v1/meetups/${meetupId}/recommendation-runs/${createdBody.id}/ai-explanations?locale=vi`,
+      )
+      .set('Authorization', authorization)
+      .set('Accept-Language', 'en-US')
+      .expect(200);
+    expect(localizedAi.body.items[0].explanation).toMatchObject({
+      source: 'rule_fallback',
+      text: expect.stringMatching(/đến đây|địa điểm|giờ hẹn|phút/i),
+    });
+    expect(Object.keys(localizedAi.body.items[0].explanation).sort()).toEqual(
+      ['factKeys', 'source', 'text'],
+    );
     const afterAi = await request(app.getHttpServer())
       .get(`/api/v1/meetups/${meetupId}/recommendation-runs/${createdBody.id}`)
       .set('Authorization', authorization)
