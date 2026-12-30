@@ -39,7 +39,7 @@ export class RecommendationFiltersRequest {
 
   @IsInt()
   @Min(1)
-  @Max(10_000)
+  @Max(50_000)
   radiusMeters: number;
 }
 

@@ -43,7 +43,7 @@ export interface RecommendationConfig {
 export const RECOMMENDATION_CONFIG_DEV_V1: RecommendationConfig = {
   version: 'recommendation-config-dev-v2',
   maxTopK: 5,
-  maxSearchRadiusMeters: 10_000,
+  maxSearchRadiusMeters: 50_000,
   candidateTargetCount: 20,
   candidateMaxCount: 30,
   providerCallBudget: 4,

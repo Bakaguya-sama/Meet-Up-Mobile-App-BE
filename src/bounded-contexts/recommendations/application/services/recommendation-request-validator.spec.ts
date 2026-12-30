@@ -95,9 +95,19 @@ describe('recommendation request validation', () => {
       RECOMMENDATION_CONFIG_DEV_V1,
     )).toThrow();
   });
+  it.each([10_001, 50_000])('accepts a radius of %i meters', (radiusMeters) => {
+    expect(
+      validateRecommendationRequest(
+        { ...request, filters: { ...request.filters, radiusMeters } },
+        'meetup',
+        RECOMMENDATION_CONFIG_DEV_V1,
+      ),
+    ).toMatchObject({ searchRadiusMeters: radiusMeters });
+  });
+
   it.each([
     { ...request, topK: 6 },
-    { ...request, filters: { ...request.filters, radiusMeters: 10_001 } },
+    { ...request, filters: { ...request.filters, radiusMeters: 50_001 } },
     {
       ...request,
       filters: { ...request.filters, categories: ['cafe', 'cafe'] },
