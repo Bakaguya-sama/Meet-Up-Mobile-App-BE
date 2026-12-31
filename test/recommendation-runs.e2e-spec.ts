@@ -4256,7 +4256,7 @@ describe('Recommendation run HTTP + PostgreSQL + Redis + Google HTTP boundary', 
       .post(`/api/v1/meetups/${meetupId}/recommendation-runs`)
       .set('Authorization', `Bearer ${await token()}`)
       .set('Idempotency-Key', requestId)
-      .send({ ...body(), filters: { ...body().filters, radiusMeters: 10_001 } })
+      .send({ ...body(), filters: { ...body().filters, radiusMeters: 50_001 } })
       .expect(400)
       .expect(({ body: error }) =>
         expect(error).toMatchObject({ code: 'INVALID_INPUT' }),

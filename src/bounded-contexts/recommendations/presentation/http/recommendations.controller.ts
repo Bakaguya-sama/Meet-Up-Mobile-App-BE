@@ -246,7 +246,7 @@ export class RecommendationsController {
             radiusMeters: {
               type: 'integer',
               minimum: 1,
-              maximum: 10000,
+              maximum: 50000,
               description:
                 'Fixed radius with the default medoid policy. Initial radius with adaptive group search.',
             },

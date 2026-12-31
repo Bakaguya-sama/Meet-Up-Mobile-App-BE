@@ -1,40 +1,52 @@
-# MeetUp Group Recommendation Engine
+# Báo cáo kỹ thuật về hệ thống gợi ý địa điểm cho nhóm MeetUp
 
-**Đặc tả kỹ thuật theo mã nguồn · 28/12/2026 · Backend `72bd6ed` và cây làm việc cục bộ**
+**Tóm tắt.** Khi mỗi người xuất phát từ một nơi, địa điểm thuận tiện với một người có thể khiến người khác phải đi rất xa. MeetUp xác định vùng tìm, kiểm tra điều kiện của địa điểm, ước tính thời gian đi và tính mức phù hợp riêng cho từng người. Fair Pareto kết hợp các thứ hạng cá nhân thành danh sách chung. Trong [ví dụ giả lập](#s13), D đứng thứ hai với cả ba người và vào Top-3 ở cả 1.000 lượt mô phỏng. Tần suất đó mô tả độ ổn định khi thay đổi trọng số thành viên. Người tổ chức chốt địa điểm sau khi nhóm cân nhắc.
 
-Tài liệu dành cho người phát triển, kiểm thử, vận hành và đánh giá thuật toán. Phạm vi gồm tìm địa điểm, xếp hạng, trình bày, bình chọn, lưu vết và đánh giá ngoại tuyến. Phiên bản của run mới là `recommendation-engine-v3`, đặc trưng `recommendation-features-e1a-v1`, ánh xạ `google-group-taxonomy-v4-unified`. Cấu hình phụ thuộc môi trường. Các giá trị mặc định ở đây không xác nhận trạng thái của một máy chủ đang chạy.
+**Phạm vi và cách đọc.** Báo cáo theo một lượt gợi ý từ yêu cầu của người tổ chức đến kết quả, lời giải thích và bình chọn. Bắt đầu từ [quy trình](#s7), rồi đọc [sàng lọc](#s9), [định tuyến](#s10), [tính điểm](#s11) và [xếp hạng](#s12). [Cấu hình](#s18), [API](#s17) và [phụ lục tái lập](#app-example) hỗ trợ đối chiếu với backend.
 
-**Cách đọc.** Để hiểu một đề xuất cụ thể, bắt đầu ở [ví dụ](#s13), rồi đối chiếu [điểm cá nhân](#s11) và [xếp hạng nhóm](#s12). Khi tích hợp ứng dụng, xem [API](#s17) và [quyền hiển thị](#s22). Khi điều tra sự cố, xem [chẩn đoán](#s21).
+[Xem sơ đồ đầy đủ từ lúc tạo cuộc hẹn đến khi chọn địa điểm](12_meetup_group_recommendation_flow.md)
 
 ## Mục lục
 
+
+**Bối cảnh và thiết kế**
+
 1. [Tổng quan](#s1)
-2. [Thuật ngữ và ký hiệu](#s2)
+2. [Thuật ngữ và cách đọc ký hiệu](#s2)
 3. [Bài toán lựa chọn của nhóm](#s3)
-4. [Kiến trúc và ranh giới](#s4)
+4. [Kiến trúc và nguồn dữ liệu](#s4)
 5. [Vòng đời cuộc hẹn và lượt gợi ý](#s5)
-6. [Hợp đồng dữ liệu](#s6)
-7. [Pipeline trực tuyến](#s7)
-8. [Tìm ứng viên](#s8)
-9. [Lọc và đánh giá ngữ cảnh](#s9)
-10. [Ma trận tuyến và thời gian di chuyển](#s10)
-11. [Đặc trưng và điểm cá nhân](#s11)
-12. [Thuật toán xếp hạng nhóm](#s12)
-13. [Ví dụ kiểm chứng bằng service thật](#s13)
+6. [Thông tin đầu vào của một lượt gợi ý](#s6)
+
+**Quy trình và thuật toán**
+
+7. [Quy trình tạo và sử dụng kết quả gợi ý](#s7)
+8. [Xác định vùng tìm và thu thập địa điểm](#s8)
+9. [Sàng lọc địa điểm theo điều kiện cuộc hẹn](#s9)
+10. [Xây dựng bảng thời gian di chuyển](#s10)
+11. [Tính mức độ phù hợp với từng thành viên](#s11)
+12. [Xếp hạng địa điểm cho cả nhóm](#s12)
+13. [Ví dụ xuyên suốt với dữ liệu giả lập](#s13)
+
+**Kết quả và vận hành**
+
 14. [Giải thích kết quả](#s14)
 15. [Bình chọn, phản hồi và lịch sử](#s15)
 16. [Lưu trữ, phiên bản và replay](#s16)
 17. [Hợp đồng HTTP](#s17)
-18. [Cấu hình và chính sách](#s18)
+18. [Cấu hình và hành vi theo môi trường](#s18)
 19. [Lỗi và khả năng phục hồi](#s19)
 20. [Độ phức tạp và chi phí](#s20)
 21. [Quan sát và điều tra](#s21)
 22. [Quyền truy cập và riêng tư](#s22)
+
+**Đánh giá và kết luận**
+
 23. [Dữ liệu và đánh giá ngoại tuyến](#s23)
-24. [Chỉ số và kết quả kiểm chứng](#s24)
+24. [Chỉ số và kết quả đánh giá](#s24)
 25. [Kiểm thử và tái hiện](#s25)
 26. [Quyết định thiết kế và đánh đổi](#s26)
-27. [Hạn chế và hướng nghiên cứu](#s27)
+27. [Giới hạn của hệ thống và của phép đánh giá](#s27)
 28. [Kết luận](#s28)
 29. [Tài liệu tham khảo](#s29)
 
@@ -53,13 +65,13 @@ Khác với đề xuất cá nhân, mỗi địa điểm có một điểm cho *
 | Tìm nhanh | Trả ứng viên quanh tâm, không tạo bảng xếp hạng nhóm |
 | Tạo run | Host yêu cầu tìm mới cho một giờ đã chốt. API cố định `fair-pareto-v1` |
 | Tùy chọn ngữ cảnh | Giờ mở cửa, thời tiết, giao thông và bán kính có chính sách riêng |
-| Đo thử | Ngân sách cá nhân, giới hạn đi lại và độ phù hợp được đo sau xếp hạng chính |
+| Điều chỉnh và đối chứng | Năm tín hiệu đi lại, quy mô nhóm, giá, ánh sáng và đỗ xe có thể đổi điểm chính. Các phép đo đối chứng chạy riêng |
 | Giải thích | Dữ kiện theo luật có sẵn. Lời giải thích bằng Gemini được yêu cầu riêng |
 | Học từ hành vi | Lưu lượt hiển thị và phản hồi để đánh giá. Luồng online không huấn luyện hay tự cập nhật trọng số |
 
 <a id="s2"></a>
 
-## 2. Thuật ngữ và ký hiệu
+## 2. Thuật ngữ và cách đọc ký hiệu
 
 | Thuật ngữ | Nghĩa trong MeetUp |
 |---|---|
@@ -108,7 +120,7 @@ Tối đa hóa trung bình có thể che khuất một người chịu bất l�
 
 <a id="s4"></a>
 
-## 4. Kiến trúc và ranh giới
+## 4. Kiến trúc và nguồn dữ liệu
 
 ### 4.1. Bối cảnh hệ thống
 
@@ -230,7 +242,7 @@ Nguồn [Freshness guard](../src/bounded-contexts/recommendations/application/pu
 
 <a id="s6"></a>
 
-## 6. Hợp đồng dữ liệu
+## 6. Thông tin đầu vào của một lượt gợi ý
 
 ### 6.1. Lệnh tạo lượt
 
@@ -243,7 +255,7 @@ Nguồn [Freshness guard](../src/bounded-contexts/recommendations/application/pu
 | `topK` | int bắt buộc | 1–5 kết quả mong muốn |
 | `categoryMode` | tùy chọn | `group_preferences` để tổng hợp nhóm, bỏ trường để chỉ định categories |
 | `filters.categories` | string[] có điều kiện | Chế độ chỉ định cần 1–3 mã phân biệt, chữ thường, tối đa 100 ký tự. Chế độ nhóm phải bỏ trường |
-| `filters.radiusMeters` | int bắt buộc | 1–10.000 m lúc bắt đầu |
+| `filters.radiusMeters` | int bắt buộc | 1–50.000 m lúc bắt đầu |
 | `filters.openingFilter` | enum bắt buộc | `ANY`, `OPEN_AT_REQUEST_TIME` hoặc `OPEN_AT_SCHEDULED_TIME` |
 | `filters.weatherPolicy` | enum tùy chọn | `WARN_ONLY` mặc định, `OFF` hoặc `FILTER_OUTDOOR` |
 | `refresh` | boolean tùy chọn | Khi true, thay lượt hiện hành có kiểm tra phiên bản |
@@ -275,7 +287,7 @@ Bán kính tìm kiếm là khoảng cách đường chim bay từ **tâm tìm ki
 | Câu hỏi | `searchRadiusM` của meetup | `filters.radiusMeters` của run |
 |---|---|---|
 | Ai nhận giá trị? | [CreateMeetupRequest](../src/bounded-contexts/meetups/application/dto/meetup-request.dto.ts) và [aggregate](../src/bounded-contexts/meetups/domain/aggregates/meetup.aggregate.ts) | [CreateRecommendationRunRequest](../src/bounded-contexts/recommendations/application/dto/recommendation-run.dto.ts) |
-| Khi nào cần? | Tạo meetup `RECOMMENDATION` cần số nguyên 100–50.000 và `placeType`. `DIRECT` không nhận bộ lọc này | Mỗi lần tạo run, kể cả refresh, cần số nguyên 1–10.000 bên trong `filters` |
+| Khi nào cần? | Tạo meetup `RECOMMENDATION` cần số nguyên 100–50.000 và `placeType`. `DIRECT` không nhận bộ lọc này | Mỗi lần tạo run, kể cả refresh, cần số nguyên 1–50.000 bên trong `filters` |
 | Ai dùng để tìm? | [FindPlaceCandidatesUseCase](../src/bounded-contexts/recommendations/application/use-cases/find-place-candidates.use-case.ts) khi gọi `POST M/recommendations/candidates` | [CreateRecommendationRunUseCase](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts) khi gọi `POST M/recommendation-runs` |
 | Áp dụng thế nào? | Trung bình tọa độ, truy vấn theo `placeType`. Google nhận `locationBias.circle.radius`. Đường tìm nhanh không lọc lại bằng Haversine | Tâm theo policy, tìm theo kế hoạch nhóm hoặc categories chỉ định. Lọc lại khoảng cách theo bán kính đang xét |
 | Giá trị nào thay đổi? | Lưu cùng meetup | Là bán kính khởi đầu của lượt. Mở rộng trong run không cập nhật meetup |
@@ -284,34 +296,70 @@ Bán kính tìm kiếm là khoảng cách đường chim bay từ **tâm tìm ki
 
 **Ví dụ.** Host lưu meetup 5.000 m rồi yêu cầu run 2.000 m. Tìm nhanh dùng bias 5.000 m. Với `average-adaptive`, run xét 2.000, 3.000, tối đa 4.000 m. Nếu đã có một nơi đủ tuyến ở 2.000 m thì dừng ở đó. Ngược lại, meetup 1.000 m vẫn có thể chạy ở 2.000 m. Bán kính meetup không tạo trần cứng. Khi cả hai cùng 2.000 m, hai API vẫn có thể khác kết quả vì tâm, category và điều kiện hậu kiểm khác nhau.
 
-**Cách tích hợp đề xuất.** Nếu UI chỉ có một ô bán kính, dùng `searchRadiusM` làm giá trị khởi tạo khi nằm trong miền run. Nếu muốn một miền dùng chung, dùng 100–10.000 m. Với meetup cũ 15.000 m, hiển thị giới hạn để host chọn lại trước khi gửi, tránh âm thầm cắt xuống 10.000. Với tìm thích nghi, ghi rõ “bán kính ban đầu” và hiển thị `searchRadius.effectiveSearchRadiusMeters` khi có. Muốn cam kết không vượt mức người dùng nhập thì cần policy cố định hoặc thay đổi hợp đồng. Client không chọn policy tìm kiếm bằng DTO run. Đổi bán kính để tìm lại cần request ID mới vì bán kính thuộc payload hash và seed.
+**Ứng dụng hiện truyền gì?** Ví dụ hai bán kính khác nhau ở trên minh họa hai lệnh API độc lập. Trong ứng dụng di động, cả khi tạo và làm mới lượt, `store/useRecommendationStore.ts` lấy bán kính đã lưu trên meetup để điền yêu cầu. Vì vậy, thay đổi bán kính cuộc hẹn có thể thay đổi vùng tìm của lượt tiếp theo.
+
+~~~ts
+const radiusMeters = Math.min(10000, Math.max(100, meetup.searchRadiusM || 5000));
+~~~
+
+| Bán kính meetup | FE gửi lúc tạo lượt | Các mức có thể thử với `average-adaptive` |
+|---|---:|---|
+| 2.000 m | 2.000 m | 2, 3 rồi 4 km nếu cần |
+| 9.500 m | 9.500 m | 9,5 → 10,5 → 11,5 km nếu cần |
+| 15.000 m | 10.000 m | 10 → 11 → 12 km nếu cần |
+
+Backend nhận bán kính ban đầu đến 50 km. Ứng dụng di động hiện giới hạn giá trị gửi lên ở 10 km, nên khi bắt đầu từ mức này, hai lần mở rộng chỉ đưa vùng tìm đến 12 km. FE dự phòng 5.000 m khi thiếu giá trị. Backend vẫn kiểm tra thiết lập meetup và yêu cầu đủ trường cho lượt. Bán kính ảnh hưởng đến những địa điểm được xét, qua đó có thể đổi hạng tương đối. Công thức điểm cá nhân dùng thời lượng tuyến của từng người.
+
+**Vai trò của loại địa điểm.** Ở chế độ mặc định `group_preferences`, danh mục tìm do sở thích nhóm quyết định. Ở chế độ chỉ định, FE lấy tối đa ba danh mục hợp lệ đã chọn. Khi danh sách này trống, FE thử `meetup.placeType` hợp lệ rồi mới dùng `cafe`. Tìm nhanh dùng trực tiếp `placeType` cùng bán kính meetup. Loại địa điểm còn phục vụ lọc danh sách cuộc hẹn. [Truy vấn danh sách](../src/bounded-contexts/meetups/infrastructure/persistence/typeorm/typeorm-meetup-repository.ts).
 
 <a id="s7"></a>
 
-## 7. Pipeline trực tuyến
+## 7. Quy trình tạo và sử dụng kết quả gợi ý
 
-### 7.1. Đường thành công và dừng sớm
+### 7.1. Từ yêu cầu đến khi nhóm chốt địa điểm
+
+```mermaid
+flowchart LR
+  A[Thông tin nhóm] --> B[Tìm và sàng lọc]
+  B --> C[Tính đường đi]
+  C --> D[Tính điểm từng người]
+  D --> E[Xếp hạng cho nhóm]
+  E --> F[Trả danh sách để nhóm cân nhắc]
+```
+
+Thông tin nhóm quyết định vùng tìm và loại địa điểm. Dịch vụ định tuyến cung cấp thời gian đi để tính mức phù hợp của từng người. Bảng xếp hạng được lưu và trả cho ứng dụng. Sơ đồ dưới mở rộng các nhánh xử lý.
 
 ```mermaid
 flowchart TD
-  A[DTO và quyền] --> B{Đã có request?}
-  B -->|Có| C[Kiểm chủ thể và payload]
-  B -->|Chưa| D[Chụp context và giữ lượt]
-  D --> E[Places và bộ lọc]
-  E --> F[Routes cho nơi còn lại]
-  F --> G{Có nơi đủ tuyến?}
-  G -->|Có| H[Feature và điểm gốc]
-  G -->|Không| I{Còn bán kính hợp lệ?}
-  I -->|Có| E
-  I -->|Không| J[Đánh dấu lỗi]
-  H --> K[Điều chỉnh giờ đóng và năm khoản trừ rồi xếp hạng]
-  K --> L[Đo đối chứng và dự báo cho kết quả đã chọn]
-  L --> M[Ghi snapshot và hoàn tất]
-  M --> N[Chiếu theo viewer]
-  C --> N
+  A[Host yêu cầu tạo lượt] --> B{Quyền, vòng và giờ hẹn hợp lệ?}
+  B -->|Không| X[Trả lỗi]
+  B -->|Có| C[Chuẩn bị vị trí, phương tiện, sở thích, ngân sách và hạn đi]
+  C --> D{Kiểm tra lại và đặt chỗ}
+  D -->|Sai điều kiện hoặc trùng khác nội dung| X
+  D -->|Trùng hợp lệ| O[Trả trạng thái và dữ liệu của lượt theo quyền người xem]
+  D -->|Lượt mới| E[Tính tâm, bán kính và nhóm truy vấn]
+  E --> F[Tìm hoặc xét lại ứng viên tích lũy]
+  F --> H[Gộp trùng, lọc địa điểm và kiểm giờ hẹn]
+  H --> I[Đánh giá sắp đóng và lọc thời tiết nếu yêu cầu]
+  I --> J[Ghép tuyến cho các nơi còn lại]
+  J --> K{Có nơi đủ tuyến?}
+  K -->|Chưa và còn mức| F
+  K -->|Hết mức| Z[Ghi lỗi của lượt và trả lỗi]
+  F -->|Lỗi provider hoặc ngân sách| Z
+  J -->|Lỗi không phục hồi được| Z
+  K -->|Có| L[Tính điểm và xếp hạng cơ sở, thử năm khoản trừ]
+  L --> M{Hạng nhất mới vi phạm điều kiện bảo vệ?}
+  M -->|Có| N[Dùng toàn bộ kết quả cơ sở]
+  M -->|Không| P[Dùng thứ tự đã điều chỉnh nếu có]
+  N --> Q[Chọn Top-K, đo đối chứng và bổ sung cảnh báo]
+  P --> Q
+  Q --> R[Lưu kết quả, điểm và dữ kiện]
+  R --> O
+  O -.->|GET kết quả hoặc giải thích| S[Đọc snapshot, diễn giải theo yêu cầu]
+  O -.->|Thao tác tiếp theo| T[Bình chọn và host chốt địa điểm]
 ```
 
-[Sơ đồ trên tóm lược use case](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts). Điều kiện lặp chỉ áp dụng cho tìm thích nghi. Lỗi provider hoặc sai cấu hình có thể kết thúc ngay. Lỗi validation trước khi giữ lượt không nhất thiết tạo hàng `FAILED`.
+Các nhánh nét đứt từ kết quả là thao tác sau lượt tạo. Khi đã có lượt cùng khóa và đúng chủ thể, use case kiểm tra hash rồi đọc trạng thái đã lưu. Danh sách chỉ có khi lượt hoàn tất. Khi tập qua lọc rỗng, luồng bỏ qua Routes và kiểm tra khả năng thử bán kính mới. [Mã điều phối](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts).
 
 ### 7.2. Biên giao dịch
 
@@ -337,7 +385,7 @@ sequenceDiagram
     U->>R: Batch theo phương tiện
   end
   U->>U: Tính điểm, rank và đo đối chứng
-  opt WARN_ONLY
+  opt Yêu cầu WARN_ONLY
     U->>W: Dự báo phần ngoài trời trong Top-K
   end
   U->>M: Kiểm tra quyền hoàn thành
@@ -386,7 +434,7 @@ Một bộ lọc nhận tập ứng viên, đọc bằng chứng và quyết đ�
 | Kiểm tra đầu vào | Có đủ dữ liệu và quyền để chạy không? | Ba người nhận lời nhưng chỉ một vị trí hợp lệ thì dừng trước Places |
 | Lọc ứng viên | Nơi này có được chuyển sang bước kế tiếp không? | Quán đóng 18 giờ, hẹn 19 giờ, đã xác nhận đóng theo lịch thì loại khi bật kiểm giờ hẹn |
 | Điều chỉnh điểm | Trong số nơi hợp lệ, nơi nào đáng ưu tiên hơn? | Quán còn mở 45 phút bị trừ 0,075 ở cấu hình development. Quán vẫn được tính tuyến |
-| Cảnh báo hoặc đo thử | Thông tin này giúp người dùng hay người đánh giá quyết định gì? | Dự báo mưa sau Top-K để người dùng cân nhắc. Vượt giới hạn đi lại chỉ đổi kết quả thử nghiệm |
+| Cảnh báo hoặc đo thử | Thông tin này giúp người dùng hay người đánh giá quyết định gì? | Dự báo mưa sau Top-K để người dùng cân nhắc. Phép đo vượt giới hạn ghi kết quả đối chứng riêng. Khoản trừ Travel Limit thuộc luồng chính |
 
 ```mermaid
 flowchart TD
@@ -424,7 +472,7 @@ Sơ đồ đi theo lượt mới. Request trùng đã xác thực sẽ đọc l�
 | 4. Chuẩn hóa | Adapter bỏ bản ghi sai kiểu ID, tên, tọa độ. Gộp theo provider và ID, hợp nhất type, nguồn và trang. Xét primary type trước khi suy ra một gốc | Một địa điểm có nhiều nguồn chỉ tạo một cột. Hai nơi trùng tên nhưng khác ID vẫn riêng |
 | 5. Lọc cục bộ | [filterCandidatesWithAudit](../src/bounded-contexts/recommendations/application/services/candidate-filter.ts) xét đóng vĩnh viễn, ngoài bán kính, rồi không khớp nhóm, theo đúng thứ tự | Ghi lý do đầu tiên đúng. Nơi vừa đóng vĩnh viễn vừa quá xa chỉ ghi `CLOSED_PERMANENTLY` |
 | 6. Xét lịch | Chỉ ở chế độ giờ hẹn mới quy đổi sang giờ địa phương, khớp khoảng mở và loại `CLOSED`. `UNKNOWN` đi tiếp kèm cảnh báo | Không loại vì thiếu bằng chứng. Đúng giờ đóng nằm ngoài khoảng mở |
-| 7. Giới hạn và đánh dấu sắp đóng | Nhánh cố định đã giới hạn ở generator. Nhánh thích nghi lấy tối đa 30 ứng viên sau bước lịch theo thứ tự khóa chuẩn. Evaluator tính phạt nếu biết giờ đóng | Tính bằng chứng ở đây nhưng chỉ trừ **sau** khi tính điểm cá nhân. Bị cắt do giới hạn không đồng nghĩa bị loại vì thời tiết |
+| 7. Giới hạn và đánh dấu sắp đóng | Nhánh cố định đã giới hạn ở generator. Nhánh thích nghi lấy tối đa 30 ứng viên sau bước lịch theo thứ tự khóa chuẩn. Evaluator tính phạt khi policy bật, lịch xác nhận đang mở và có thể suy ra mốc đóng | Tính bằng chứng ở đây nhưng chỉ trừ **sau** khi tính điểm cá nhân. Bị cắt do giới hạn không đồng nghĩa bị loại vì thời tiết |
 | 8. Thời tiết | `FILTER_OUTDOOR` kiểm tra nơi ngoài trời ở giờ hẹn. Có thể khôi phục toàn bộ tập ngay trước bước này nếu lọc sạch | Giảm số cột cần gọi Routes. Không phục hồi nơi đã bị loại vì giờ đóng, khoảng cách hay category |
 | 9. Khả năng di chuyển | Tách mode, chia batch, ghép từng cặp. Chỉ giữ cột đủ tuyến cho tất cả người có vị trí hợp lệ | Không thay tuyến thiếu bằng ETA bằng 0. Đặt k hiệu dụng theo số cột đầy đủ |
 | 10. Quyết định mở rộng | Nếu chưa có cột đủ tuyến, tăng mức khi policy cho phép. Lọc lại dữ liệu tích lũy trước, chỉ tìm trang mới khi còn cần và còn trang | Một nơi quá xa ban đầu có thể đi tiếp ở mức mới. Cache tuyến dùng lại khi khóa và tọa độ đích không đổi. Không tăng bán kính chỉ để lấp đủ K |
@@ -435,9 +483,9 @@ Sơ đồ đi theo lượt mới. Request trùng đã xác thực sẽ đọc l�
 
 <a id="s8"></a>
 
-## 8. Tìm ứng viên
+## 8. Xác định vùng tìm và thu thập địa điểm
 
-### 8.1. Tâm và bán kính
+### 8.1. Tâm tìm kiếm, độ phân tán và cách nới bán kính
 
 [Hàm medoid](../src/bounded-contexts/recommendations/application/services/recommendation-context.builder.ts) chọn một vị trí thật bằng cách tối thiểu hóa tổng Haversine. Với vĩ độ $\phi$ và kinh độ $\lambda$ tính bằng radian,
 
@@ -460,9 +508,35 @@ $$
 |---|---|---|
 | `medoid-fixed` mặc định | Medoid | Một bán kính |
 | `average-fixed` | Trung bình | Một bán kính |
-| `average-adaptive` | Trung bình | Tăng 1.000 m mỗi lần, tối đa hai lần, trần 10.000 m |
+| `average-adaptive` | Trung bình | Tăng 1.000 m mỗi lần, tối đa hai lần, trần 50.000 m |
 
-Hai chế độ average đòi bật kiểm soát ngân sách provider trong [validation môi trường](../src/infrastructure/config/environment.validation.ts). Với 9.500 m chỉ còn một mức khác là 10.000 m. Khi đã có **một** nơi đủ tuyến, vòng dừng dù còn thiếu K.
+Hai chế độ average đòi bật kiểm soát ngân sách provider trong [validation môi trường](../src/infrastructure/config/environment.validation.ts). Với 49.500 m chỉ còn một mức khác là 50.000 m. Khi đã có **một** nơi đủ tuyến, vòng dừng dù còn thiếu K.
+
+#### Tính khoảng cách và chọn tâm trên cùng một ví dụ
+
+Vĩ độ đo vị trí theo hướng bắc–nam. Kinh độ đo vị trí theo hướng đông–tây. Một độ kinh độ ở xích đạo dài hơn một độ kinh độ gần cực. Haversine dùng độ dài cung trên mô hình Trái Đất hình cầu để xử lý sự khác biệt này.
+
+| Ký hiệu | Cách đọc |
+|---|---|
+| $\phi_1,\phi_2,\lambda_1,\lambda_2$ | Vĩ độ và kinh độ của hai điểm. Nhân số độ với $\pi/180$ để đổi sang radian |
+| $\Delta\phi,\Delta\lambda$ | Góc điểm thứ hai trừ góc điểm thứ nhất |
+| $a$, $d$ | Đại lượng trung gian không đơn vị và khoảng cách đầu ra theo mét. $\operatorname{atan2}(y,x)$ trả về góc từ hai thành phần |
+| $I,i,h,c$ | Tập vị trí hợp lệ, vị trí thử làm tâm, vị trí đem so và tâm được chọn. $\arg\min$ chọn vị trí cho tổng nhỏ nhất |
+| $b,w,n$ | Kinh độ mốc, phép đưa góc về $[-180,180)$ và số vị trí hợp lệ khi tính trung bình |
+
+Ba người giả lập cùng ở vĩ độ $10,77^\circ$, kinh độ lần lượt $106,690^\circ$, $106,700^\circ$ và $106,720^\circ$. Từ An đến Bình, $\Delta\phi=0$ và $\Delta\lambda=0,01\pi/180\approx0,000174533$. Thay vào Haversine được $a\approx7,35\times10^{-9}$ rồi $d\approx1\,092$ m.
+
+| Người thử làm tâm | Đến An (m) | Đến Bình (m) | Đến Chi (m) | Tổng xấp xỉ (m) |
+|---|---:|---:|---:|---:|
+| An | 0 | 1.092 | 3.277 | 4.370 |
+| Bình | 1.092 | 0 | 2.185 | 3.277 |
+| Chi | 3.277 | 2.185 | 0 | 5.462 |
+
+Medoid chọn Bình. Engine tìm địa điểm quanh **một tâm đã chọn**. Sau đó Routes mới tính tuyến từ từng người đến từng nơi. Tâm trung bình có kinh độ $(106,690+106,700+106,720)/3\approx106,703333^\circ$ và vĩ độ $10,77^\circ$. Tổng khoảng cách đến tâm trung bình xấp xỉ 3.641 m. Khoảng cách xa nhất giảm từ khoảng 2.185 m ở medoid xuống 1.821 m ở tâm trung bình. Giá trị lớn nhất này là độ phân tán và nằm trong nhóm trên 1 km đến 5 km ở cả hai cách. Chỉ số phục vụ thống kê. Việc nới bán kính dựa vào số nơi đủ tuyến và số mức còn lại.
+
+**Chính sách hiệu lực.** Tham số `centerPolicy = 'medoid'` có tác dụng khi bên gọi bỏ giá trị. Module nạp `RECOMMENDATION_SEARCH_POLICY` và use case truyền rõ `average` cho hai nhánh `average-*`. Hai tệp môi trường được kiểm tra chọn `average-adaptive`. Xem [bảng cấu hình](#s18).
+
+**Ví dụ nới vùng tìm.** Với yêu cầu 2 km, hệ thống thử đến 3 km rồi 4 km nếu cần. Mỗi lần giữ tâm và xét lại ứng viên tích lũy trước, rồi lấy trang mới nếu vẫn thiếu tuyến và còn ngân sách. Nếu 2 km đã có một nơi đủ tuyến, hệ thống dừng tại 2 km dù người dùng yêu cầu ba kết quả. Xem [hai tham số bán kính](#radius).
 
 ### 8.2. Từ sở thích tới truy vấn
 
@@ -495,7 +569,11 @@ Bốn trang logic được chia sẻ qua các mức bán kính. Nếu còn mức
 
 <a id="s9"></a>
 
-## 9. Lọc và đánh giá ngữ cảnh
+## 9. Sàng lọc địa điểm theo điều kiện cuộc hẹn
+
+Bộ lọc đọc bằng chứng và quyết định địa điểm nào đi tiếp. Với vùng tìm 2 km, một nơi cách tâm đúng 2 km được giữ. Một nơi cách 2,6 km bị loại nhưng có thể được xét lại ở mức 3 km. [Haversine](#s8) tính khoảng cách với hai điểm là tâm và địa điểm.
+
+Nơi bị loại ra khỏi tập xét tiếp. Nơi bị giảm điểm vẫn cạnh tranh. Cảnh báo cung cấp thêm thông tin cho nhóm. Phép đo đối chứng ghi kết quả thử riêng. Theo [sơ đồ sàng lọc](#filter-flow), chuẩn hóa và gộp xảy ra trước ba lý do loại theo thứ tự trạng thái, khoảng cách, danh mục. Sau đó mới xét giờ hẹn, dữ kiện sắp đóng, thời tiết và tuyến. Điều kiện mở lúc yêu cầu được chuyển xuống Places ngay khi tìm.
 
 | Bước | Điều kiện | Hành vi và bằng chứng |
 |---|---|---|
@@ -503,19 +581,26 @@ Bốn trang logic được chia sẻ qua các mức bán kính. Nếu còn mức
 | Không gian | Khoảng cách từ tâm vượt bán kính | `OUTSIDE_RADIUS`, có thể xét lại khi mở rộng |
 | Phân loại | Không có gốc khớp nhóm yêu cầu | `CATEGORY_MISMATCH` |
 | `ANY` | Không yêu cầu kiểm giờ | Không suy đoán đang mở |
-| `OPEN_AT_REQUEST_TIME` | Tìm nơi mở lúc yêu cầu | Truyền `openNow` cho Places. Không chứng minh mở lúc hẹn |
+| `OPEN_AT_REQUEST_TIME` | Tìm nơi mở lúc yêu cầu | Truyền `openNow` cho Places. Muốn xét giờ hẹn, chọn `OPEN_AT_SCHEDULED_TIME` |
 | `OPEN_AT_SCHEDULED_TIME` | Xác nhận đóng lúc hẹn | `SCHEDULED_CLOSED`. Không đủ bằng chứng thì giữ và cảnh báo |
 | Sắp đóng | Có mốc đóng đủ tin cậy và bật policy | Trừ điểm theo `closingEvidence`, không loại |
 | `FILTER_OUTDOOR` | Ngoài trời và dự báo xấu | `WEATHER_UNSUITABLE`, nới nếu loại hết |
 | `WARN_ONLY` | Sau xếp hạng | Dự báo nơi ngoài trời được hiển thị, chỉ bổ sung cảnh báo |
 | Không có tuyến đầy đủ | Thiếu ít nhất một người | `NO_ROUTE` cho cột bị loại khi có kết quả khác |
-| Ánh sáng, chỗ đỗ, sức chứa, giá, giới hạn cá nhân | Có bằng chứng tương ứng | Phép đo đối chứng, xem [điểm cá nhân](#s11) |
+| Ánh sáng, chỗ đỗ, độ phù hợp với nhóm, giá và giới hạn cá nhân | Có bằng chứng tương ứng | Điều chỉnh điểm sau khi có tuyến. Xem [cách tính](#s11) |
 
 Trước khi gộp, bản ghi thiếu providerPlaceId hoặc có tọa độ không hữu hạn bị bỏ qua. Những dòng này không tạo hàng filtered có reason.
 
 ### 9.1. Giờ địa phương
 
 [ScheduledOpeningEvaluator](../src/bounded-contexts/recommendations/application/services/scheduled-opening.evaluator.ts) đổi thời điểm tuyệt đối sang giờ nơi đến theo timezone hoặc offset khả dụng. Dùng lịch hiện hành trong khoảng bao phủ, dùng lịch tuần khi cần và đánh dấu `OPENING_FROM_REGULAR_HOURS`. Lịch hiện hành có mặt nhưng khoảng bao phủ không hợp lệ có thể cho `UNKNOWN`. Dữ liệu thiếu hoặc sai không được coi là đóng. Khoảng có giờ đóng dùng biên mở bao gồm và biên đóng loại trừ. Kiểm tra khoảng qua nửa đêm bằng cả ngày và giờ, ví dụ mở thứ sáu 22 giờ đến thứ bảy 2 giờ vẫn bao phủ 1 giờ sáng thứ bảy. [Policy](../src/bounded-contexts/recommendations/application/services/scheduled-opening-policy.ts) chỉ loại `CLOSED`. Không dịch giờ meetup theo ETA từng người.
+
+| Lịch giả lập | Giờ hẹn tại địa điểm | Khi kiểm theo giờ hẹn |
+|---|---|---|
+| Thứ sáu 22:00 đến thứ bảy 02:00 | Thứ bảy 01:00 | Giữ vì đang trong ca mở |
+| Cùng lịch, không có ca khác | Thứ bảy 02:00 | Loại nếu lịch đủ tin cậy vì đã đến giờ đóng |
+| Thiếu lịch đủ tin cậy | Thứ bảy 01:00 | Giữ cùng thông tin chưa xác định |
+| Lịch xác nhận mở liên tục | Trong khoảng lịch áp dụng | Giữ. Có thể thiếu mốc đóng để chấm phạt |
 
 <a id="bước-6--weather-enrichment-và-policy"></a>
 
@@ -527,13 +612,46 @@ $$
 S=(q/100)\min(x/2,1).
 $$
 
-`FILTER_OUTDOOR` loại khi $S\ge0.4$ **hoặc** $x\ge5$ nếu dự báo hợp lệ. Ví dụ 50% và 2 mm cho 0,5. Khi tất cả bị loại, khôi phục tập trước lọc và ghi `WEATHER_FILTER_RELAXED`, effective policy là `WARN_ONLY`. Thiếu provider có thể hạ xuống `OFF`. Các dự báo cùng tọa độ được dùng lại trong lượt.
+`FILTER_OUTDOOR` loại khi $S\ge0.4$ **hoặc** $x\ge5$ nếu dự báo hợp lệ. Ví dụ 50% và 2 mm cho 0,5. Khi tất cả bị loại, khôi phục tập trước lọc và ghi `WEATHER_FILTER_RELAXED`, effective policy là `WARN_ONLY`. Thiếu provider có thể hạ xuống `OFF`. Trong tìm thích nghi, engine dùng lại dự báo lọc tại cùng tọa độ giữa các mức bán kính.
 
-[WARN_ONLY](../src/bounded-contexts/recommendations/application/services/displayed-place-weather.ts) lấy theo lô sau Top-K với thời gian tối đa 1.500 ms hoặc phần deadline còn lại nếu ngắn hơn. `POSSIBLE_RAIN` dùng ngưỡng xác suất 60%, khác công thức lọc. Vì vậy cùng dự báo 50% và 2 mm sẽ kích hoạt điều kiện loại ở `FILTER_OUTDOOR` nhưng chưa đủ ngưỡng cảnh báo ở `WARN_ONLY`. Theo taxonomy, `park` là outdoor, `movie` và `mall` là indoor, các gốc khác có thể unknown.
+[WARN_ONLY](../src/bounded-contexts/recommendations/application/services/displayed-place-weather.ts) lấy theo lô sau Top-K với thời gian tối đa 1.500 ms hoặc phần deadline còn lại nếu ngắn hơn. `POSSIBLE_RAIN` dùng ngưỡng xác suất 60%. Nếu yêu cầu `FILTER_OUTDOOR` rồi được nới thành `WARN_ONLY`, lượt sử dụng dự báo đã lấy lúc lọc. Lượt chỉ gọi thêm lô sau xếp hạng khi `weatherPolicy` được yêu cầu là `WARN_ONLY`. Vì vậy cùng dự báo 50% và 2 mm sẽ kích hoạt điều kiện loại ở `FILTER_OUTDOOR` nhưng chưa đủ ngưỡng cảnh báo ở `WARN_ONLY`. Theo taxonomy, `park` là outdoor, `movie` và `mall` là indoor, các gốc khác có thể unknown.
+
+$S$ là điểm sàng lọc mưa. Chia $q$ cho 100 đổi phần trăm thành tỷ lệ. Chia $x$ cho 2 lấy 2 mm làm mốc, rồi dùng $\min$ chặn hệ số ở 1. Mốc 2 mm, 0,4 và 5 mm là quy tắc thiết kế. Ngưỡng riêng 5 mm còn xử lý được trường hợp mưa lớn với xác suất thấp.
+
+| Dữ kiện giả lập tại công viên | Điểm $S$ | Khi yêu cầu lọc ngoài trời |
+|---|---:|---|
+| 20%, 0,5 mm | $0,2\times0,25=0,05$ | Giữ |
+| 90%, 0,1 mm | $0,9\times0,05=0,045$ | Giữ. Nếu dùng `WARN_ONLY` và vào Top-K thì đủ ngưỡng cảnh báo |
+| 30%, 5 mm | $0,3\times1=0,3$ | Loại theo lượng mưa, trừ trường hợp phải phục hồi cả tập |
+| Thiếu dự báo | Chưa xác định | Giữ và ghi dấu hiệu thiếu dữ liệu |
+
+[Ví dụ sàng lọc](#walkthrough) theo dõi 10 bản ghi qua từng điều kiện đến ba địa điểm đủ tuyến.
 
 <a id="s10"></a>
 
-## 10. Ma trận tuyến và thời gian di chuyển
+## 10. Xây dựng bảng thời gian di chuyển
+
+Một quán ở bên kia sông có thể gần theo đường thẳng nhưng phải đi vòng qua cầu. Engine hỏi dịch vụ định tuyến cho từng điểm xuất phát và từng địa điểm. Bảng dưới lấy bốn cột A–D từ [ví dụ xuyên suốt](#s13), đơn vị giây.
+
+| Người xuất phát | A | B | C | D |
+|---|---:|---:|---:|---:|
+| An | 240 | 660 | 1.080 | 300 |
+| Bình | 540 | 600 | 420 | 960 |
+| Chi | 1.140 | 600 | 180 | 360 |
+
+Mỗi hàng là một người, mỗi cột là một nơi. Ô Bình–D bằng 960 giây, tức 16 phút. Có $3\times4=12$ cặp. Ma trận $[t_{ij}]_{n\times h}$ có $n$ điểm xuất phát và $h$ đích. $i$ đánh số người, $j$ đánh số nơi và $t_{ij}$ là thời lượng của cặp.
+
+```mermaid
+flowchart TD
+  A[Người có vị trí và nơi qua lọc] --> B[Chia người theo phương tiện]
+  B --> C[Lập lô điểm đi và điểm đến]
+  C --> D[Gửi Routes]
+  D --> E[Ghép phản hồi vào đúng hàng và cột]
+  E --> F{Cột có tuyến cho mọi người?}
+  F -->|Có| G[Chuyển sang tính điểm]
+  F -->|Thiếu tuyến đã xác nhận| H[Loại cột]
+  F -->|Lỗi provider| I[Xử lý theo chính sách định tuyến]
+```
 
 | Mốc | Cách sử dụng |
 |---|---|
@@ -551,13 +669,17 @@ $$
 E=\sum_g n_g h=nh,\qquad B=\sum_g\left\lceil n_g/a_g\right\rceil\left\lceil h/b_g\right\rceil .
 $$
 
-Ưu tiên ít request, rồi nhiều phần tử mỗi khối, rồi nhiều origin. Ví dụ 20 người đi xe máy và 10 đi ô tô tới 30 đích cần hai khối 600 và 300 phần tử. Nếu 30 người cùng mode, khối 30 × 20 và 30 × 10 cũng đủ. Tính lại do retry hay fallback có thể vượt 900 phần tử gửi thực tế.
+Planner ưu tiên ít request, rồi nhiều phần tử mỗi khối, rồi nhiều điểm xuất phát. Retry hay fallback có thể làm số phần tử gửi thực tế vượt số phần tử logic.
+
+$g$ đánh số nhóm phương tiện. $n_g$ là số người trong nhóm, $a_g$ và $b_g$ là kích thước khối theo số người và đích. $E$ đếm cặp người–địa điểm, $B$ đếm lô logic. $\lceil x\rceil$ làm tròn lên để tính cả lô cuối chưa đầy. Với 3 người cùng phương tiện và 4 đích, một khối đủ cho 12 phần tử. Với 30 người cùng phương tiện và 30 đích, tách theo đích thành 20 và 10 cho $\lceil30/30\rceil\lceil30/20\rceil=2$ lô. Với 20 xe máy và 10 ô tô, mỗi nhóm có một lô riêng. Trần 625 là cấu hình planner của dự án.
 
 [RouteMatrixService](../src/bounded-contexts/recommendations/application/services/route-matrix.service.ts) ghép theo cặp thay vì tin thứ tự HTTP. Trùng cặp hoặc số không hợp lệ là lỗi. Ở chế độ cố định, phần tử thiếu được đánh dấu `MISSING_ELEMENT`. Nhánh adaptive xem thiếu phản hồi hoặc lỗi khác `ROUTE_NOT_FOUND` và mã 5 là lỗi provider, tránh mở rộng do kết quả không xác định. Khi giảm từ `TRAFFIC_AWARE` sang `TRAFFIC_UNAWARE` sau lỗi, service tính lại, xóa trạng thái đã kiểm của tìm thích nghi và ghi `TRAFFIC_DATA_UNAVAILABLE`. Vượt ngân sách không cho phép thử vượt trần. Nếu $0<m<K$, trả $k=m$ với `RESULT_COUNT_BELOW_REQUESTED_K`.
 
 <a id="s11"></a>
 
-## 11. Đặc trưng và điểm cá nhân
+## 11. Tính mức độ phù hợp với từng thành viên
+
+Thời gian đi đo bằng giây, sở thích là nhãn và đánh giá dùng thang sao. Để kết hợp, engine đưa chúng về cùng thang từ 0 đến 1, nhân từng điểm với trọng số tương ứng rồi cộng. Điểm cao thể hiện mức phù hợp theo quy tắc của dự án. Khi đọc các công thức, $i$ là thành viên và $j$ là địa điểm. Theo dõi ô Bình–D từ bảng tuyến để thấy các phép tính nối tiếp nhau.
 
 ```mermaid
 flowchart LR
@@ -568,13 +690,18 @@ flowchart LR
   P --> U
   Q --> U
   U --> V[Trừ phạt sắp đóng và kẹp]
-  V --> X[Xếp hạng chính]
-  X --> Y[Đối chứng riêng]
+  V --> B1[Xếp hạng cơ sở]
+  V --> B2[Trừ năm khoản nếu có bằng chứng]
+  B2 --> B3[Xếp hạng sau điều chỉnh]
+  B1 --> G[So hai phương án ở hạng nhất]
+  B3 --> G
+  G --> X[Chọn toàn bộ một thứ tự]
+  B1 -.-> Y[Đo đối chứng riêng]
 ```
 
 [FeatureBuilder.build](../src/bounded-contexts/recommendations/application/services/feature-builder.ts) nối theo ID người và khóa ứng viên. [MemberUtilityService.score](../src/bounded-contexts/recommendations/application/services/member-utility.service.ts) tính ba thành phần sau. Điểm càng cao thì mức phù hợp theo mô hình càng lớn. Các tham số lấy từ [recommendation-config](../src/bounded-contexts/recommendations/application/recommendation-config.ts).
 
-### 11.1. Di chuyển
+### 11.1. Quy đổi thời lượng thành điểm di chuyển
 
 $$
 T_{ij}=\exp(-t_{ij}/\tau),\qquad \tau=1200\ \text{giây}.
@@ -582,7 +709,15 @@ $$
 
 ETA bằng 0 cho 1. Sau 20 phút còn $e^{-1}\approx0.3679$, sau 40 phút còn 0,1353. Tăng $\tau$ làm điểm giảm chậm hơn. Khoảng cách tính bằng mét được kiểm tra và lưu, không cộng vào điểm lần nữa. Giá trị âm, NaN hoặc vô hạn của thời lượng hay khoảng cách khiến scorer từ chối đầu vào.
 
-### 11.2. Sở thích
+$t_{ij}$ là số giây trong ma trận tuyến, $\tau$ là mốc suy giảm cùng đơn vị và $T_{ij}$ là điểm di chuyển. $\exp(x)=e^x$ với $e\approx2,71828$. Hàm này giảm liên tục khi chuyến dài hơn và luôn cho kết quả dương với ETA hợp lệ. Mốc 20 phút xác định tốc độ giảm điểm. Giới hạn đi lại của từng người được xử lý riêng ở §11.5.
+
+| ETA (phút) | 0 | 5 | 10 | 15 | 16 | 20 | 30 | 45 | 60 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| $T$ | 1,000000 | 0,778801 | 0,606531 | 0,472367 | 0,449329 | 0,367879 | 0,223130 | 0,105399 | 0,049787 |
+
+Tại ô Bình–D, 16 phút đổi thành $16\times60=960$ giây. Chia cho 1.200 rồi đổi dấu được $-0,8$, nên $T=e^{-0,8}\approx0,449328964117$.
+
+### 11.2. Đối chiếu danh mục với sở thích
 
 [matchGroupPreferences](../src/bounded-contexts/recommendations/application/services/group-taxonomy.ts) chọn nhiều nhất một tag cho mỗi gốc. Tag con khớp ưu tiên hơn gốc. Trong các tag con, ưu tiên `avoid` rồi `high` rồi `normal`, duyệt mã đã sắp. Như vậy thích đồ ăn nói chung nhưng tránh lẩu vẫn cho 0,1 ở nơi khớp tag lẩu.
 
@@ -597,7 +732,22 @@ $$
 
 Scorer loại tag trùng, ghi `matchedTags` và cờ `PREFERENCE` nếu thiếu. Hai tag độc lập cùng trọng số high và normal ở đầu vào scorer cho 0,8. Taxonomy hiện chọn một gốc cho một nơi nên không mặc định mọi ứng viên đều có nhiều tag được tính. `avoid` hạ điểm, không cấm tuyệt đối.
 
-### 11.3. Chất lượng địa điểm
+$P_{ij}$ là điểm sở thích của một cặp. $a$ là một tag trong tập khớp $M_{ij}$, $w_a$ là trọng số của tag và $v_i(a)$ là mức điểm theo sở thích của người đó. $\sum$ cộng các giá trị theo từng tag. Chia cho tổng trọng số tạo điểm trung bình có trọng số. Ký hiệu $\varnothing$ chỉ tập rỗng. Cùng địa điểm D có tag `coffee`, An và Chi chọn `normal` nên được 0,6, Bình chọn `high` nên được 1.
+
+#### Vì sao chọn “tránh” vẫn có điểm?
+
+`avoid` diễn tả mức ưu tiên thấp. So bốn quán cùng thời lượng 16 phút, cùng chất lượng 0,9 và đều đã qua bộ lọc danh mục. Phần đi lại và chất lượng đóng góp chung $0,6\times e^{-0,8}+0,1\times0,9\approx0,359597$. Chỉ thay mức khớp sở thích của một thành viên.
+
+| Quan hệ với sở thích | Điểm sở thích P | Phần cộng vào U | Điểm cá nhân U |
+|---|---:|---:|---:|
+| Khớp `avoid` | 0,1 | 0,03 | 0,389597 |
+| Không khớp tag nào | 0,6 mặc định | 0,18 | 0,539597 |
+| Khớp `normal` | 0,6 | 0,18 | 0,539597 |
+| Khớp `high` | 1 | 0,30 | 0,659597 |
+
+Như vậy quán có tag bị tránh thấp hơn quán thiếu tag khớp **0,15 điểm**. Hai trường hợp ở giữa bằng điểm, nhưng khi thiếu tag khớp hệ thống lưu cờ `PREFERENCE`. Một quán bị tránh vẫn có thể xếp cao nếu thuận tiện hơn nhiều hoặc được người khác ưu tiên. Ngay ở bước lập truy vấn, chỉ `high` và `normal` đóng góp lượt ủng hộ. Quán vẫn có thể được tìm thấy nhờ thành viên khác hoặc danh mục chỉ định.
+
+### 11.3. Cân nhắc điểm sao và số lượt đánh giá
 
 Với rating $b_j$ trên thang 5 và số đánh giá nguyên không âm $c_j$,
 
@@ -607,6 +757,15 @@ $$
 
 Hệ số log giảm ảnh hưởng của rating có ít bằng chứng, bão hòa ở 999 lượt. Đây là quy tắc giảm điểm, không phải khoảng tin cậy thống kê. Rating 4 và 99 lượt cho $0.8\times2/3=0.5333$. Khi đủ đầu vào mà count bằng 0 thì $Q=0$. Nếu một trường là null thì $Q=0.6$ và gắn `PLACE_QUALITY`. Khi có đủ cả hai, rating ngoài miền hoặc count sai kiểu là lỗi.
 
+$Q_j$ là điểm chất lượng dùng chung cho mọi người. $\ln$ là logarit tự nhiên và `log1p(c)` tính $\ln(1+c)$. Hệ số số lượt đánh giá tăng nhanh hơn ở vùng ít lượt rồi tăng chậm dần. Hàm $\min$ giữ hệ số tối đa ở 1. Cộng 1 để trường hợp 0 lượt vẫn tính được logarit.
+
+| Dữ kiện giả lập | Điểm sao chuẩn hóa | Hệ số số lượt | Điểm $Q$ |
+|---|---:|---:|---:|
+| D có 4,5 sao, 999 lượt | $4,5/5=0,9$ | $\ln(1000)/\ln(1000)=1$ | 0,900000 |
+| B có 4 sao, 99 lượt | $4/5=0,8$ | $\ln(100)/\ln(1000)=2/3$ | 0,533333 |
+| Nơi có 5 sao, 2 lượt | $5/5=1$ | $\ln(3)/\ln(1000)\approx0,159040$ | 0,159040 |
+| Thiếu số sao hoặc số lượt | Dùng giá trị mặc định | Bỏ qua phép tính | 0,600000 |
+
 ### 11.4. Điểm gốc và điểm dùng xếp hạng
 
 $$
@@ -615,6 +774,19 @@ V^{close}_{ij}=\operatorname{clip}_{[0,1]}(U_{ij}-C_j).
 $$
 
 Trọng số không âm, tổng sai lệch so với 1 tối đa $10^{-9}$. Utility thành phần và tổng phải hữu hạn trong $[0,1]$. Với $T=0.60653,P=1,Q=0.53333$ được $U\approx0.71725$. Nếu không phạt thì $V=U$. Điểm gốc vẫn được lưu để kiểm chứng.
+
+**Tính lại ô Bình–D.** $U_{ij}$ là điểm cá nhân gốc. Bộ trọng số trong mã là 0,6 cho di chuyển, 0,3 cho sở thích và 0,1 cho chất lượng. Tổng bằng 1 nên tổng có trọng số giữ thang điểm ban đầu. Di chuyển có ảnh hưởng lớn nhất khi các thành phần thay đổi cùng một lượng. Đây là tham số thiết kế, báo cáo chưa có bằng chứng rằng chúng được học từ dữ liệu hoặc tối ưu cho mọi nhóm.
+
+| Thành phần | Dữ liệu gốc | Điểm thành phần | Trọng số | Đóng góp |
+|---|---|---:|---:|---:|
+| Di chuyển $T$ | 960 giây | 0,449329 | 0,6 | 0,269597 |
+| Sở thích $P$ | `coffee`, `high` | 1 | 0,3 | 0,300000 |
+| Chất lượng $Q$ | 4,5 sao và 999 lượt | 0,9 | 0,1 | 0,090000 |
+| Tổng | | | 1 | **0,659597** |
+
+Backend cộng các giá trị với độ chính xác đầy đủ, được $U\approx0,65959737847$. Bảng chỉ làm tròn để đọc. Kết quả tương ứng với ô người 2 ở D trong [bảng lặp lại bằng mã nguồn](#s13).
+
+$V^{close}_{ij}$ là điểm sau khi trừ $C_j$, khoản sắp đóng của địa điểm. $\operatorname{clip}_{[0,1]}$ giữ giá trị trong đoạn từ 0 đến 1. Dùng hai bước để lưu được điểm ban đầu và tính riêng tác động của giờ đóng. Trong luồng tạo gợi ý, bằng chứng mở cửa theo giờ hẹn được dựng ở `OPEN_AT_SCHEDULED_TIME`. Hai lựa chọn `ANY` và `OPEN_AT_REQUEST_TIME` không cung cấp bằng chứng này cho khoản trừ.
 
 [ClosingSoonEvaluator.evaluate](../src/bounded-contexts/recommendations/application/services/closing-soon.evaluator.ts) chỉ tính khi bật, xác nhận `OPEN` và suy ra mốc đóng tiếp theo. Với $\Delta$ là số giây từ giờ hẹn đến lúc đóng, cửa sổ $W=5400$ và hệ số $\alpha=0.15$ ngoài production,
 
@@ -632,6 +804,8 @@ $$
 V^{final}_{ij}=\max(0,V^{close}_{ij}-P_T(i,j)-P_G(j)-P_B(i,j)-P_D(j)-P_P(i,j)).
 $$
 
+$P_T,P_G,P_B,P_D,P_P$ lần lượt là khoản trừ giới hạn đi lại, quy mô nhóm, ngân sách, ánh sáng và đỗ xe. $V^{final}_{ij}$ là điểm thử cho xếp hạng mới, còn điểm sử dụng thực tế phụ thuộc bước bảo vệ Top-1. Hàm $\max(0,\cdot)$ chặn điểm ở 0. Trong bảng, $L$ là giới hạn riêng theo giây, `ETA` là thời lượng tuyến cùng đơn vị và $n$ là số người dự kiến tham gia. Trừ điểm của địa điểm vào từng ô liên quan đúng một lần.
+
 | Yếu tố | Dữ liệu và điều kiện | Công thức và ví dụ |
 |---|---|---|
 | Travel Limit | So ETA với giới hạn di chuyển dương của từng thành viên. ETA bằng giới hạn cho 0. | $P_T=0.075\operatorname{clip}_{[0,1]}((ETA-L)/L)$. Giới hạn 30 phút và ETA 45 phút cho 0,0375. |
@@ -644,13 +818,41 @@ Giá từ Google Text Search hiện thiếu đơn vị mỗi người, nên Budg
 
 **Chọn kết quả.** Ranker chạy với cùng ứng viên, strategy, seed và Top-K. Khi địa điểm hạng nhất thay đổi, engine dùng toàn bộ kết quả ban đầu nếu số người vượt Travel Limit tăng, tổng giây vượt tăng, ETA lớn nhất tăng quá 120 giây hoặc Least Misery tính từ utility sau giờ đóng giảm quá 0,03. Nếu utility giữ nguyên ở mọi ô, ranker chỉ chạy một lần. Snapshot lưu utility của kết quả được chọn và replay đọc trực tiếp snapshot. Các cờ shadow hiện có điều khiển phép đo riêng. [Công thức](../src/bounded-contexts/recommendations/domain/ranking-penalties.ts) · [Điều phối](../src/bounded-contexts/recommendations/application/services/rank-with-penalties.ts)
 
-**Ví dụ tự xây dựng.** Hai người hẹn lúc 20:00 tại TP.HCM, một người đi ô tô có hạn 30 phút và ngân sách 150.000 VND. Địa điểm A là quán ăn ngoài trời, giá đã xác minh 180.000 VND/người, `goodForGroups=false`. Hai người có utility sau giờ đóng lần lượt là 0,80 và 0,78. Người đi ô tô có ETA 36 phút, người còn lại có ETA 20 phút, hạn 30 phút và ngân sách 200.000 VND. A chịu Travel Limit 0,015 và Budget 0,025 cho người đi ô tô. Cả hai chịu Group Fit 0,00278 và Daylight 0,01. A không thuộc nhóm category đánh giá Parking. Điểm mới là 0,74722 và 0,76722. Địa điểm B là trung tâm thương mại trong nhà có điểm gốc 0,78 và 0,77, ETA lần lượt 28 và 20 phút. B xác nhận cả bảy lựa chọn đỗ xe đều không có, nên điểm mới là 0,77 và 0,77. Với hai ứng viên, A dẫn trước trên cả hai thành viên ở mốc ban đầu và B dẫn trước sau điều chỉnh. B giảm thời gian vượt từ 6 phút xuống 0, giảm ETA lớn nhất từ 36 xuống 28 phút và Least Misery trên thang gốc giảm từ 0,78 xuống 0,77. Engine chấp nhận thứ tự mới.
+**Ví dụ tự xây dựng.** Hai người hẹn lúc 20:00, cùng đặt giới hạn 30 phút. Người đi ô tô có ngân sách 150.000 VND, người còn lại có 200.000 VND. Quán ăn A có giá xác minh 180.000 VND/người và `goodForGroups=false`. Điểm sau giờ đóng lần lượt là 0,80 và 0,771, ETA là 36 và 20 phút. Người đi ô tô chịu Travel Limit $0,075\times(36-30)/30=0,015$ và Budget 0,025. Cả hai cùng chịu Group Fit khoảng 0,00278. Điểm thử là $0,80-0,015-0,025-0,00278\approx0,75722$ và $0,771-0,00278\approx0,76822$.
+
+Địa điểm B là trung tâm thương mại, có điểm sau giờ đóng 0,78 và 0,77, ETA 28 và 20 phút. Cả bảy lựa chọn đỗ xe được xác nhận đều không có, nên người đi ô tô chịu Parking 0,01. Hai điểm thử đều bằng 0,77. Nếu chỉ xét A và B với $k=1$, A được cả hai người xếp trước ở mốc ban đầu. Sau điều chỉnh, cả hai xếp B trước. B giảm thời gian vượt giới hạn từ 6 phút xuống 0, giảm ETA lớn nhất từ 36 phút xuống 28 phút và giảm điểm thấp nhất trên thang cơ sở từ 0,771 xuống 0,77. Kết quả mới qua kiểm tra bảo vệ. Daylight có thể xuất hiện trong ví dụ riêng với công viên được xác định là ngoài trời.
+
+**Ví dụ bảo vệ danh sách cơ sở.** Giả sử sau khi trừ điểm, vị trí đầu đổi từ nơi có ETA 22 và 24 phút sang nơi có ETA 20 và 27 phút. Chuyến dài nhất tăng 3 phút, tức 180 giây. Ngưỡng cho phép là 120 giây, nên hệ thống giữ toàn bộ thứ tự cũ, kể cả các địa điểm phía sau. Bước bảo vệ chỉ so hai nơi đầu khi chúng khác nhau.
+
+```mermaid
+flowchart TD
+  A[Xếp với điểm sau giờ đóng] --> B{Có ô điểm thay đổi vì năm khoản trừ?}
+  B -->|Không| C[Dùng thứ tự cơ sở]
+  B -->|Có| D[Xếp lại với điểm điều chỉnh]
+  D --> E{Nơi đầu có đổi?}
+  E -->|Không| F[Dùng thứ tự điều chỉnh]
+  E -->|Có| G{Vi phạm một trong bốn điều kiện bảo vệ?}
+  G -->|Có| C
+  G -->|Không| F
+```
 
 <a id="s12"></a>
 
-## 12. Thuật toán xếp hạng nhóm
+## 12. Xếp hạng địa điểm cho cả nhóm
 
-Nguồn cho toàn bộ phép toán trong chương là [GroupRankerService.rank, buildMemberRanks, dominates và rankFairPareto](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts). Đầu vào phải có đúng một feature cho từng cặp, đủ người trong từng cột và $1\le k\le m$. Ranker kiểm tra kích thước cột. Việc bảo đảm không lặp ID còn phụ thuộc khâu ghép dữ liệu và ràng buộc lưu trữ.
+Mã thực thi của chương nằm ở [GroupRankerService.rank, buildMemberRanks, dominates và rankFairPareto](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts). Đầu vào phải có đúng một feature cho từng cặp, đủ người trong từng cột và $1\le k\le m$. Ranker kiểm tra kích thước cột. Việc bảo đảm không lặp ID còn phụ thuộc khâu ghép dữ liệu và ràng buộc lưu trữ.
+
+Nếu một quán tiết kiệm tổng thời gian nhưng một người phải đi rất xa, cách xếp theo tổng và cách ưu tiên người đi lâu nhất có thể chọn hai quán khác nhau. Fair Pareto dùng mức ưu tiên của từng người, trong đó thời gian đi chỉ là một phần của điểm. `CreateRecommendationRunUseCase` gán `fair-pareto-v1` cho lượt mới. Min-Sum và Min-Max là các chiến lược thực thi được trong ranker và dùng để đối chiếu, chẳng hạn trong evaluator ngoại tuyến. Khi lớp bảo vệ hạng nhất chọn lại danh sách cơ sở, cả hai lần xếp vẫn dùng Fair Pareto. [Điểm gán chiến lược](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts).
+
+#### Điểm nào thực sự quyết định thứ tự?
+
+| Chiến lược | So sánh đầu tiên | Dữ liệu còn được dùng ở đâu? |
+|---|---|---|
+| Min-Sum | ETA trung bình chia 1.200 rồi cộng chi phí điều chỉnh | Khi cùng số người và không phạt, kết quả tương đương tối thiểu tổng ETA. Hòa thì xét khóa địa điểm |
+| Min-Max | ETA lớn nhất chia 1.200 rồi cộng chi phí điều chỉnh | Hòa thì xét chi phí Min-Sum rồi khóa |
+| Fair Pareto | Chuyển điểm sau điều chỉnh thành hạng cho từng người, xác định tập Pareto rồi mô phỏng tần suất vào Top-K | Trong tập mô phỏng, khi bằng tần suất thì ưu tiên điểm thấp nhất cao hơn, điểm trung bình cao hơn, ETA lớn nhất nhỏ hơn, rồi khóa |
+
+Điểm đi lại, sở thích và chất lượng đã tác động vào hạng cá nhân trước khi mô phỏng. Việc chuyển sang hạng làm mất **độ chênh điểm**. Chẳng hạn 0,81 so với 0,80 và 0,95 so với 0,40 đều thành hạng 1 và 2 khi chỉ có hai nơi. Nếu thứ hạng của mọi người giữ nguyên, cùng tập, seed và k sẽ cho cùng tần suất. Điểm gốc vẫn có thể làm thay đổi kết quả phá hòa và kiểm tra bảo vệ hạng nhất. Độ chênh ETA phục vụ giải thích. Thuật toán hiện chạy Monte Carlo bên trong Fair Pareto, kể cả khi tập vừa đủ k. Hai chiến lược thời gian phục vụ đối chứng.
 
 ### 12.1. Hạng cá nhân và đại lượng nhóm
 
@@ -670,9 +872,13 @@ $$
 
 $G$ mô tả mức trung bình, $L$ cho thấy người có điểm thấp nhất, $D$ đo chênh lệch thời lượng. Một nơi ai cũng đi xa có thể có $D=0$.
 
+$i$ là người, $j$ là nơi đang xét, $a$ là một nơi đem so và $n$ là số người có tuyến. $z$ là ô điểm đã làm tròn cho mục đích đồng hạng, $r$ là thứ hạng cá nhân. Dấu giá trị tuyệt đối quanh một tập chỉ số lượng phần tử. Ví dụ ba điểm 0,7000002, 0,7000001 và 0,61 rơi vào các ô 700000, 700000 và 610000, nên hạng là 1, 1, 3.
+
+Với D trong [ví dụ](#s13), $G_D\approx(0,7373+0,6596+0,7145)/3\approx0,7038$. $L_D\approx0,6596$ là điểm của thành viên ít phù hợp nhất. ETA trung bình $\bar t_D=(300+960+360)/3=540$ giây, max $t_D^*=960$ giây và chênh $D_D=960-300=660$ giây. Ba đại lượng đo giây này cùng đọc từ ma trận tuyến.
+
 ### 12.2. Hai phương án so sánh theo thời gian
 
-Gọi $c_j$ trong riêng mục này là phạt đóng cửa hiệu dụng của ranker, $g_j$ là phạt chung truyền riêng và $a_{ij}$ là tổng phạt cá nhân travel và budget. Khi không có field `sharedClosingPenalty`, ranker suy $c_j$ từ $U-V-g_j$ của **hàng đầu tiên** sau điều chỉnh. Vì có kẹp điểm, con số suy ra có thể nhỏ hơn mức phạt danh nghĩa. Không trừ lại các khoản này vào $G$.
+Gọi $c_j$ trong riêng mục này là khoản trừ sắp đóng cửa hiệu dụng của ranker, $g_j$ là phạt chung truyền riêng và $a_{ij}$ là tổng `rankingPenalty`, `personalTravelPenalty` và `personalBudgetPenalty` của ô đó. `rankingPenalty` ghi mức giảm thực tế sau khi chặn điểm ở 0. Hai trường cá nhân còn lại có thể được đưa vào ở nhánh đo đối chứng. Khi không có field `sharedClosingPenalty`, ranker suy $c_j$ từ $U-V-g_j$ của **hàng đầu tiên** sau điều chỉnh. Vì có kẹp điểm, con số suy ra có thể nhỏ hơn mức phạt danh nghĩa. Không trừ lại các khoản này vào $G$.
 
 $$
 A_j=\bar t_j/\tau+c_j+g_j+\frac1n\sum_i a_{ij},\qquad
@@ -682,9 +888,15 @@ $$
 - `min-sum` sắp tăng theo $(A_j,\mathrm{key})$. Với cùng $n$ và không phạt, tối thiểu trung bình cũng tối thiểu tổng.
 - `min-max` sắp tăng theo $(B_j,A_j,\mathrm{key})$. Hai cực đại ETA và phạt có thể thuộc hai người khác nhau.
 
-Hai nhánh vẫn tính hạng và Pareto để báo cáo, không lấy mẫu, `inclusionProbability=null`. Trọng số tag và rating không trực tiếp tham gia hai comparator này.
+Hai nhánh tính hạng và mức Pareto để báo cáo. `inclusionProbability=null` vì chúng bỏ qua bước lấy mẫu. Trọng số tag và rating không trực tiếp tham gia hai comparator này.
+
+$A_j$ và $B_j$ là hai chỉ số chi phí không đơn vị. Chia ETA cho $\tau$ (1.200 giây ở cấu hình này) đưa thời lượng về thang tương thích để cộng các khoản trừ chuyển thành chi phí. Nếu phạt bằng 0, D có $A_D=540/1200=0,45$ và $B_D=960/1200=0,8$. B có $A_B=620/1200\approx0,5167$ và $B_B=660/1200=0,55$. Vậy Min-Sum ưu tiên D khi so hai nơi và Min-Max ưu tiên B. Least Misery của Fair Pareto nhìn vào điểm tổng hợp thấp nhất, nên thành viên có điểm thấp nhất có thể khác người có chuyến dài nhất.
 
 ### 12.3. Quan hệ trội và tập lấy mẫu
+
+Nếu mọi người đều xếp A ít nhất ngang B và có người xếp A cao hơn, A **lấn át** B theo Pareto. Với hai người, hạng $(1,2)$ lấn át $(2,2)$. Hạng $(1,3)$ và $(2,1)$ thể hiện sự đánh đổi, mỗi nơi có một người ưu tiên. Hai vector giống nhau không lấn át nhau. Biên Pareto gồm những nơi chưa bị nơi nào lấn át. Fair Pareto của MeetUp bổ sung cách tính mức, gom tập mô phỏng và phân thứ tự theo tần suất.
+
+Trong công thức, $a$ và $j$ là hai nơi, $i$ là một người, $\forall$ nghĩa là mọi người, $\exists$ nghĩa là có ít nhất một người, $\land$ yêu cầu đồng thời hai điều kiện và $\ell_j$ là mức của địa điểm $j$.
 
 $$
 a\prec j\iff(\forall i:r_{ia}\le r_{ij})\land(\exists i:r_{ia}<r_{ij}),\qquad
@@ -711,7 +923,22 @@ flowchart TD
   J --> K
 ```
 
-### 12.4. Monte Carlo
+Chẳng hạn trong [ví dụ năm nơi](#s13), cả A và D đều lấn át E khi so từng hàng hạng. E có mức $1+2=3$. Bốn nơi A–D cùng mức 1 và đã đủ $k=3$ vị trí cần chọn, nên engine giữ cả bốn để mô phỏng. Nếu có đúng ba nơi trong tập, mỗi nơi được chọn trong mọi lượt. K hiệu dụng được giảm ở bước định tuyến nếu số cột đủ tuyến nhỏ hơn yêu cầu, nên ranker luôn nhận đủ địa điểm cho k vị trí.
+
+### 12.4. Một lượt Monte Carlo được tính như thế nào?
+
+Khi nhóm có nhiều lựa chọn đáng cân nhắc, kết quả phụ thuộc cách ưu tiên từng thành viên. Monte Carlo thử nhiều bộ trọng số rồi đếm số lần mỗi nơi xuất hiện trong danh sách ngắn. Ở đây trọng số phân bổ giữa **thành viên**, khác với trọng số dành cho di chuyển, sở thích và chất lượng ở §11.
+
+```mermaid
+flowchart TD
+  A[Tập ứng viên và thứ hạng từng người] --> B[Sinh một số cho mỗi người từ seed]
+  B --> C[Đổi thành trọng số dương có tổng bằng 1]
+  C --> D[Tính hạng có trọng số cho từng nơi]
+  D --> E[Sắp tăng dần và cộng lượt cho k nơi đầu]
+  E --> F{Đủ số lượt?}
+  F -->|Chưa| B
+  F -->|Đủ| G[Chia số lần xuất hiện cho tổng số lượt]
+```
 
 [Validator](../src/bounded-contexts/recommendations/application/services/recommendation-request-validator.ts) tạo chuỗi JSON chuẩn theo thứ tự các field scope, topK, chế độ nhóm hoặc categories đã sắp, openingFilter và radiusMeters. `rankingSeed` là 16 ký tự hex đầu của SHA-256 chuỗi đó. Nếu gửi weatherPolicy tường minh, hash kiểm tra idempotency bao gồm policy nhưng seed vẫn lấy từ chuỗi cơ sở. Bỏ policy và gửi `WARN_ONLY` có thể khác hash dù cùng hành vi.
 
@@ -725,7 +952,28 @@ $$
 
 Chuẩn hóa các mẫu mũ tương ứng với trọng số Dirichlet đều trên simplex trong mô hình lấy mẫu độc lập. Mỗi lần sắp $Z$ tăng rồi khóa tăng, cộng 1 cho k nơi đầu. Với $s=1000$, bước xác suất là 0,001. Sai số chuẩn nhị thức tham khảo $\sqrt{p(1-p)/s}$ tối đa khoảng 0,0158. Đây là độ dao động nếu lấy mẫu lại, không phải sai số dự báo hành vi người dùng. Giữ seed, dữ liệu, thứ tự và phiên bản runtime giúp tái lập kết quả.
 
-### 12.5. Thứ tự cuối
+| Ký hiệu | Ý nghĩa |
+|---|---|
+| $u_i,x_i,w_i$ | Số giả ngẫu nhiên trong khoảng mở $(0,1)$, giá trị dương sau khi lấy logarit đổi dấu và trọng số cuối của người $i$ |
+| $Z_j,r_{ij}$ | Tổng hạng có trọng số của nơi $j$ và hạng cá nhân. Tổng càng nhỏ càng ưu tiên |
+| $s,h,k$ | Tổng số lượt, chỉ số lượt và số địa điểm lấy mỗi lượt |
+| $p_j,\mathbf 1$ | Tần suất lọt Top-K và hàm cho 1 nếu địa điểm được chọn, 0 nếu không được chọn trong lượt đó |
+
+Với hai người, giả sử lấy $u_1=e^{-4}$ và $u_2=e^{-1}$. Vì $\ln(u)<0$ khi $0<u<1$, $x_1=4$ và $x_2=1$. Chia mỗi số cho tổng 5 được $w_1=0,8$ và $w_2=0,2$. Đây là giá trị minh họa để tính tay. Bộ sinh số của engine lấy các giá trị từ seed.
+
+Hai người xếp A ở $(1,3)$, B ở $(2,2)$ và C ở $(3,1)$. Người đầu thích A nhất, người sau thích C nhất. Cả ba nơi cùng mức 1 vì mỗi cặp đều có sự đánh đổi. Với $k=2$, cả ba cùng tham gia mô phỏng. Lượt đầu cho $Z_A=0,8\times1+0,2\times3=1,4$, $Z_B=2$ và $Z_C=2,6$. Ở lượt thứ ba cả ba bằng điểm, nên khóa A, B, C quyết định thứ tự.
+
+| Lượt | Trọng số người 1 / 2 | $Z_A$ | $Z_B$ | $Z_C$ | Thứ tự | Top-2 | Tích lũy A / B / C |
+|---:|---|---:|---:|---:|---|---|---|
+| 1 | 0,8 / 0,2 | 1,4 | 2 | 2,6 | A, B, C | A, B | 1 / 1 / 0 |
+| 2 | 0,2 / 0,8 | 2,6 | 2 | 1,4 | C, B, A | C, B | 1 / 2 / 1 |
+| 3 | 0,5 / 0,5 | 2 | 2 | 2 | A, B, C | A, B | 2 / 3 / 1 |
+| 4 | 0,6 / 0,4 | 1,8 | 2 | 2,2 | A, B, C | A, B | 3 / 4 / 1 |
+| 5 | 0,1 / 0,9 | 2,8 | 2 | 1,2 | C, B, A | C, B | 3 / 5 / 2 |
+
+Chia cho 5 lượt được 0,6, 1 và 0,4. Tổng là 2 vì mỗi lượt ghi đúng hai nơi. Với mã thực tế, B trong [ví dụ A–E](#s13) được chọn 902 lần ở $k=3$, nên $p_B=902/1000=0,902$. 90,2% ở đây là số lượt mô phỏng có B trong Top-3. Khả năng nhóm thật bỏ phiếu cho B cần dữ liệu hành vi và một mô hình dự báo riêng. Monte Carlo hiện mô phỏng các bộ trọng số và giữ nguyên quy tắc tính điểm trong mỗi lượt.
+
+### 12.5. Ghép kết quả mô phỏng và xử lý đồng hạng
 
 ```text
 compute ranks, metrics and level for all candidates
@@ -777,9 +1025,9 @@ Trong pool, mức Pareto không đứng trước xác suất. Ngoài pool, `null
 
 <a id="walkthrough"></a>
 
-### 12.7. Ví dụ tự dựng từ lúc tìm đến khi ba chiến lược chọn ba nơi khác nhau
+### 12.7. Ví dụ sàng lọc và đối chiếu khi ba chiến lược chọn ba nơi khác nhau
 
-Tình huống này được viết riêng, không lấy dòng nào từ dataset. Ba người hẹn lúc 19 giờ thứ sáu, giờ Việt Nam. Meetup lưu `searchRadiusM=5000`. Đã chốt lịch, có đủ ba vị trí, đã hết hạn thu thập và cả ba đi xe máy. Host gửi một khóa idempotency mới cùng body dưới đây.
+Tình huống này dùng dữ liệu giả lập để so sánh ba tiêu chí sau khi áp dụng các bộ lọc. Ba người hẹn lúc 19 giờ thứ sáu, giờ Việt Nam. Meetup lưu `searchRadiusM=5000`. Đã chốt lịch, có đủ ba vị trí, đã hết hạn thu thập và cả ba đi xe máy. Host gửi một khóa idempotency mới cùng body dưới đây.
 
 ```json
 {
@@ -814,9 +1062,9 @@ Planner ưu tiên coffee, park, food. Để kiểm tra bộ lọc, giả lập 1
 | Công viên Bình cách 400 m, dự báo 20% và 0,5 mm | $S=0.05$ nên giữ. Nhà hàng An, quán Chi và nhà hàng Đảo cũng đi tiếp |
 | Nhà hàng Đảo cách 1.100 m, người 3 nhận `ROUTE_NOT_FOUND` | Có 12 cặp cần xét cho 4 nơi. Loại cả cột Đảo, giữ 9 cặp của 3 nơi |
 
-Không mở rộng lên 3.000 m vì đã có nơi đủ tuyến. Nếu chỉ còn công viên Mưa ngay trước bộ lọc thời tiết, policy sẽ giữ lại công viên này và ghi `WEATHER_FILTER_RELAXED`. Nếu bỏ hẳn `weatherPolicy`, cả năm nơi sau kiểm giờ đều đi tới bước Routes, cần xét 15 cặp thay vì 12. Việc hiển thị cảnh báo lúc đó tùy kết quả Top-K.
+Không mở rộng lên 3.000 m vì đã có nơi đủ tuyến. Nếu chỉ còn công viên Mưa ngay trước bộ lọc thời tiết, policy giữ lại công viên này cùng dự báo đã lấy và ghi `WEATHER_FILTER_RELAXED`. Nếu bỏ hẳn `weatherPolicy`, cả năm nơi sau kiểm giờ đều đi tới bước Routes, cần xét 15 cặp thay vì 12. Việc hiển thị cảnh báo lúc đó tùy kết quả Top-K.
 
-Cho cả ba nơi cuối rating 4/5 với 999 lượt, nên $Q=0.8$. Mỗi bộ ba sau ghi theo thứ tự người 1, 2, 3. Các giá trị hiển thị được làm tròn sau khi xếp.
+Cho cả ba nơi cuối rating 4/5 với 999 lượt, nên $Q=0.8$. Bảng dưới dùng điểm cơ sở để đối chiếu ba chiến lược trên cùng đầu vào. Mỗi bộ ba ghi theo thứ tự người 1, 2, 3. Các giá trị hiển thị được làm tròn sau khi xếp.
 
 | Địa điểm | ETA (s) | Điểm $V$ | Hạng cá nhân | Tổng ETA (s) | Trung bình / max (s) | $G$ / $L$ |
 |---|---|---|---|---:|---|---|
@@ -828,13 +1076,30 @@ Cho cả ba nơi cuối rating 4/5 với 999 lượt, nên $Q=0.8$. Mỗi bộ b
 2. **Min-max chọn Bình rồi Chi.** Chuyến dài nhất lần lượt là 960, 540 và 600 giây. Bình giữ mọi chuyến ở 9 phút, dù người 2 tránh công viên.
 3. **Fair Pareto chọn Chi rồi Bình.** Vector (1, 1, 2) của Chi trội hơn (2, 2, 3) của An. Bình tốt nhất cho người 3 nên không bị Chi trội. Chi và Bình cùng mức 1, An mức 2. Pool vừa đủ hai nơi, cả hai đều có $p=1$, An có `null`. Chi thắng ở tiêu chí phá hòa đầu tiên vì $0.6239>0.4926$.
 
-Các bước lọc, ghép tuyến, chấm điểm và ba lần xếp hạng trên đã được kiểm tra bằng service trong backend với phản hồi giả lập, seed `24679ac761bea818`. Ví dụ này cố ý cho pool vừa bằng k để thấy rõ vai trò phá hòa. [Ví dụ năm nơi](#s13) minh họa tình huống pool lớn hơn k và xác suất khác nhau.
+Khi chạy luồng chính cho nhóm hẹn 19:00 tại TP.HCM, Công viên Bình chịu khoản Daylight 0,01 nếu bộ tính ánh sáng xác nhận đã tối. Bộ ba điểm khi đó khoảng 0,6326 / 0,4826 / 0,7526. Thứ hạng cá nhân của công viên vẫn là 3 / 3 / 1 và Quán Chi vẫn đứng đầu, nên lượt giữ bảng điểm đã điều chỉnh. Ba thứ tự đối chứng ở trên dùng điểm cơ sở và seed `24679ac761bea818` với phản hồi giả lập. Ví dụ này cố ý cho pool vừa bằng k để thấy rõ vai trò phá hòa. [Ví dụ năm nơi](#s13) minh họa tình huống pool lớn hơn k và xác suất khác nhau.
 
 <a id="s13"></a>
 
-## 13. Ví dụ kiểm chứng bằng service thật
+## 13. Ví dụ xuyên suốt với dữ liệu giả lập
 
-**Dữ liệu giả lập.** Ba người ở $(10.770,106.690)$, $(10.770,106.700)$, $(10.770,106.710)$, cùng đi xe máy. Medoid là người 2. Giả sử giờ hẹn đã chốt, không có hạn di chuyển hay ngân sách, config production, `ANY` và weather `OFF`. [Mã tái hiện](#app-example) chạy validator, planner, scorer và ranker. Các tọa độ và ETA giả định minh họa biên provider, không phải phép đo ngoài đường.
+### 13.1. Cách đọc các bảng
+
+A–E là năm địa điểm. Mỗi chuỗi ba giá trị cách nhau bằng dấu `/` đọc từ trái sang phải theo thứ tự **An, Bình, Chi**, trừ cột có nhãn riêng như “trung bình / max / chênh”. Trong cột đánh giá, `4,5 / 999` nghĩa là 4,5 sao từ 999 lượt đánh giá. Bảng do chương trình in dùng dấu chấm thập phân.
+
+| Cột | Ý nghĩa | Đọc thử ở địa điểm D |
+|---|---|---|
+| Gốc, ETA | Nhóm địa điểm và thời lượng đi dự kiến | `coffee`, lần lượt 300, 960, 360 giây, tức 5, 16, 6 phút |
+| T, P | Điểm di chuyển và điểm sở thích riêng của mỗi người | Bình đi 16 phút nên T ≈ 0,4493. Bình thích cà phê nên P = 1 |
+| Q | Điểm chất lượng dùng chung của địa điểm | 4,5/5 nhân hệ số 999 lượt đã đạt trần 1, nên Q = 0,9. Phần cộng vào điểm cá nhân là 0,09 |
+| U, V | Điểm ban đầu và điểm dùng xếp hạng | Với Bình, U ≈ 0,2696 + 0,30 + 0,09 = 0,6596. Trong ví dụ này V = U |
+| Hạng cá nhân | Vị trí của D khi mỗi người tự xếp cả năm nơi | `2 / 2 / 2` nghĩa là cả ba đều xếp D thứ hai |
+| G, L | Điểm trung bình và thấp nhất của cả nhóm tại một nơi | D có G ≈ 0,7038 và L ≈ 0,6596 của Bình |
+| Bị trội bởi, mức | Nơi được cả nhóm xếp ít nhất ngang bằng và có người xếp cao hơn. Mức bằng 1 cộng số nơi như vậy | D có 0 nơi trội hơn nên ở mức 1 |
+| p | Tần suất vào ba vị trí đầu trong mô phỏng | D đạt 1.000/1.000. E nằm ngoài tập mô phỏng nên nhận `null` |
+
+### 13.2. Từ dữ liệu đầu vào đến điểm từng người
+
+**Dữ liệu giả lập.** An, Bình và Chi lần lượt ở $(10.770,106.690)$, $(10.770,106.700)$, $(10.770,106.710)$, cùng đi xe máy. Medoid và tâm trung bình đều trùng vị trí người 2 trong bố trí đối xứng này. Ví dụ cố định bán kính 3 km, chọn `ANY` và `OFF`, hẹn lúc 15:00 giờ Việt Nam, dùng tham số scorer production và giả định không có hạn đi, ngân sách hay tiện ích bất lợi. Hẹn ban ngày giúp minh họa các cột điểm gốc mà công viên C không chịu khoản trừ Daylight. Tệp cấu hình môi trường hiện hành được mô tả riêng tại [mục 18](#s18). [Mã tái hiện](#app-example) chạy validator, planner, scorer và ranker. Các tọa độ và ETA giả định minh họa biên provider, không phải phép đo ngoài đường.
 
 | Người | food | coffee | park |
 |---|---|---|---|
@@ -842,7 +1107,7 @@ Các bước lọc, ghép tuyến, chấm điểm và ba lần xếp hạng trê
 | 2 | normal | high | normal |
 | 3 | avoid | normal | high |
 
-Coffee có ba người ủng hộ, food và park cùng hai. Planner cho các type `cafe`, `restaurant`, `park`, `tea_house` theo thứ tự. Giả định thu được năm khóa A–E khác nhau trong bán kính 3 km, hoạt động bình thường, đúng gốc và đủ 15 tuyến. Mọi khoảng cách tuyến trong dữ liệu thử đặt bằng 1.000 m để tách ảnh hưởng ETA.
+Coffee có ba người ủng hộ, food và park cùng hai. Planner cho các type `cafe`, `restaurant`, `park`, `tea_house` theo thứ tự. Giả lập Places trả bảy địa điểm và thêm một bản ghi trùng D. A–E nằm quanh tâm, F nằm ngoài 3 km và G đóng vĩnh viễn. Từ tám bản ghi, gộp còn bảy khóa, loại G theo trạng thái và F theo khoảng cách, còn năm nơi. `ANY` giữ các nơi này qua bước kiểm giờ và `OFF` bỏ bước dự báo. Mã tái hiện dùng máy lập lô cho 3 người đi xe máy và 5 đích, tạo một lô 15 phần tử, sau đó dùng ETA và khoảng cách tuyến giả lập. Trong fixture, mọi ô đều có tuyến và độ dài tuyến đặt 1.000 m để tách ảnh hưởng ETA.
 
 | Nơi | Gốc | Rating / lượt | ETA 1 / 2 / 3 (giây) | $P$ theo người | $Q$ |
 |---|---|---|---|---|---|
@@ -862,6 +1127,10 @@ Ví dụ người 2 ở D có $T=e^{-960/1200}=0.449329$, $P=1$, $Q=0.9$, suy ra
 | D | 0.7788 / 0.4493 / 0.7408 | 0.7373 / 0.6596 / 0.7145 | 2 / 2 / 2 |
 | E | 0.4724 / 0.4066 / 0.2725 | 0.6434 / 0.4839 / 0.2535 | 3 / 5 / 5 |
 
+### 13.3. Từ hạng cá nhân đến ba địa điểm được đề xuất
+
+Đọc cột hạng theo người thứ hai, Bình xếp B, D, A, C, E. D thua B với Bình nhưng lại thắng B với cả An và Chi. Vì vậy hai nơi cùng đi tiếp. So D với E, cả ba người đều xếp D cao hơn. A cũng trội E. E ở mức 3 và dừng trước mô phỏng vì bốn nơi mức 1 đã đủ cho ba vị trí.
+
 | Nơi | ETA trung bình / max / chênh (s) | $G$ | $L$ | Bị trội bởi | Mức | Số lần vào Top-3 / 1000 | $p$ |
 |---|---|---|---|---|---|---|---|
 | D | 540 / 960 / 660 | 0.7038 | 0.6596 | Không | 1 | 1000 | 1 |
@@ -879,6 +1148,8 @@ Seed `ea18170e7a2adec0`, $k=3$. Bốn ứng viên mức 1 tạo pool. Tổng s�
 | fair-pareto-v1 | D, B, A, C, E | D, B, A |
 
 **D** đứng thứ hai với cả ba người và không rơi khỏi Top-3 trong 1.000 mẫu. **B** đứng đầu với người 2 và có chuyến dài nhất chỉ 660 giây. **A** đứng đầu với người 1, lọt danh sách nhiều hơn C dù ETA trung bình cao hơn. C rất tốt cho người 3 nhưng xếp cuối với người 1. Kết quả cho thấy khác biệt giữa tần suất theo thứ hạng và tổng thời gian.
+
+**Từ bảng hạng đến màn hình.** Trong fixture này, toàn bộ cột đủ tuyến đi thẳng từ điểm gốc qua xếp hạng cơ sở vì các khoản trừ đều bằng 0. D, B và A là ba nơi hiển thị ở thứ tự tương ứng, thời gian đi theo từng người và thống kê nhóm lấy từ các bảng trên. [Phụ lục B](#app-json) minh họa JSON để An nhìn thấy ba địa điểm D, B và A của chính ví dụ này. Phần diễn giải ở [mục 14](#s14) minh họa lời giải thích từ dữ kiện hiển thị.
 
 <a id="s14"></a>
 
@@ -928,7 +1199,11 @@ sequenceDiagram
 
 [Cache](../src/bounded-contexts/recommendations/infrastructure/adapters/redis-ai-explanation-cache.ts) giữ TTL cấu hình hiện tại. Khóa SHA-256 bao gồm run, địa điểm, thứ hạng, model, phiên bản nội dung, ngôn ngữ và các câu bằng chứng. Phiên bản nội dung mới tách cache khỏi lời giải thích kỹ thuật đã lưu. Cấu hình prompt `v1` vẫn được hỗ trợ. Cache hợp lệ vẫn được đọc trước khi kiểm tra cờ gọi Gemini. [Gemini adapter](../src/bounded-contexts/recommendations/infrastructure/adapters/gemini-ai-explanation.adapter.ts) tiếp tục áp dụng giới hạn retry và timeout hiện tại.
 
-Ví dụ với thời gian trung bình và lớn nhất đều 91 giây, địa điểm dự kiến mở cửa vào giờ hẹn, fallback tiếng Việt diễn đạt thời gian trung bình khoảng 2 phút, nhận xét mức đồng đều rồi nêu giờ mở cửa dự kiến. Snapshot và replay vẫn sử dụng structured facts của ranking. Bước diễn giải chỉ đọc kết quả đã lưu. Phép thử đơn vị nằm trong các file `ai-explanation*.spec.ts` và kiểm tra HTTP có DB test nằm trong `test/recommendation-runs.e2e-spec.ts`.
+Ví dụ minh họa với thời gian trung bình và lớn nhất đều 91 giây, dữ kiện xác nhận mở tại thời điểm hẹn. Lời giải thích có thể đọc như sau.
+
+> Nhóm mất khoảng 2 phút di chuyển trung bình. Thời gian đi của các thành viên khá đồng đều. Địa điểm dự kiến mở cửa vào giờ hẹn.
+
+“Điểm nổi bật với bạn” và “Tóm tắt nhanh cho nhóm” tiếp tục sử dụng dữ liệu có cấu trúc của kết quả gợi ý. Snapshot và replay vẫn sử dụng structured facts của ranking. Bước diễn giải chỉ đọc kết quả đã lưu. Phép thử đơn vị nằm trong các file `ai-explanation*.spec.ts` và kiểm tra HTTP có DB test nằm trong `test/recommendation-runs.e2e-spec.ts`.
 
 <a id="s15"></a>
 
@@ -1088,14 +1363,14 @@ Các dòng dưới là body độc lập, không phải một batch. Thời gian
 
 <a id="s18"></a>
 
-## 18. Cấu hình và chính sách
+## 18. Cấu hình và hành vi theo môi trường
 
 Đọc cùng [config thuật toán](../src/bounded-contexts/recommendations/application/recommendation-config.ts), [config ứng dụng](../src/infrastructure/config/configuration.ts), [validation môi trường](../src/infrastructure/config/environment.validation.ts) và [wiring](../src/bounded-contexts/recommendations/recommendations.module.ts). Các hằng số dưới đây không phải tham số có thể tùy ý thêm vào body.
 
 | Tham số | Mặc định hoặc giới hạn | Tác động |
 |---|---|---|
 | `version` | `recommendation-config-dev-v2` ngoài production, `recommendation-config-production-v2` trong production | Kiểm tương thích replay |
-| `maxTopK`, `maxSearchRadiusMeters` | 5, 10.000 m | Trần request |
+| `maxTopK`, `maxSearchRadiusMeters` | 5, 50.000 m | Trần request |
 | `candidateTargetCount`, `candidateMaxCount` | 20, 30 | Dừng phân trang và cắt tập |
 | `providerCallBudget`, `maxRequiredCategories` | 4 trang, 3 nhóm | Kế hoạch Places |
 | `routeElementLimit` | 625 mỗi khối | Planner chia batch |
@@ -1139,37 +1414,39 @@ Các dòng dưới là body độc lập, không phải một batch. Thời gian
 
 <a id="local-filters"></a>
 
-### 18.3. Trạng thái bộ lọc theo cấu hình local ngày 28/12/2026
+### 18.3. Hành vi theo cấu hình của bản làm việc
 
-Đã kiểm tra `.env` bằng [validateEnvironment](../src/infrastructure/config/environment.validation.ts) và [configuration](../src/infrastructure/config/configuration.ts), sau đó đối chiếu [module](../src/bounded-contexts/recommendations/recommendations.module.ts) và [use case](../src/bounded-contexts/recommendations/application/use-cases/create-recommendation-run.use-case.ts). Đây là cấu hình của bản làm việc local. Biến môi trường tiến trình có thể ghi đè giá trị từ file. Không suy ra chính sách của một run cụ thể nếu chưa có request hoặc snapshot.
+Các giá trị dưới đây mô tả thiết lập từ tệp hoặc mặc định khi biến không được khai báo. Biến môi trường của tiến trình có thể ghi đè tệp. [Compose production](../compose.prod.yaml) tham chiếu `.env.production`. Bảng chưa xác nhận cấu hình của máy chủ đã triển khai.
 
-| Thành phần | Giá trị local | Kết quả thực tế khi tạo run |
-|---|---|---|
-| Môi trường và tìm kiếm | `development`, `average-adaptive` | Tâm trung bình, tối đa hai lần nới bán kính khi cần |
-| Ngân sách provider | Bật. Places 8 attempts, Routes 16 attempts, 2.500 phần tử, đồng thời 1, deadline 30.000 ms | Giới hạn tổng gửi. Không nâng trần 4 trang logic lên 8 trang |
-| Lọc nền | Luôn áp dụng trong pipeline run | Gộp trùng, kiểm đóng vĩnh viễn, bán kính, nhóm và đủ tuyến |
-| Giờ mở cửa | `openingFilter` bắt buộc từ client | `ANY` bỏ kiểm giờ, `OPEN_AT_REQUEST_TIME` hỏi hiện tại, `OPEN_AT_SCHEDULED_TIME` xét lịch hẹn |
-| Sắp đóng | Bật policy dev, 90 phút và mức phạt tối đa 0,15 | Có thể hạ điểm khi xác nhận đang mở lúc hẹn và biết giờ đóng. Không loại trực tiếp |
-| Open-Meteo | Adapter được khởi tạo trong module, không có cờ bật riêng trong luồng này | Bỏ `weatherPolicy` thì dùng `WARN_ONLY`. Chỉ xét dự báo cho nơi ngoài trời lọt Top-K |
-| Lọc ngoài trời | Không mặc định bật | Chỉ `filters.weatherPolicy="FILTER_OUTDOOR"` mới lọc trước khi định tuyến. Chỉ gốc `park` có exposure outdoor theo taxonomy hiện tại |
-| Traffic | `TRAFFIC_UNAWARE` mặc định | Có tính tuyến theo mode, không bật traffic-aware |
-| Giới hạn đi lại | `RECOMMENDATION_E1_TRAVEL_SHADOW_ENABLED=true` | Đo vượt ngưỡng sau ranking, không loại người hoặc nơi |
-| Ngân sách VND | Đo tự động sau ranking, có budget hợp lệ thì hỏi thêm giá | Không có hard filter giá. Không coi giá Google chưa rõ đơn vị là giá từng người |
-| Sức chứa và tiện ích | `RECOMMENDATION_PLACE_SUITABILITY_SHADOW_ENABLED=true` | Group fit chạy đối chứng. Parking và daylight chỉ đo bằng chứng |
+| Thành phần | Mặc định trong source | `.env.example` | `.env` | `.env.production` |
+|---|---|---|---|---|
+| Môi trường | Theo `NODE_ENV` | `development` | `development` | `production` |
+| Tâm và tìm kiếm | `medoid-fixed` | `medoid-fixed` | `average-adaptive` | `average-adaptive` |
+| Nới bán kính | Tùy policy | Một mức | Tối đa hai bước +1 km, trần 50 km | Tối đa hai bước +1 km, trần 50 km |
+| Ngân sách provider | Tắt | Tắt | Bật | Bật |
+| Traffic | `TRAFFIC_UNAWARE` | Dùng mặc định | `TRAFFIC_AWARE` | `TRAFFIC_AWARE` |
+| Giờ mở cửa | `openingFilter` bắt buộc | Do yêu cầu chọn | Do yêu cầu chọn | Do yêu cầu chọn |
+| Sắp đóng cửa | Dev bật trong 90 phút, tối đa 0,15. Production tắt | Bật theo môi trường | Bật theo môi trường | Tắt theo môi trường |
+| Thời tiết | `WARN_ONLY` khi bỏ trường | Do yêu cầu chọn | Do yêu cầu chọn | Do yêu cầu chọn |
+| Lọc ngoài trời | Khi chọn `FILTER_OUTDOOR` | Do yêu cầu chọn | Do yêu cầu chọn | Do yêu cầu chọn |
+| Travel Limit, Group Fit, Budget, Daylight, Parking | Tham gia tính điểm khi đủ chứng cứ | Theo mã | Theo mã | Theo mã |
+| Đối chứng Travel và Suitability | Hai cờ mặc định `false` | Cả hai tắt | Cả hai bật | Cả hai bật |
+| Fair Pareto, 1.000 lượt khi cần và bảo vệ hạng nhất | Trong mã | Theo mã | Theo mã | Theo mã |
+| Lấy lời giải thích Gemini | Cờ mặc định tắt | Tắt | Bật | Bật |
 
-**Cách sử dụng.** Khi cần loại nơi đã đóng ở giờ hẹn và hạn chế công viên có dự báo mưa, dùng [body mẫu](#walkthrough) cho cả tạo và refresh. Khi refresh bổ sung `refresh=true` và đủ ba phiên bản kỳ vọng. Đây là hai lựa chọn độc lập. `FILTER_OUTDOOR` không tự bật kiểm giờ, không loại mọi địa điểm ngoài trời và không biến các phép đo shadow thành ràng buộc. Bỏ trường thời tiết khác với gửi `null`, giá trị null không hợp lệ.
+Ngân sách provider của cả hai tệp đang sử dụng là 8 lần gửi Places, 16 lần gửi Routes, 2.500 phần tử, đồng thời 1 và thời hạn 30.000 ms. Số lần gửi khác số trang logic, vốn giới hạn ở 4 trong kế hoạch tìm. Chế độ traffic có thể quay về `TRAFFIC_UNAWARE` nếu gặp lỗi đủ điều kiện. Các trọng số và ngưỡng tính điểm theo bảng đầu chương và §11.
 
-**Cách xác nhận sau khi gọi.** Đọc `openingFilter`, `weatherPolicyRequested`, `weatherPolicyEffective`, `warnings` và `searchRadius` nếu có trong response tạo lượt hoặc GET run. Phân biệt các trường hợp sau.
+**Các bộ lọc có hoạt động không?** Bước kiểm trạng thái, bán kính, danh mục và đủ tuyến thuộc quy trình chuẩn. Kiểm giờ theo chính sách của từng lượt. Open-Meteo được nối trong module. Bỏ `weatherPolicy` dùng `WARN_ONLY`, chỉ bổ sung dự báo cho địa điểm ngoài trời trong Top-K. Muốn sàng lọc trước định tuyến, yêu cầu phải chọn `FILTER_OUTDOOR`. Số nơi thực tế bị loại còn phụ thuộc loại địa điểm và dự báo hợp lệ. Hai cờ shadow điều khiển phép đo đối chứng, còn năm khoản giảm điểm được tính trong luồng chính theo bằng chứng hiện có.
 
-| Quan sát | Kết luận được phép rút ra |
+| Quan sát trên kết quả | Diễn giải |
 |---|---|
-| Requested và effective đều `FILTER_OUTDOOR` | Policy được chọn. Chưa chứng minh đã gọi dự báo hay loại một nơi nào. Có thể không có park hoặc chưa có dữ liệu sử dụng được |
-| Requested `FILTER_OUTDOOR`, effective `WARN_ONLY` và có `WEATHER_FILTER_RELAXED` | Nếu giữ điều kiện thì mất toàn bộ ứng viên ở bước thời tiết, engine đã nới |
-| `WEATHER_DATA_UNAVAILABLE` | Thiếu dữ liệu ở ít nhất một phần luồng. Không xem đó là xác nhận không mưa |
-| `WARN_ONLY` nhưng không thấy `weatherWarning` | Có thể không có nơi ngoài trời trong Top-K, xác suất dưới ngưỡng hoặc dự báo không khả dụng |
-| Cần biết chính xác nơi nào bị loại vì mưa | Tra `recommendation_candidates.filter_reason` của run với `WEATHER_UNSUITABLE` và evidence. Chỉ nhìn `results` không đủ |
+| Requested và effective đều `FILTER_OUTDOOR` | Policy đã được chọn. Số địa điểm bị loại còn cần dữ liệu kiểm tra |
+| Requested `FILTER_OUTDOOR`, effective `WARN_ONLY` và có `WEATHER_FILTER_RELAXED` | Bộ lọc sẽ loại hết tập nên hệ thống đã khôi phục danh sách trước lọc |
+| `WEATHER_DATA_UNAVAILABLE` | Thiếu dữ liệu ở một phần luồng |
+| `WARN_ONLY` và thiếu `weatherWarning` | Có thể Top-K không có nơi ngoài trời, xác suất dưới ngưỡng hoặc dự báo không khả dụng |
+| Cần xác định một nơi bị loại vì thời tiết | Đối chiếu `recommendation_candidates.filter_reason` với `WEATHER_UNSUITABLE` và bằng chứng của run |
 
-[Compose production](../compose.prod.yaml) nạp `.env.production`. Trong bản local đã kiểm tra, file này đặt `NODE_ENV=production` và không đặt các biến tìm kiếm, ngân sách provider, traffic và hai cờ shadow nêu trên. Nếu không có override khác thì mặc định là `medoid-fixed`, tắt budget provider tùy chọn, tắt hai cờ shadow, tắt phạt đóng cửa và dùng `TRAFFIC_UNAWARE`. Các giới hạn cố định của thuật toán và cơ chế chọn thời tiết theo request vẫn áp dụng. Đây không phải xác nhận cấu hình deployment thực tế.
+[Tệp kiểm tra biến môi trường](../src/infrastructure/config/environment.validation.ts) · [Nạp cấu hình](../src/infrastructure/config/configuration.ts) · [Đấu nối module](../src/bounded-contexts/recommendations/recommendations.module.ts).
 
 <a id="s19"></a>
 
@@ -1202,11 +1479,20 @@ Các dòng dưới là body độc lập, không phải một batch. Thời gian
 
 Lỗi một cột có thể chỉ giảm k. Thiếu dự báo hoặc AI thường làm mất thông tin bổ sung. Khi lỗi không thuộc `RecommendationError` phát sinh trong khối tính chính, use case có thể quy về `PLACE_SEARCH_UNAVAILABLE`. Vì vậy cần xem stage và lỗi DB, kể cả khi mã bên ngoài nói về Places. Giao dịch ghi kết quả lỗi phải rollback trước khi đánh dấu failed. Nếu chính DB không truy cập được, cần kiểm tra lại trạng thái sau phục hồi.
 
+| Thiếu dữ kiện hoặc trường hợp đặc biệt | Cách xử lý trong luồng |
+|---|---|
+| Một người đã nhận lời thiếu vị trí | Có thể vẫn góp sở thích và số người dự kiến. Chỉ thành viên có vị trí hợp lệ được tính tuyến. Dừng khi tổng vị trí hợp lệ dưới yêu cầu |
+| Thiếu sở thích hoặc đánh giá | Dùng điểm mặc định 0,6 cho thành phần thiếu và lưu dấu hiệu để đọc lại |
+| Thiếu giá đủ chuẩn, thông tin đỗ xe hoặc độ phù hợp nhóm | Khoản trừ tương ứng bằng 0. Giá sai đơn vị hoặc mâu thuẫn giữ trung lập |
+| Hai nơi bằng điểm ở một người | Dùng hạng cạnh tranh. Khi hạng cuối trùng tiêu chí chính thì dùng thứ tự phá hòa ở [§12](#s12) |
+| Tập mô phỏng vừa đủ kết quả | Mọi nơi trong tập có tần suất 1. Phá hòa bằng chỉ số nhóm rồi khóa chuẩn |
+| AI trả ngôn ngữ sai, thiếu chứng cứ hoặc không khả dụng | Dùng diễn giải dựng sẵn từ bằng chứng của lượt. Kết quả xếp hạng đã được lưu |
+
 <a id="s20"></a>
 
 ## 20. Độ phức tạp và chi phí
 
-Gọi $a$ là số bản ghi thô, $h$ số nơi gửi Routes, $f=|F|$, $b$ số cặp kích thước khối hợp lệ, $u$ số tag tối đa trong một hàng. Các ước lượng dưới đây giả thiết Map và Set tra cứu trung bình hằng số, comparator khóa có chi phí giới hạn và sắp xếp so sánh thông thường. Không gồm thời gian chờ mạng.
+Big-O mô tả cách lượng công việc tăng khi đầu vào lớn hơn. Gọi $n$ là số người có tuyến, $m$ số nơi đủ tuyến, $s$ số lượt mô phỏng, $a$ số bản ghi thô, $h$ số nơi gửi Routes, $f=|F|$ số nơi trong tập mô phỏng, $b$ số cặp kích thước khối hợp lệ và $u$ số tag tối đa trong một hàng. Ví dụ ba người và năm nơi tạo 15 ô tuyến; giữ năm nơi và tăng lên sáu người tạo 30 ô. Đếm quan hệ Pareto tăng theo số cặp địa điểm, nên tăng gấp đôi số nơi có thể gần gấp bốn số phép so cặp. Các ước lượng dưới đây giả thiết Map và Set tra cứu trung bình hằng số, comparator khóa có chi phí giới hạn và sắp xếp so sánh thông thường. Không gồm thời gian chờ mạng.
 
 | Thao tác | Thời gian ước lượng | Bộ nhớ phụ hoặc dữ liệu chính |
 |---|---|---|
@@ -1222,7 +1508,7 @@ Gọi $a$ là số bản ghi thô, $h$ số nơi gửi Routes, $f=|F|$, $b$ số
 | Sắp cuối | $O(m\log m)$ | $O(m)$ |
 | Lưu snapshot | Số hàng cỡ $O(a+nm+m)$, thêm chi phí index và JSON | Tăng theo số cặp và độ rộng evidence |
 
-Min-sum và min-max chịu chi phí chung của hạng và dominance trong implementation hiện tại. Fair có thêm mô phỏng, đối chứng có thể gọi lại ranker. Khi $n$ lớn, số tuyến và tìm tuyến tính trong từng cột cùng tăng. Khi $f$ lớn, việc tính tổng lặp trong comparator là điểm cần đo trước khi tối ưu.
+Min-sum và min-max cũng tính hạng cá nhân và quan hệ lấn át để tạo chỉ số. Các giá trị này không tham gia tiêu chí sắp của hai chiến lược. Fair có thêm mô phỏng, đối chứng có thể gọi lại ranker. Khi $n$ lớn, số tuyến và tìm tuyến tính trong từng cột cùng tăng. Khi $f$ lớn, việc tính tổng lặp trong comparator là điểm cần đo trước khi tối ưu.
 
 **Cách tính chi phí.** Một job có thể có nhiều trang. Vòng lặp gọi trang và các batch Routes dùng await lần lượt. Dự báo cho các ứng viên khi lọc và giải thích cho nhiều place có thể được thực hiện song song. Mỗi trang logic có thể phát sinh nhiều HTTP attempt. Mỗi attempt Routes mang tích số origin và destination của riêng batch. Tổng gửi thực là tổng các tích qua retry, fallback và các lần mở rộng, khác `routeElementCount` logic lưu trên run. Không dùng số job thay hóa đơn. Mức giá, SKU và hạn mức tài khoản phải tra theo cấu hình dịch vụ tại thời điểm đo.
 
@@ -1331,7 +1617,7 @@ npm.cmd run recommendation:offline-evaluate -- --from 2026-09-01T00:00:00Z --to 
 
 <a id="s24"></a>
 
-## 24. Chỉ số và kết quả kiểm chứng
+## 24. Chỉ số và kết quả đánh giá
 
 ### 24.1. Chỉ số có trong evaluator
 
@@ -1417,7 +1703,7 @@ node -r ts-node/register/transpile-only -r tsconfig-paths/register test/support/
 node -r ts-node/register/transpile-only -r tsconfig-paths/register test/support/dataset-v2/run.ts offline "$out/offline"
 ```
 
-Đọc `mock-report.json` và `offline-report.json` trong hai thư mục tương ứng. Ở lần kiểm chứng 27/12/2026, 32 suite unit với 194 test và 5 ca HTTP đơn lập đạt. Lượt unit đầu có một test thời tiết vượt 5 giây, các lượt chạy lại với 30 giây và với mặc định đều đạt. Mock chạy 266 kịch bản, 267 lượt với biến thể, 1.103/1.103 assertion đạt. Runner ghi 272 mục thiết kế, 6 mục experimental, 5 nhóm nhánh còn thiếu bằng chứng. Không diễn giải số assertion như phần trăm bao phủ source.
+Đọc `mock-report.json` và `offline-report.json` trong hai thư mục tương ứng. Trong lần đo lịch sử ngày 27/12/2026 ở revision `72bd6ed`, 32 suite unit với 194 test và 5 ca HTTP đơn lập đạt. Lượt unit đầu có một test thời tiết vượt 5 giây, các lượt chạy lại với 30 giây và với mặc định đều đạt. Mock chạy 266 kịch bản, 267 lượt với biến thể, 1.103/1.103 assertion đạt. Runner ghi 272 mục thiết kế, 6 mục experimental, 5 nhóm nhánh còn thiếu bằng chứng. Không diễn giải số assertion như phần trăm bao phủ source.
 
 Hai lệnh dưới cần **PostgreSQL và Redis thử nghiệm riêng** theo cấu hình test. Suite có thao tác migration và dọn dữ liệu. Không dùng DB đang phục vụ người dùng. Chúng không nằm trong số test đã chạy nêu trên.
 
@@ -1438,14 +1724,14 @@ Bảng phân tích hệ quả từ mã hiện hành. Các lý do dưới đây l
 | Nhiều tiêu chí khác đơn vị | Đưa về cùng thang trước khi cộng | Dễ truy vết, phụ thuộc trọng số và điểm mặc định |
 | Mức hài lòng khác nhau | Pareto trên hạng, Monte Carlo trên trọng số | Giảm phụ thuộc vào một bộ trọng số người cố định, mất thông tin về độ chênh điểm |
 | Cần so sánh phương pháp | Chung ranker và dữ liệu cho ba strategy | Hạn chế chênh do cách ghép dữ liệu, baseline vẫn tốn bước tính Pareto |
-| Chất lượng dữ liệu giá và tiện ích không đều | Đo shadow tách riêng | Có thể xem mức đổi Top-K trước khi áp dụng, tốn chi phí lấy thêm trường và tính lại |
+| Chất lượng dữ liệu giá và tiện ích không đều | Chỉ trừ điểm khi đủ bằng chứng, kiểm tra hạng nhất và đo đối chứng riêng | Giữ phương án có dữ liệu thiếu, đồng thời có thể phân tích tác động của từng tín hiệu. Đổi lại cần đọc thêm trường và tính thêm thứ tự |
 | Provider thay đổi theo thời gian | Lưu feature, version và seed | Kiểm chứng hạng không cần gọi lại, tăng dung lượng và trách nhiệm bảo vệ dữ liệu |
 | Nhu cầu giải thích | Facts theo luật và AI theo yêu cầu | Có fallback xác định, cần kiểm soát khác biệt dữ liệu giữa hai projection |
 | Hành vi đến sau kết quả | Tách ledger và offline evaluation | Hạn chế rò rỉ nhãn vào scoring, vẫn có thiên lệch do tiếp xúc |
 
 <a id="s27"></a>
 
-## 27. Hạn chế và hướng nghiên cứu
+## 27. Giới hạn của hệ thống và của phép đánh giá
 
 - **Phạm vi tìm kiếm.** Ngân sách trang và điều kiện dừng khi đủ một cột có thể làm danh sách ngắn hoặc thiếu nhóm sở thích thiểu số. Đánh giá độ phủ theo từng nhóm hữu ích hơn chỉ đếm địa điểm.
 - **Dữ liệu.** Thiếu sở thích và chất lượng cùng có thể dẫn tới điểm 0,6. Cần đọc missingFlags khi phân tích người mới. Đơn vị giá và forecast thiếu không chứng minh phù hợp.
@@ -1463,6 +1749,17 @@ MeetUp chuyển ngữ cảnh của nhóm thành tập nơi có thể đi đượ
 <a id="s29"></a>
 
 ## 29. Tài liệu tham khảo
+
+### Nguồn gốc công thức và tham số
+
+| Thành phần | Căn cứ và phạm vi áp dụng |
+|---|---|
+| Haversine, trung bình, medoid, Min-Sum, Min-Max, quan hệ Pareto và mô phỏng Monte Carlo | Các phương pháp đã biết. Mục 8–12 diễn đạt lại cách backend triển khai. Công trình Sacharidis bên dưới là tài liệu đối chiếu về công bằng nhóm |
+| Hàm mũ theo thời lượng, hệ số logarit theo số đánh giá, trọng số và điểm `avoid` | [Bộ tính điểm](../src/bounded-contexts/recommendations/application/services/member-utility.service.ts) và [tham số dự án](../src/bounded-contexts/recommendations/application/recommendation-config.ts). Các mốc 1.200 giây và 999 lượt là lựa chọn của dự án |
+| Cách đếm mức Pareto, lấy trọn mức, mô phỏng hạng và phá hòa | [Bộ xếp hạng](../src/bounded-contexts/recommendations/application/services/group-ranker.service.ts). Đây là tổ hợp quy tắc cụ thể của MeetUp |
+| Mức trừ và kiểm tra hạng nhất | [Quy tắc điều chỉnh](../src/bounded-contexts/recommendations/domain/ranking-penalties.ts) và [điều phối](../src/bounded-contexts/recommendations/application/services/rank-with-penalties.ts). Thử nghiệm giúp đo tác động của các quy tắc trong phạm vi kịch bản đã chạy |
+
+Ký hiệu toán học trong báo cáo diễn đạt các phép tính trong mã. Các ví dụ được dựng để kiểm tra lại từng bước. Mã nguồn xác nhận giá trị đang dùng. Bằng chứng hiện có chưa xác định được một bộ trọng số tối ưu cho mọi nhóm hoặc nguồn học thuật riêng cho từng hằng số.
 
 ### Nghiên cứu
 
@@ -1504,7 +1801,7 @@ Các báo cáo nội bộ phản ánh phiên bản và fixture ghi trong từng 
 
 ## Phụ lục B. JSON trả về cho người thứ nhất
 
-Ví dụ lấy từ `presentForViewer` với snapshot dựng trong bộ nhớ, ID và thời gian giả. A–E được thêm tiền tố provider. Các ID người giữ thứ tự 1, 2, 3. `contextStatus` giả định current, chưa có phiếu. Đây là kiểm chứng phép chiếu response, không phải bản ghi HTTP thu trên production.
+Ví dụ lấy từ `presentForViewer` với snapshot dựng trong bộ nhớ. Điểm, ETA, seed và thứ tự D, B, A tương ứng với mục 13. Các ID, tọa độ ứng viên và metadata provider minh họa phép trình bày của API. A–E được thêm tiền tố provider, các ID người giữ thứ tự 1, 2, 3. `contextStatus` giả định current, chưa có phiếu. Đây là kiểm chứng phép chiếu response, không phải bản ghi HTTP thu trên production.
 
 <details>
 <summary>Xem phản hồi đầy đủ với ba kết quả D, B, A</summary>
@@ -1535,7 +1832,7 @@ Ví dụ lấy từ `presentForViewer` với snapshot dựng trong bộ nhớ, I
   "weatherPolicyVersion": "weather-policy-v2",
   "closingPolicyVersion": "closing-policy-off-v1",
   "requestedAt": "2026-12-27T08:00:00.000Z",
-  "scheduledAtSnapshot": "2026-12-28T11:00:00.000Z",
+  "scheduledAtSnapshot": "2027-01-01T08:00:00.000Z",
   "scheduleRevisionSnapshot": 1,
   "collectionCycleSnapshot": 1,
   "createdAt": "2026-12-27T08:00:00.000Z",
@@ -1837,7 +2134,7 @@ Ví dụ lấy từ `presentForViewer` với snapshot dựng trong bộ nhớ, I
 
 ## Phụ lục C. Mã tái hiện ví dụ số
 
-Tại root backend, chạy đoạn dưới trong PowerShell. Lệnh truyền JavaScript qua stdin, không ghi DB và không cần API key. Dữ liệu bắt đầu từ các tag đã phân loại và ma trận tuyến giả. Đầu ra gồm seed, type theo job, thứ tự của ba strategy, bộ ba travel, utility, rank, ba đại lượng ETA, điểm nhóm, least misery, mức và xác suất.
+Tại root backend, chạy đoạn dưới trong PowerShell. Lệnh truyền JavaScript qua stdin, không ghi DB và không cần API key. Dữ liệu bắt đầu từ tọa độ, phản hồi Places và các tuyến giả lập. Script kiểm tra tâm, lọc ứng viên, lô định tuyến và số liệu xếp hạng bằng các thành phần backend. Nó tạo cả thứ tự đối chứng lẫn thứ tự chính qua `rankWithPenalties`.
 
 ```powershell
 @'
@@ -1848,7 +2145,7 @@ const score = new (service('member-utility.service').MemberUtilityService)(cfg)
 const ranker = new (service('group-ranker.service').GroupRankerService)(cfg)
 const input = {requestId:'11111111-1111-4111-8111-111111111111', topK:3,
   categoryMode:'group_preferences', filters:{openingFilter:'ANY', radiusMeters:3000, weatherPolicy:'OFF'}}
-const {rankingSeed} = service('recommendation-request-validator').validateRecommendationRequest(input,'demo',cfg)
+const {rankingSeed,payloadHash} = service('recommendation-request-validator').validateRecommendationRequest(input,'demo',cfg)
 const preferences = [['high','normal','avoid'],['normal','high','normal'],['avoid','normal','high']]
 const tags = ['food','coffee','park']
 const members = preferences.map((levels,i)=>({participantId:String(i+1),
@@ -1860,14 +2157,50 @@ const rows = [
   ['C',2,5,9,1080,420,180],
   ['D',1,4.5,999,300,960,360],
   ['E',0,null,null,900,1080,1560]]
+const assert = require('node:assert/strict')
+const centers = require(app + '../domain/group-search-center')
+const origins = [106.69,106.70,106.71].map((longitude,i)=>({
+  participantId:String(i+1), travelMode:'TWO_WHEELER', latitude:10.77, longitude
+}))
+const center = centers.calculateAverageSearchCenter(origins)
+assert.equal(rankingSeed,'ea18170e7a2adec0')
+assert.equal(payloadHash,'3d44600e20e8b1bb5bab78315956ccd653f9e31aab198158c38935a0948005b6')
+assert.ok(Math.abs(center.longitude-106.70) < 1e-9)
+assert.deepEqual(centers.searchRadiusLevels(2000,cfg.maxSearchRadiusMeters,1000,2),[2000,3000,4000])
+const candidate = (key,root,offset=0,closed=false) => ({
+  provider:'demo',providerPlaceId:key,name:key,latitude:10.77+offset,longitude:106.70,
+  providerTypes:[['restaurant','cafe','park'][root]],sourceCategory:tags[root],
+  sourcePage:1,businessStatus:closed?'CLOSED_PERMANENTLY':'OPERATIONAL'
+})
+const raw = [...rows.map(([key,root],i)=>candidate(key,root,0.001*i)),
+  candidate('D',1,0.003),candidate('F',0,0.04),candidate('G',0,0,true)]
+const {eligible,filtered} = service('candidate-filter')
+  .filterCandidatesWithAudit(raw,center,3000,tags)
+assert.deepEqual(eligible.map(c=>c.providerPlaceId),['A','B','C','D','E'])
+assert.deepEqual(filtered.map(c=>c.reason),['OUTSIDE_RADIUS','CLOSED_PERMANENTLY'])
+const planner = new (service('route-batch-planner').RouteBatchPlanner)(625)
+assert.deepEqual(planner.plan(origins,eligible).map(b=>b.elementCount),[15])
 const features = rows.flatMap(([key,j,rating0To5,userRatingCount,...eta]) =>
   members.map(({participantId,tags:preferences},i)=>score.score({
     participantId, canonicalCandidateKey:key, etaSeconds:eta[i], distanceMeters:1000,
     placeTags:[tags[j]], preferences, rating0To5, userRatingCount})))
 console.log(rankingSeed,plan.jobs.map(j=>j.includedType))
+const selected = service('rank-with-penalties').rankWithPenalties({
+  features,
+  candidates:eligible.map(c=>({...c,canonicalCandidateKey:c.providerPlaceId})),
+  members:origins, budgets:new Map(), prices:new Map(), amenities:new Map(),
+  expectedAttendeeCount:3, scheduledAt:new Date('2027-01-01T08:00:00Z'),
+  evaluatedAt:new Date('2027-01-01T06:00:00Z'),
+  ranker,strategy:'fair-pareto-v1',topK:3,seed:rankingSeed
+})
+assert.strictEqual(selected.ranking,selected.baseline)
+assert.deepEqual(selected.ranking.map(r=>r.inclusionProbability),[1,.902,.708,.390,null])
+const expected = {'min-sum':'DCBAE','min-max':'BDCAE','fair-pareto-v1':'DBACE'}
 for(const strategy of ['min-sum','min-max','fair-pareto-v1']){
   const ranked=ranker.rank(features,strategy,3,rankingSeed)
-  console.log(strategy,ranked.map(x=>x.canonicalCandidateKey).join(''))
+  const order = ranked.map(x=>x.canonicalCandidateKey).join('')
+  assert.equal(order,expected[strategy])
+  console.log(strategy,order)
   if(strategy==='fair-pareto-v1') for(const x of ranked){
     const fs=features.filter(f=>f.canonicalCandidateKey===x.canonicalCandidateKey)
     const triple=k=>fs.map(f=>f[k].toFixed(4)).join(' / ')
